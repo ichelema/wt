@@ -1,0 +1,729 @@
+# WT — Piano di implementazione per la sincronizzazione dei worktree
+
+**Stato:** specifica tecnica da implementare e validare. Revisione 2 del 2026-12-12: sette correzioni dopo le prove preliminari (sezione 14). Revisione 3 del 2026-12-12: integrazione del piano di progetto Ruby, cioè comandi con priorità, struttura della gem e roadmap in 9 fasi (sezione 15). Revisione 4 del 2026-12-12: rifinitura del piano con l'utente, 22 decisioni e 9 scelte tecniche (sezione 16).  
+**Destinatario:** agente AI incaricato dello sviluppo (Claude Code, Codex o equivalente).
+
+## 1. Obiettivo
+
+Realizzare `wt`, una utility CLI riutilizzabile tra progetti Git, che estenda `git worktree` con la sincronizzazione bidirezionale dei file di contesto degli agenti AI non tracciati da Git.
+
+Il progetto principale è l'hub; ciascun worktree contiene copie locali indipendenti. Gli agenti possono lavorare contemporaneamente su più worktree senza perdere modifiche ai file condivisi.
+
+`wt` è una CLI globale scritta in Ruby 4 e distribuita come gem con RubyGems. La gem si chiama `wt-sync` e installa il comando `wt`: su RubyGems il nome `wt` è occupato (sezione 16). La versione di riferimento è Ruby 4.0.7, gestita con mise sulla macchina di sviluppo; il gemspec richiede Ruby 4.0 o successivo. Usa `OptionParser`, la libreria standard di Ruby, una configurazione YAML e test Minitest, senza framework CLI esterni. Git e Unison sono dipendenze esterne. La v1 è provata su Linux; macOS è previsto ma non provato, e nessun test su macOS blocca la v1. L'interfaccia offre output testuale e JSON per l'integrazione con gli agenti AI. I messaggi, l'help e il README sono in inglese.
+
+Risorse iniziali:
+
+- `CLAUDE.md`;
+- `handoff.md`;
+- `memory/` e tutti i suoi file e sottodirectory.
+
+La lista deve essere configurabile per repository. `memory/` indica una directory personalizzata nel progetto, non necessariamente l'auto-memory interna di Claude Code.
+
+### Requisiti non negoziabili
+
+- Propagare automaticamente aggiunte, modifiche e cancellazioni unilaterali.
+- Rilevare modifiche incompatibili rispetto all'ultimo stato comune, non basandosi solamente sui timestamp.
+- Integrare automaticamente modifiche testuali compatibili mediante three-way merge.
+- Segnalare i conflitti non risolvibili e preservare le versioni originali.
+- Non tracciare i file condivisi nel repository Git principale; non modificare branch, index o commit per sincronizzarli.
+- Conservare tutta la persistenza amministrativa in un'unica directory `.git/unison/` del repository principale. Unica eccezione (decisione dell'utente del 2026-12-12, sezione 16): un file marcatore con l'id della coppia nella directory Git privata di ogni worktree, `.git/worktrees/<nome>/wt-pair-id`.
+- Non usare symlink o hardlink per le risorse condivise: servono copie indipendenti per rilevare i conflitti.
+- Nessun daemon obbligatorio nella prima versione.
+
+## 2. Architettura
+
+Usare Git per il ciclo di vita dei worktree, Unison per la sincronizzazione e gli archivi di stato, `git merge-file` per il merge testuale e `wt` per l'orchestrazione.
+
+```mermaid
+flowchart TD
+    A[Worktree A] <-->|Unison: coppia A| R[Main worktree / hub]
+    B[Worktree B] <-->|Unison: coppia B| R
+    C[Worktree C] <-->|Unison: coppia C| R
+    R --- S[.git/unison: archivi, backup, lock, conflitti]
+```
+
+La root è un hub di sincronizzazione, non una sorgente che ha sempre precedenza. Le modifiche dei worktree devono poter aggiornare la root e viceversa. Non effettuare sincronizzazioni dirette tra worktree secondari.
+
+### Layout previsto
+
+```text
+project/
+├── .git/
+│   ├── worktrees/
+│   │   └── <nome>/wt-pair-id   # marcatore della generazione: unico file di `wt` fuori da unison/
+│   ├── hooks/
+│   │   └── post-checkout       # adattatore installato da `wt init` (sezione 9)
+│   └── unison/                 # unica directory amministrativa
+│       ├── config.yml          # configurazione del progetto (YAML)
+│       ├── sync.lock           # lock comune
+│       ├── pairs/
+│       │   ├── <pair-id-A>/    # stato isolato della coppia A: è il valore di UNISON
+│       │   │   ├── ar*  fp*    # archivi Unison della sola coppia A
+│       │   │   ├── backup/     # backup e base della coppia A (UNISONBACKUPDIR)
+│       │   │   └── unison.log
+│       │   └── <pair-id-B>/    # stato isolato della coppia B
+│       ├── conflicts/          # snapshot e metadati dei conflitti
+│       └── state/              # registro delle generazioni e ultimi risultati
+├── CLAUDE.md
+├── handoff.md
+└── memory/
+
+worktree-a/
+├── .git                        # file di riferimento Git, non directory
+├── CLAUDE.md
+├── handoff.md
+└── memory/
+```
+
+I nomi interni sono proposti, non vincolanti; sono vincolanti la centralizzazione e l'isolamento per coppia. Non duplicare `.git/unison/` nei worktree. Ogni coppia ha la propria directory di stato (archivi, backup, log): il backup più recente di un'altra coppia non è necessariamente il suo antenato comune.
+
+Un `<pair-id>` identifica una **generazione**: nasce a ogni registrazione di un worktree e non si ricava dal solo percorso. Unison ricava il nome dell'archivio dai percorsi delle due root: se due generazioni sullo stesso percorso condividono la directory `UNISON`, la seconda riusa l'archivio della prima e Unison propaga come cancellazioni i file che il worktree nuovo non ha (sezione 14, prova E6c). Il file marcatore `wt-pair-id` lega il worktree alla sua generazione (sezione 8).
+
+### Scoperta del repository
+
+Usare i comandi Git, senza ipotizzare che `.git` sia una directory nel worktree corrente:
+
+```sh
+git rev-parse --show-toplevel
+git rev-parse --path-format=absolute --git-common-dir
+git worktree list --porcelain -z
+```
+
+La prima voce dell'elenco individua il main worktree in un repository non bare. Usare parsing NUL-safe, percorsi assoluti canonici e argomenti strutturati, non concatenazioni shell. Escludere worktree mancanti/prunable dalle operazioni automatiche e segnalarli; rifiutare repository bare nella v1. Non scansionare directory a intuito. Distinguere le nuove istanze di worktree anche quando viene riutilizzato un percorso precedente.
+
+## 3. Contratto della CLI
+
+**Priorità:** P0 = prima versione utilizzabile; P1 = estensioni successive; P2 = funzionalità opzionali.
+
+| Comando | Comportamento | Priorità |
+|---|---|---|
+| `wt init` | Inizializza configurazione, stato, controlli delle dipendenze, esclusioni Git locali e l'hook Git `post-checkout` (sezione 9). Alla prima esecuzione scrive in `config.yml` la lista di default, `CLAUDE.md`, `handoff.md` e `memory`; non ha opzioni per scegliere i percorsi. Idempotente: non cambia una configurazione che esiste già. | P0 |
+| `wt add <path> [<branch>]` | Sincronizza lo stato esistente, crea il worktree delegando a Git, inizializza la nuova coppia e verifica la copia delle risorse. Mantiene, ove compatibile, la sintassi di `git worktree add` e passa a Git le altre opzioni. Non registra due volte il worktree che l'hook `post-checkout` ha già registrato. Nella v1 i worktree si creano con `git worktree add` (decisione dell'utente del 2026-12-12, sezione 16). | P1 |
+| `wt attach [<path>]` | Registra come coppia nuova un worktree già creato da `git worktree add` (lo usa l'hook `post-checkout`, sezione 9) ed esegue la prima sincronizzazione; idempotente; non fa niente nel main worktree. È anche il comando esplicito per un worktree non registrato che contiene file divergenti (sezione 8). | P0 |
+| `wt remove <path>` | Sincronizza il worktree prima di rimuoverlo; blocca la rimozione se ci sono conflitti o errori che impediscono di preservare i dati. | P0 |
+| `wt list` | Elenca i worktree e i branch tramite Git e indica lo stato di registrazione e di sincronizzazione noto. | P0 |
+| `wt sync` | Sincronizza la coppia corrente con la root; se eseguito nella root equivale a `wt sync --all`. | P0 |
+| `wt sync --all` | Sincronizza serialmente tutte le coppie fino alla convergenza o al limite di passate. Registra da solo un worktree non registrato quando non c'è rischio; altrimenti lo segnala (sezione 8, «Worktree non registrato»). | P0 |
+| `wt status` | Mostra conflitti persistenti, ultimo risultato, errori e modifiche pendenti verificabili; nessuna propagazione. | P0 |
+| `wt conflicts` | Elenca i conflitti irrisolti con identificativo, coppia di worktree e file coinvolti. | P0 |
+| `wt resolve <file>` | Gestisce un conflitto specifico con merge o risoluzione esplicita, senza sovrascritture implicite. Senza opzioni mostra lo stato del conflitto e le azioni possibili, e non cambia niente. | P0 |
+| `wt doctor` | Verifica prerequisiti, configurazione, integrità dello stato e capacità supportate. Segnala se gli hook di Claude Code non sono installati. | P0 |
+| `wt hooks install [--local]` | Scrive gli hook di Claude Code della v1 (sezione 9) in `~/.claude/settings.json`; con `--local` li scrive in `.claude/settings.local.json` del main worktree. Conserva gli hook che esistono già; ripetibile senza duplicati. | P0 |
+| `wt help [command]` | Mostra la documentazione generale o di un comando. | P0 |
+| `wt version` | Mostra la versione della CLI. | P0 |
+| `wt diff <file>` | Mostra le differenze tra le versioni in conflitto e l'antenato comune, quando disponibile. | P1 |
+| `wt config show` | Visualizza la configurazione del progetto. | P1 |
+| `wt config edit` | Apre la configurazione nell'editor configurato. | P1 |
+| `wt config validate` | Verifica sintassi e validità della configurazione. | P1 |
+| `wt track <path>` | Aggiunge un percorso alle risorse sincronizzate, con le verifiche della allowlist (sezione 4); non lo aggiunge a Git. | P1 |
+| `wt untrack <path>` | Esclude una risorsa dalla sincronizzazione senza cancellarla. | P1 |
+| `wt tracked` | Elenca i percorsi configurati per la sincronizzazione. | P1 |
+| `wt log` | Mostra lo storico delle sincronizzazioni, dei merge e dei conflitti. | P1 |
+| `wt move <source> <destination>` | Sposta un worktree preservando i dati e gestendo il cambio di identità della coppia Unison (sezione 8). | P1 |
+| `wt prune` | Rimuove i metadati obsoleti (conflitti chiusi, residui spostati in `state/`), preservando quanto necessario al recovery. Le coppie ritirate non lo aspettano: `wt` le cancella subito (sezione 8). | P1 |
+| `wt repair` | Diagnostica e ripara lo stato incoerente con procedure non distruttive. | P1 |
+| `wt watch` | Monitora le modifiche e attiva la sincronizzazione automatica (watcher con debounce). | P2 |
+
+### Opzioni di sincronizzazione e risoluzione
+
+| Comando / opzione | Descrizione | Priorità |
+|---|---|---|
+| `wt sync --dry-run` | Simula la sincronizzazione senza modificare i file condivisi né avanzare la base sincronizzata. Forma provata con Unison 2.54.0 (sezione 14, prova E11): `-nocreation`, `-nodeletion` e `-noupdate` su tutte e due le root, senza `merge`. | P0 |
+| `wt sync --no-merge` | Disabilita il merge automatico: i conflitti di contenuto vengono saltati e segnalati. | P1 |
+| `wt sync --path <path>` | Limita la sincronizzazione a una risorsa configurata. | P1 |
+| `--json` | Produce output strutturato sui comandi pertinenti (almeno `status`, `sync`, `conflicts` e `resolve`). | P0 |
+| `--verbose` | Mostra dettagli operativi aggiuntivi. | P1 |
+| `--quiet` | Riduce l'output, mantenendo conflitti ed errori. | P0 |
+| `wt conflicts --all` | Elenca i conflitti di tutti i worktree. | P0 |
+| `wt resolve <file> --merge` | Tenta nuovamente il three-way merge. Nella v1 lo riprova già un `wt sync` normale. | P1 |
+| `wt resolve <file> --manual` | Prepara le versioni necessarie alla risoluzione manuale o semantica: root, worktree, base e candidato (sezione 5). | P0 |
+| `wt resolve <file> --apply <merged-file>` | Applica il risultato risolto, previa verifica che le versioni di origine non siano cambiate (sezione 5). | P0 |
+| `wt resolve <file> --root` | Seleziona esplicitamente la versione della root. La versione scartata resta recuperabile nell'area dei conflitti. | P0 |
+| `wt resolve <file> --local` | Seleziona esplicitamente la versione del worktree coinvolto. La versione scartata resta recuperabile nell'area dei conflitti. | P0 |
+| `wt resolve <file> --abort` | Annulla la procedura di risoluzione senza scartare le modifiche originali. | P1 |
+| `--worktree <path>` | Identifica il worktree interessato nei comandi di stato, diff e risoluzione quando il contesto corrente è insufficiente o ambiguo. | P0 |
+
+Le priorità delle opzioni sono una decisione dell'utente del 2026-12-12 (sezione 16).
+
+Comandi interni, fuori dal contratto pubblico: `wt merge-helper` (lo invoca Unison, sezione 5) e `wt hook <evento>` (lo invocano gli hook, sezione 9). `wt help` non li elenca.
+
+Un conflitto è identificato dalla coppia e dal percorso del file. L'identificativo del registro (per esempio `c-123`) compare in `wt conflicts` e nell'output JSON; `wt resolve` riceve il percorso del file e, se lo stesso file è in conflitto in più coppie, l'opzione `--worktree`.
+
+Supportare `--help`, diagnostica leggibile e `--json` quando opportuno. Non intercettare o ridefinire silenziosamente altre operazioni Git. Nessun prompt interattivo durante una sincronizzazione eseguita da hook; anche `wt resolve` non è interattivo: ogni azione è un'opzione esplicita.
+
+### Codici di uscita del wrapper (contratto proposto)
+
+| Codice | Significato |
+|---|---|
+| 0 | Operazione riuscita; per `sync --all`, convergenza verificata. |
+| 10 | Conflitto irrisolto: intervento necessario. |
+| 11 | Stato non convergente, modifiche concorrenti o timeout del lock. |
+| 20 | Errore di I/O, trasferimento, dipendenza o stato non valido. |
+| 64 | Uso CLI non valido. |
+
+Non confondere questi codici con quelli di Unison. Mappa misurata con Unison 2.54.0 (sezione 14):
+
+| Codice Unison | Caso osservato | Riga di output utile |
+|---|---|---|
+| 0 | Tutto sincronizzato. | `Synchronization complete` |
+| 1 | Conflitto senza `merge`: percorso saltato. | `skipped: <path> (contents changed on both sides)` |
+| 2 | Conflitto vero con `merge` (helper uscito con stato non-zero), base mancante, oppure errore di trasferimento. | `failed: <path>` e `Failed [<path>]: <motivo>` |
+| 3 | Errore fatale, blocco di `confirmbigdel`, interruzione. | `Aborting...` |
+
+Il codice 2 non distingue un conflitto da un errore di I/O. Il wrapper classifica un percorso `failed` come conflitto (codice 10) solo se nella stessa esecuzione l'helper di merge ha registrato un conflitto per quel percorso; negli altri casi restituisce 20. Conservare il codice originale e la diagnostica; non classificare un errore sconosciuto come successo o conflitto risolto.
+
+## 4. Configurazione Unison
+
+Impostare l'ambiente per ogni sottoprocesso Unison, senza modificare l'ambiente globale dell'utente. `UNISON` punta alla directory della coppia, non alla radice `.git/unison/`:
+
+```sh
+STATE_DIR="$(git rev-parse --path-format=absolute --git-common-dir)/unison"
+PAIR_DIR="$STATE_DIR/pairs/$PAIR_ID"
+```
+
+Non eseguire mai `unison` senza `UNISON`: la directory di default `~/.unison` può contenere gli archivi di altre sincronizzazioni dell'utente.
+
+Preferenze di base, generate dalla allowlist configurata:
+
+```ini
+path = CLAUDE.md
+path = handoff.md
+path = memory
+auto = true
+batch = true
+fastcheck = false
+backuplocation = central
+backupcurrent = Name *
+backup = Name *
+```
+
+Passarle sulla riga di comando (forma provata), oppure scriverle in un profilo generato dentro la directory della coppia: Unison cerca i profili in `UNISON`, e in una directory senza profilo crea da solo un `default.prf` vuoto. Le root non stanno nel profilo: le passa il wrapper. Verificare i nomi delle preferenze e il comportamento nella versione installata (`unison -version`, `unison -doc all`, test di integrazione).
+
+`fastcheck = false` è obbligatorio per il requisito «non basandosi solamente sui timestamp»: con il default Unison 2.54.0 non vede una riscrittura sul posto con la stessa dimensione e la data di modifica riportata al valore precedente (sezione 14, prova E8). Sulle risorse del progetto di riferimento il costo passa da 9 a 11 ms per coppia.
+
+Invocazione provata (senza merge esterno):
+
+```sh
+UNISON="$PAIR_DIR" UNISONBACKUPDIR="$PAIR_DIR/backup" \
+  unison "$MAIN_ROOT" "$WORKTREE_ROOT" -ui text -auto -batch -dumbtty \
+  -logfile "$PAIR_DIR/unison.log" -path CLAUDE.md -path handoff.md -path memory -fastcheck false \
+  -backuplocation central -backupcurrent 'Name *' -backup 'Name *'
+```
+
+- Impostare `UNISONBACKUPDIR` per coppia in modo esplicito, sotto `.git/unison/pairs/<pair-id>/backup/`; prevale su `backupdir`.
+- Configurare una retention sufficiente e verificare che la base ancora necessaria non venga eliminata. Se la versione di Unison non permette di garantire la disponibilità dell'antenato corretto, mantenere snapshot immutabili per coppia nello stesso storage centrale o disabilitare il merge automatico per quella coppia. Fatto provato con Unison 2.54.0: Unison sceglie la base per impronta fra le versioni conservate (`maxbackups`, default 2) e, se la base non c'è più, rifiuta il merge con «No archive found» senza toccare le repliche. Con il backup per coppia la base dell'ultima sincronizzazione è sempre l'ultima versione salvata.
+- Non impostare `prefer`, `force`, `ignorearchives`, `ignorelocks` o modalità che eliminino divergenze automaticamente.
+- Mantenere le protezioni di Unison contro cancellazioni anomale (`confirmbigdel`, default `true`); in caso di rifiuto (codice 3, «Aborting...») segnalare l'evento. Questa protezione scatta solo quando un intero percorso di primo livello risulta vuoto in una replica: non sostituisce l'isolamento per generazione (sezione 8).
+- Accettare solo percorsi relativi alla root nella allowlist. Rifiutare `.git`, traversal, symlink, file speciali, percorsi che si sovrappongono a codice tracciato, e configurazioni che includano l'intero repository. Rifiutare anche un percorso che contiene la directory di un worktree registrato (per esempio `.claude` quando i worktree sono in `.claude/worktrees/`): in quel caso si elencano le sottodirectory (`.claude/skills`, `.claude/rules`).
+- Verificare `git ls-files` in ogni worktree: una risorsa non tracciata nella root potrebbe esserlo in un altro branch. In tal caso fermarsi prima di scrivere.
+- Usare esclusioni locali in `$GIT_COMMON_DIR/info/exclude` senza alterare `.gitignore` tracciati; non rimuovere file dall'index automaticamente. Non sovrascrivere esclusioni esistenti.
+
+### Esempio di configurazione del wrapper
+
+File `.git/unison/config.yml`:
+
+```yaml
+version: 1
+paths:
+  - CLAUDE.md
+  - handoff.md
+  - memory
+max_passes: 5
+lock_timeout_seconds: 30
+auto_merge_text: true
+```
+
+I valori numerici sono default proposti e configurabili. Caricare il file con il caricamento sicuro di YAML, che accetta solo tipi di base, e rifiutare le chiavi sconosciute.
+
+`wt init` crea questo file con la lista di default `CLAUDE.md`, `handoff.md` e `memory`, senza opzioni per scegliere i percorsi (decisione dell'utente del 2026-12-12). Nella v1 la lista si cambia modificando il file a mano; `wt track`, `wt untrack` e `wt config edit` sono P1.
+
+Lista del progetto di riferimento (notcursesruby), dove i worktree stanno in `.claude/worktrees/`:
+
+```yaml
+version: 1
+paths:
+  - CLAUDE.md
+  - handoff.md
+  - .mcp.json
+  - hindsight.config.json
+  - memory
+  - .claude/skills
+  - .claude/rules
+  - .claude/settings.json
+```
+
+`.claude/settings.local.json` resta fuori dalla lista: è locale alla macchina. Su una copia di questi 33 file (712 KB) la prima sincronizzazione di una coppia costa circa 20 ms e una sincronizzazione senza cambi circa 10 ms; il bit di esecuzione degli script viene conservato.
+
+## 5. Rilevamento e risoluzione dei conflitti
+
+Unison confronta ciascuna coppia rispetto al proprio ultimo stato comune. Il conflitto emerge al successivo `wt sync` (manuale o da hook), non appena viene salvato un file.
+
+| Root rispetto alla base | Worktree rispetto alla base | Azione |
+|---|---|---|
+| Invariata | Invariato | Nessuna. |
+| Modificata | Invariato | Propaga root → worktree. |
+| Invariata | Modificato | Propaga worktree → root. |
+| Modifiche identiche | Modifiche identiche | Aggiorna lo stato senza conflitto. |
+| Modifiche differenti | Modifiche differenti | Tenta three-way merge se possibile. |
+| Eliminato | Invariato | Propaga cancellazione. |
+| Eliminato | Modificato | Conflitto da risolvere esplicitamente. |
+| Nuovo file | Nuovo file diverso, stesso percorso | Conflitto add/add; non inventare un antenato. |
+
+### Merge automatico
+
+Configurare Unison per invocare un helper dedicato (il comando interno `wt merge-helper`) per tutti i file, usando la preferenza `merge` e la base fornita da Unison attraverso `CURRENTARCH`. Il merge automatico vale per tutti i file di testo, non solo per i file Markdown (decisione dell'utente del 2026-12-12, sezione 16): è l'helper a decidere se un file è di testo. La preferenza `mergebatch`, che il manuale cita ancora, non esiste in Unison 2.54.0 (`-mergebatch`: «unknown option»; nel profilo: «is not a valid option»). Con `-batch -auto` la sola `merge` avvia l'helper, e il conflitto appare nell'output come `<-M->`. Verificare il contratto di `CURRENT1`, `CURRENT2`, `CURRENTARCH` e `NEW` nella versione installata. L'helper deve usare una base valida per quella specifica coppia, oppure rifiutare il merge.
+
+Forma provata della preferenza (sezione 14, prova E12: Unison chiama l'helper per ogni file in conflitto, anche in una sottodirectory e senza estensione):
+
+```sh
+-merge 'Name * -> /percorso/assoluto/dell/helper CURRENT1 CURRENT2 CURRENTARCH NEW PATH'
+```
+
+Regole dell'helper per il tipo di file:
+
+- **File di testo**: le tre versioni (root, worktree, base) sono UTF-8 valido e non contengono byte nulli. Ogni altro file non riceve il merge: l'helper registra il conflitto ed esce con stato non-zero.
+- **Controllo della sintassi**: dopo un merge pulito di un file `.json`, `.yml` o `.yaml`, l'helper carica il risultato con la libreria standard di Ruby (`JSON`, caricamento sicuro di YAML). Se il risultato non è valido, il merge diventa un conflitto: l'helper non pubblica `NEW`, salva il candidato nell'area dei conflitti ed esce con stato non-zero. Gli altri file di testo passano senza controllo.
+
+Operazione fondamentale:
+
+```sh
+git merge-file -p --diff3 "$ROOT_COPY" "$BASE_COPY" "$WT_COPY" > "$TEMP_RESULT"
+```
+
+Usare esclusivamente copie temporanee e gestire l'exit status prima di rendere disponibile l'output `NEW` a Unison. `git merge-file` restituisce zero per un merge pulito, un valore positivo per conflitti (o errori a seconda della modalità di invocazione), e un errore non riuscito non deve mai essere interpretato come successo.
+
+- Successo: pubblicare soltanto il risultato completo e validato nell'output previsto da Unison. Lasciare a Unison il trasferimento e l'aggiornamento dell'archivio.
+- Conflitto: non pubblicare l'output come merge riuscito; salvare il candidato con marcatori solo nell'area dei conflitti e restituire un codice non-zero all'engine.
+- Base mancante, file binario, cambiamento di tipo, delete/modify: niente merge testuale forzato; richiedere risoluzione esplicita.
+- Evitare modifiche dirette alle repliche dal merge helper. Non usare `--ours`, `--theirs` o `--union` come policy di default.
+
+Comportamento osservato con Unison 2.54.0: quando l'helper esce con stato non-zero senza scrivere `NEW`, Unison riporta `Failed [<path>]: Merge program didn't change either temp file`, lascia intatte le repliche, non lascia file temporanei ed esce con 2. Durante il merge Unison crea i file temporanei dentro la replica, accanto al file (`.unison.merge1-<nome>`, `.unison.merge2-<nome>`, `.unison.mergearch-<nome>`, `.unison.mergenew1-<nome>`): per l'interruzione vedi la sezione 7. `git merge-file` dà conflitto anche quando i due lati cambiano righe adiacenti o aggiungono una riga nello stesso punto (per esempio in coda alla stessa lista): è il comportamento atteso, non un errore dell'helper.
+
+**Verifica obbligatoria:** simulare almeno tre worktree con basi diverse e controllare che il merge usi esattamente il corretto antenato, anche dopo più aggiornamenti dell'hub. Non abilitare il merge automatico in produzione prima di questo test. Prova preliminare del 2026-12-12: superata con tre worktree, backup per coppia e l'helper descritto sopra (sezione 14, prova E4). La suite la ripete (T10).
+
+### Conflitti persistenti
+
+Per ciascun conflitto registrare ID, coppia, percorso relativo, tipo, data, hash dei contenuti, stato e snapshot di root/worktree/base ove disponibile. Distinguere assenza di un file da file vuoto. Esempio:
+
+```text
+.git/unison/conflicts/<id>/
+├── metadata.json
+├── root.txt
+├── worktree.txt
+├── base.txt          # se disponibile
+└── candidate.txt     # se generato
+```
+
+La CLI deve mostrare il problema immediatamente, con un riferimento utilizzabile dall'agente:
+
+```text
+[OK] feature-a: synchronization complete
+[CONFLICT] feature-b: memory/architecture.md
+  id: c-123
+  action: wt resolve memory/architecture.md --worktree feature-b --manual
+[PARTIAL] other non-conflicting paths synchronized
+```
+
+Non assumere che Unison fornisca JSON strutturato. Metodo verificato con Unison 2.54.0: dopo la riga finale `Synchronization complete` o `Synchronization incomplete`, i percorsi saltati compaiono come `skipped: <path> (<motivo>)` e quelli falliti come `failed: <path>`; il motivo del fallimento è nella riga `Failed [<path>]: ...`. La fonte principale dei conflitti di contenuto resta l'helper di merge: ha in mano le tre versioni e le registra nell'area dei conflitti. Il formato dell'output può cambiare con la versione: `wt doctor` lo controlla con una coppia di prova. Se un percorso non è identificabile, riportare il problema come stato indeterminato, senza sbloccare la rimozione.
+
+### Risoluzione da parte dell'agente
+
+`wt resolve <file> --manual` deve rendere accessibili le tre versioni e un candidato, non richiedere automaticamente una chiamata AI. L'agente analizza il significato delle modifiche, conserva entrambe le informazioni valide e prepara un file risolto in area temporanea, poi lo applica con `wt resolve <file> --apply <merged-file>`. In caso di istruzioni semanticamente incompatibili, chiede all'utente quale comportamento adottare.
+
+Le altre azioni di `wt resolve` seguono le stesse regole: `--root` e `--local` scelgono una versione intera e conservano quella scartata nell'area dei conflitti; `--merge` riprova l'helper a tre vie e `--abort` lascia le repliche come sono (tutte e due P1). Tutte passano dai controlli qui sotto.
+
+Prima di applicare la soluzione:
+
+1. Acquisire il lock globale e controllare che gli hash delle repliche corrispondano al conflitto registrato.
+2. Se una replica è cambiata, non applicare una soluzione obsoleta; aggiornare il conflitto e ripetere l'analisi.
+3. Verificare il candidato (nessun marcatore di conflitto introdotto; sintassi valida per `.json`, `.yml` e `.yaml`, come nel merge automatico). Per una cancellazione usare un'azione esplicita, distinta da un file vuoto.
+4. Conservare backup recuperabili e applicare la risoluzione alle due repliche con scritture sicure; prevedere recupero se il processo si interrompe tra le scritture.
+5. Eseguire Unison per aggiornare lo stato della coppia, poi sincronizzare tutte le altre coppie. Chiudere il conflitto solo quando la relativa coppia è effettivamente riconciliata; segnalare eventuali nuovi conflitti.
+
+Non modificare manualmente gli archivi binari di Unison. Un merge testuale pulito non garantisce la coerenza semantica di un documento Markdown: questa resta responsabilità degli agenti.
+
+## 6. Sincronizzazione multi-worktree e convergenza
+
+Una singola passata può non bastare: B può aggiornare la root dopo che A è già stato sincronizzato. Per `wt sync --all` adottare il seguente algoritmo:
+
+```text
+acquisisci lock globale
+individua main root e worktree gestiti
+cancella le coppie dei worktree che Git non elenca più (sezione 8)
+registra i worktree non registrati senza file divergenti; segnala gli altri (sezione 8)
+verifica allowlist, stato e dipendenze
+per un numero limitato di passate:
+    sincronizza serialmente ciascuna coppia root/worktree
+    raccogli errori e conflitti, preservando gli originali
+    se errore fatale o conflitto irrisolto:
+        restituisci stato non convergente/conflitto
+    confronta manifest di contenuto e presenza dei percorsi condivisi
+    se tutti coincidono e non sono cambiate le repliche durante il controllo:
+        restituisci successo
+restituisci non convergente
+rilascia lock
+```
+
+In presenza di conflitto fermare ulteriori passate globali; i trasferimenti non conflittuali già eseguiti restano validi. Non promettere una transazione globale o rollback automatico. Gli altri worktree potrebbero ancora avere versioni differenti e questo va dichiarato.
+
+Confrontare contenuto, tipo e presenza dei file, non soltanto timestamp. Una sincronizzazione della singola coppia non garantisce che tutte le altre siano aggiornate. Per il protocollo agenti usare prevalentemente `wt sync --all`.
+
+## 7. Concorrenza, sicurezza e recovery
+
+- Usare un lock interprocesso comune per tutte le operazioni mutanti (`flock` tramite la libreria standard di Ruby, su Linux e macOS). Un lock per singolo worktree non è sufficiente.
+- Evitare lock ricorsivi: le funzioni interne assumono il lock già acquisito. Gestire timeout, segnali, terminazioni e processi figli.
+- Il lock coordina le esecuzioni del wrapper, non gli editor o gli agenti che scrivono direttamente. Non promettere assenza assoluta di race condition con scrittori non cooperativi.
+- Effettuare verifiche di stabilità e hash prima/dopo operazioni critiche; usare sostituzioni atomiche per singolo file dove il wrapper scrive, e mantenere backup/journal recuperabili per aggiornamenti multipli. Segnalare variazioni concorrenti; non dichiarare convergenza su dati instabili.
+- Le modifiche ai file condivisi dovrebbero avvenire in brevi finestre: sincronizzare prima, rileggere, modificare, sincronizzare dopo. Per una garanzia più forte servirebbe un protocollo di scrittura cooperativo sotto lock, rinviato alla v2.
+- Conservare lo stato centralizzato con permessi restrittivi e non includere il contenuto dei file nei log ordinari.
+- Se gli archivi spariscono, cambiano identità o risultano corrotti, non ripartire automaticamente come se fosse la prima sincronizzazione. Segnalare recovery necessario. Non eliminare lock o archivi a intuito.
+- Non adottare automaticamente worktree preesistenti con dati divergenti: se non esiste una base nota, la prima riconciliazione richiede il comando esplicito `wt attach <path>`. Un worktree senza file divergenti entra invece da solo. La regola è nella sezione 8, «Worktree non registrato».
+- Interruzione di Unison durante un merge (per esempio il timeout di un hook o `kill -9`): gli originali restano intatti e non restano file di lock, ma nella prima replica restano i file temporanei `.unison.merge*`, e la sincronizzazione successiva li propaga all'altra replica come file normali (sezione 14, prova E7). Prima di ogni sincronizzazione, sotto lock, il wrapper cerca questi residui nei percorsi della allowlist di tutte e due le repliche e li sposta in `.git/unison/state/`, senza cancellarli. Non usare `ignore` per questi nomi senza una prova: non è verificato che non interferisca con il merge. Non è provata l'interruzione durante il salvataggio degli archivi.
+
+## 8. Ciclo di vita dei worktree
+
+### Creazione
+
+Nella v1 i worktree si creano con `git worktree add`: l'hook `post-checkout` chiama `wt attach`, che esegue i passi 1 e 3–6. Il passo 2 vale solo per `wt add` (P1).
+
+1. Acquisire il lock e verificare che lo stato globale sia coerente.
+2. Invocare `git worktree add` con gli argomenti ricevuti.
+3. Controllare che le risorse configurate nel nuovo branch siano realmente non tracciate.
+4. Inizializzare la nuova coppia: i file assenti vengono copiati dall'hub, eventuali file preesistenti divergenti non devono essere sovrascritti.
+5. Eseguire la prima sincronizzazione e verificare identità dei contenuti e creazione della base.
+6. Se l'inizializzazione fallisce, restituire errore e mantenere il worktree recuperabile; non cancellare dati automaticamente.
+
+**Riutilizzo di un percorso: requisito, non caso limite.** Ogni registrazione crea un `<pair-id>` nuovo e una directory `pairs/<pair-id>/` nuova, anche quando il percorso del worktree è già stato usato: nessuna generazione vede gli archivi di un'altra. Con l'archivio vecchio, Unison 2.54.0 propaga all'hub come cancellazioni i file che il worktree nuovo non ha ed esce con 0; la passata successiva porta le cancellazioni agli altri worktree. `confirmbigdel` lo ferma solo se un intero percorso di primo livello è vuoto (sezione 14, prove E6a–E6d). Nel progetto di riferimento il riuso è il caso normale: i worktree di review nascono sempre con lo stesso nome (`review+<base-name>`, `-gpt`, `-opus`, `-verify`).
+
+Il registro in `state/` associa il percorso alla generazione attiva. Prima di sincronizzare, il wrapper controlla che il worktree sia l'istanza registrata; se l'istanza è nuova, registra una generazione nuova. L'istanza si riconosce da un file marcatore: alla registrazione `wt` scrive l'id della coppia in `wt-pair-id`, nella directory Git privata del worktree (`git rev-parse --git-dir`, cioè `.git/worktrees/<nome>/`). Il worktree è l'istanza registrata solo se il marcatore esiste e contiene l'id che il registro associa a quel percorso. Prova con Git 2.56.1 (sezione 14, prova E13): il marcatore resta dopo `git worktree move`, `lock`, `repair` e `gc`; Git lo cancella con `git worktree remove` e con `prune`; `git status` non lo mostra. Un'identità ricavata dalla sola directory non basta: dopo la ricreazione la directory ha lo stesso percorso e lo stesso inode, e Ruby 4.0.7 su Linux non legge la data di creazione (`File::Stat#birthtime` non è implementato). Il marcatore è l'unico file che `wt` scrive fuori da `.git/unison/`: l'utente ha accettato l'eccezione il 2026-12-12 (sezione 1). T20 prova questo meccanismo. Senza archivio, la prima sincronizzazione di una generazione è una unione: i file presenti da un solo lato vengono copiati, i file diversi diventano conflitti, niente viene cancellato.
+
+### Worktree creato direttamente da Git
+
+Nel progetto di riferimento i comandi del workflow creano i worktree con `git worktree add` dal tool Bash, anche quelli di review, e nessuna sessione entra nei worktree di review. L'hook Git `post-checkout` (sezione 9) chiama `wt attach` nel worktree nuovo: `wt attach` registra una generazione nuova ed esegue i passi 3–6 di «Creazione». Vale la regola di unione della prima sincronizzazione: `wt attach` non sovrascrive file già presenti e divergenti.
+
+### Worktree non registrato
+
+Un worktree che Git elenca può non avere una coppia: `wt init` è arrivato dopo la sua creazione, l'hook `post-checkout` non è partito (per esempio con `--no-checkout`), oppure lo ha creato Claude Code (sezione 9). Regola di `wt sync --all` (decisione dell'utente del 2026-12-12, sezione 16):
+
+- **Registrazione automatica**: se ogni file condiviso presente nel worktree esiste anche nell'hub con lo stesso contenuto, `wt` registra una generazione nuova e sincronizza. Un worktree senza file condivisi rientra in questo caso: riceve le copie dall'hub.
+- **Registrazione esplicita**: se il worktree contiene un file condiviso diverso da quello dell'hub, oppure assente nell'hub, `wt` non lo registra e non lo tocca. Lo segnala nell'output e in `wt list`, con il comando da eseguire: `wt attach <path>`. `wt attach` applica la regola di unione, quindi i file diversi diventano conflitti.
+
+Un worktree segnalato in questo modo non rende fallita la sincronizzazione delle altre coppie.
+
+### Rimozione
+
+1. Identificare il worktree e verificare che non sia la root.
+2. Sincronizzare e verificare che tutte le modifiche condivise del worktree siano presenti nell'hub.
+3. Bloccare la rimozione se ci sono conflitti, trasferimenti incompleti, stato instabile o modifiche Git che impediscono una normale rimozione.
+4. Delegare a `git worktree remove` senza aggiungere `--force` automaticamente. Verificare il trattamento dei file ignorati; se impediscono la rimozione, fornire una procedura sicura e non cancellarli implicitamente.
+5. Solo dopo successo, ritirare la registrazione della coppia e cancellare subito la sua directory `pairs/<pair-id>/`, con archivi e backup (decisione dell'utente del 2026-12-12, sezione 16): dopo una sincronizzazione riuscita l'hub contiene già tutti i dati. Mai eliminare le directory attive di altre coppie.
+6. Coppie orfane: se un worktree registrato non compare più in `git worktree list` (rimozione fatta direttamente con Git), il wrapper cancella la sua coppia alla prima operazione successiva e lo segnala. Le copie salvate dei conflitti aperti di quella coppia restano in `conflicts/`.
+
+## 9. Integrazione con Claude Code
+
+Il wrapper deve funzionare anche senza Claude Code. Gli hook sono adattatori sottili che invocano `wt`, non implementazioni alternative della sincronizzazione. Non affidarsi soltanto a `CLAUDE.md`: un agente può dimenticare un'istruzione.
+
+| Innesco | Comportamento | Priorità |
+|---|---|---|
+| Hook Git `post-checkout` | `wt init` lo installa in `$GIT_COMMON_DIR/hooks/`, quindi vale per ogni worktree; preserva un hook già presente e rispetta `core.hooksPath`. Dopo `git worktree add` (con branch o con `--detach`) parte con la directory corrente nel worktree nuovo e il primo argomento uguale allo SHA nullo: in quel caso chiama `wt attach`. Negli altri casi, per esempio `git switch` nel main worktree, esce subito. Non chiede input e stampa la diagnostica su stderr. Non parte con `--no-checkout`. | P0 |
+| `SessionStart` | Eseguire `wt sync --all` e comunicare eventuali conflitti al modello. | P0 |
+| `PreToolUse` su `Bash` | Se il comando contiene `git worktree remove`: eseguire `wt sync --all` prima che il comando parta. Con esito diverso da 0 l'hook esce con 2: Claude Code non esegue il comando e lo stderr dell'hook arriva al modello. Non serve ricavare il worktree bersaglio dal testo del comando: qualsiasi conflitto o errore, anche di un altro worktree, blocca ogni rimozione. | P0 |
+| `Stop` | Eseguire `wt sync --all` a fine turno. Con un conflitto nuovo l'hook ferma la chiusura del turno una sola volta e passa il conflitto al modello, che prova a risolverlo oppure chiede all'utente. Se lo stesso conflitto è ancora aperto ai turni successivi, l'hook lo ricorda in una riga e non ferma più: il registro in `state/` tiene i conflitti già notificati. | P0 |
+| `PreToolUse` su `Edit` e `Write` | Per operazioni note di modifica dei percorsi condivisi, verificare lo stato e impedire la scrittura se irrisolto; non assumere di poter intercettare ogni scrittura effettuata via shell. | P1 |
+| `PostToolUse` | Dopo modifiche note ai file condivisi, eseguire sincronizzazione e comunicare l'esito. | P1 |
+| `SessionEnd` | Ultimo tentativo best-effort con timeout; non usarlo come unica garanzia di persistenza. | P1 |
+| Launcher | Esegue `wt sync --all` prima di avviare Claude Code, per sincronizzare prima del caricamento delle istruzioni. | P1 |
+
+La scelta dei quattro inneschi della v1, la regola di blocco della rimozione e il comportamento di `Stop` sono decisioni dell'utente del 2026-12-12 (sezione 16).
+
+**Installazione.** I tre hook di Claude Code della v1 (`SessionStart`, `PreToolUse` su `Bash`, `Stop`) chiamano un solo comando interno, `wt hook <evento>`: legge il JSON dell'hook dallo standard input, esegue l'azione e traduce l'esito di `wt` nel codice di uscita dell'hook. In un repository senza `wt init` esce subito con 0. Li installa `wt hooks install`:
+
+- senza opzioni scrive in `~/.claude/settings.json`, quindi gli hook valgono per ogni progetto e per ogni worktree;
+- con `--local` scrive in `.claude/settings.local.json` del main worktree, quindi valgono per quel solo progetto. Limite noto: una sessione avviata dentro un worktree non legge quel file.
+
+Il comando conserva gli hook che esistono già e non crea duplicati se viene ripetuto. Nella v1 non esiste un comando che toglie gli hook: si tolgono a mano. `wt doctor` segnala se gli hook mancano. L'hook Git `post-checkout` lo installa invece `wt init`.
+
+**Eventi da non usare come inneschi** (provato con Claude Code 2.1.346 e Git 2.56.1, sezione 14):
+
+- `WorktreeCreate` e `WorktreeRemove` non partono quando il worktree è creato o rimosso con `git worktree add` e `git worktree remove` dal tool Bash, né con `EnterWorktree` su un percorso esistente.
+- `WorktreeCreate` parte solo quando è Claude Code a creare il worktree (`--worktree`, `EnterWorktree` con un nome, subagente con `isolation: "worktree"`). Sostituisce la creazione nativa e lascia sul disco i worktree dei subagenti, che senza hook spariscono a fine lavoro: le coppie si accumulerebbero.
+- `WorktreeRemove` è partito in un solo caso: `ExitWorktree` con `action: remove` e `discard_changes: true`, su un worktree nato dall'hook `WorktreeCreate`.
+- `CwdChanged` parte per un `cd` del tool Bash, non per l'ingresso in un worktree.
+
+Limite noto della v1: nei worktree creati da Claude Code l'hook `post-checkout` non parte. Il worktree resta senza coppia fino al primo `wt sync --all` (per esempio dall'hook `Stop`), che lo registra da solo se non contiene file divergenti (sezione 8, «Worktree non registrato»). Fino a quel momento il worktree non ha le risorse condivise. Un file `.worktreeinclude` non tracciato vi copia le risorse in sola andata, già alla creazione.
+
+Gli eventi e i formati JSON dipendono dalla versione di Claude Code. Leggere la documentazione della versione installata: `Stop` è fine risposta/turno, non fine sessione; i codici di uscita degli hook non coincidono con quelli di `wt`. Mappare esplicitamente gli esiti e testare ciò che viene effettivamente mostrato all'agente. Gli hook di lifecycle possono sostituire il comportamento nativo, non sono necessariamente notifiche post-evento.
+
+Gli hook devono stare in una configurazione disponibile prima della creazione dei worktree: per questo il default di `wt hooks install` è la configurazione utente. Non dipendere esclusivamente da un file non tracciato che non è ancora stato copiato. Verificare che gli hook eseguano il wrapper dal PATH corretto. Fatti provati: gli hook della sessione valgono anche nei subagenti, e `CLAUDE_PROJECT_DIR` resta la directory di avvio della sessione. Una rimozione fatta a mano fuori da Claude Code (`git worktree remove` in un terminale) non passa da nessun hook, e Git cancella senza avvisi le copie ignorate anche se modificate: lì si usa `wt remove` (limite noto).
+
+### Sezione da aggiungere a `CLAUDE.md`
+
+Integrare senza sostituire le istruzioni già esistenti:
+
+```markdown
+## Shared Context and Worktree Protocol
+
+This repository uses `wt` to manage Git worktrees and synchronize shared,
+untracked agent context across all worktrees.
+
+Shared resources: `CLAUDE.md`, `handoff.md` and `memory/` (see `wt` project
+configuration for the authoritative allowlist).
+
+- Worktrees created with `git worktree add` are registered automatically by the
+  Git `post-checkout` hook. `git worktree remove` run through the Bash tool is
+  guarded: a hook runs `wt sync --all` first and blocks the removal if it fails.
+  In a plain terminal, outside Claude Code, use `wt remove`.
+- Run `wt sync --all` at task start and before completing a task.
+- Before modifying shared context, run `wt sync --all` and re-read the file.
+- After modifying shared context, immediately run `wt sync --all`.
+- Check the exit status. Never treat a partial sync as successful.
+- If synchronization reports a conflict, inspect it with `wt conflicts` and
+  `wt resolve <file> --manual`. Do not edit the conflicting originals directly.
+- Preserve valid changes from every agent. Ask the user when instructions
+  conflict semantically or the intended resolution is unclear.
+- Apply an explicit resolution using `wt resolve <file> --apply <merged-file>`.
+- Do not use force or prefer-newer to bypass conflicts. Use
+  `wt resolve <file> --root` or `--local` only when the user asks for it, or
+  when the discarded version contains nothing to preserve.
+- Never delete or manually edit `.git/unison/` or its archives.
+- Never commit the shared resources to the main Git repository.
+- Do not remove a worktree while its shared data is unsynchronized.
+- A synchronization updates files on disk, not context already loaded into
+  an AI session. Re-read shared instructions and memory when needed.
+```
+
+## 10. Implementazione: struttura della gem e roadmap
+
+### Struttura delle directory del progetto Ruby
+
+```text
+wt/
+├── exe/
+│   └── wt                     # Entry point della CLI
+├── lib/
+│   ├── wt.rb                  # Caricamento dei componenti
+│   └── wt/
+│       ├── version.rb         # Versione della gem
+│       ├── cli.rb             # Parsing, dispatch e codice di uscita
+│       ├── repository.rb      # Root e directory Git comune
+│       ├── worktree.rb        # Gestione dei worktree Git
+│       ├── unison.rb          # Adapter Unison
+│       ├── sync.rb            # Orchestrazione e convergenza
+│       ├── merge.rb           # Three-way merge
+│       ├── conflict.rb        # Rilevamento e risoluzione conflitti
+│       ├── lock.rb            # Lock interprocesso
+│       ├── config.rb          # Configurazione YAML
+│       ├── output.rb          # Output testuale e JSON
+│       └── errors.rb          # Errori e codici di uscita
+├── test/
+│   ├── test_helper.rb
+│   ├── unit/
+│   ├── integration/           # Test di accettazione T01–T38 (sezione 11)
+│   └── fixtures/
+├── README.md
+├── Gemfile
+├── Rakefile
+├── wt-sync.gemspec
+└── .gitignore
+```
+
+La struttura è modulare, senza framework CLI esterni. I moduli P1/P2 possono essere aggiunti quando diventano necessari; evitare file e classi vuoti creati in anticipo.
+
+La gem si chiama `wt-sync`, ma il codice resta in `lib/wt.rb` e `lib/wt/`, con il modulo `Wt`: `lib/wt/sync.rb` è il modulo di orchestrazione, non il punto d'ingresso della gem. Il gemspec non dichiara una licenza finché la gem non è pubblica.
+
+Tre parti della specifica non hanno ancora un posto nell'albero: l'helper di merge che Unison invoca (sezione 5), gli adattatori degli hook (sezione 9) e il registro delle generazioni delle coppie (sezione 8). Aggiungerle nella fase in cui servono, come moduli di `lib/wt/`. L'helper e gli adattatori sono comandi interni di `wt` (`wt merge-helper`, `wt hook <evento>`): la gem installa un solo eseguibile, `exe/wt`.
+
+Versione di Ruby: 4.0.7 di mise. Fissarla nel progetto con mise ed eseguire ogni comando Ruby attraverso mise. Fatti controllati su Ruby 4.0.7 (RubyGems 4.0.20):
+
+| Libreria | In Ruby 4.0.7 | Conseguenza |
+|---|---|---|
+| `optparse`, `yaml` (con `psych`), `json`, `open3`, `fileutils`, `digest`, `tempfile`, `shellwords`, `time` | Default gem | Nessuna dipendenza runtime nel gemspec. |
+| `minitest`, `rake` | Non sono default gem: sono installate come gem normali | Dichiararle nel `Gemfile` come dipendenze di sviluppo. |
+| `logger` | Non è una default gem | Se serve, dichiararla nel gemspec; altrimenti non usarla. |
+
+Prima di usare una libreria che non è in questa tabella, controllare allo stesso modo se è una default gem.
+
+### Roadmap
+
+| Fase | Priorità | Attività e comandi | Sezioni e test della specifica | Criterio di completamento |
+|---|---|---|---|---|
+| 1 — Fondazioni | P0 | Inizializzazione della gem, entry point, `OptionParser`, output, errori, test; `wt help`, `wt version`. | Sezione 3 (codici di uscita). | La CLI è installabile localmente, interpreta gli argomenti e restituisce errori coerenti. |
+| 2 — Repository e configurazione | P0 | Individuazione della root e della directory Git comune, configurazione YAML, adapter dei processi esterni, lock, esclusioni Git locali; `wt init`, `wt doctor`. | Sezioni 2, 4 (allowlist) e 7 (lock); T01, T18, T30. | Da qualsiasi worktree si individua lo stesso stato condiviso e si verificano le dipendenze. |
+| 3 — Motore di sincronizzazione | P0 | Adapter Unison, stato per generazione della coppia con il file marcatore, registrazione automatica dei worktree senza file divergenti, sincronizzazione a coppie, inizializzazione sicura, convergenza; `wt sync`, `wt sync --all`, `wt sync --dry-run`, `wt status`. In questa fase senza merge automatico. | Sezioni 4, 6, 7 e 8 («Worktree non registrato»); T03–T06, T11–T13, T17, T19, T22, T24, T29, T34, T38; T08 e T09 per il solo rilevamento. | Aggiunte, modifiche e rimozioni non conflittuali si propagano; più worktree convergono senza perdita di dati. |
+| 4 — Gestione dei worktree | P0 | `wt attach`, `wt list`, `wt remove`, adattatore Git `post-checkout`, cancellazione delle coppie ritirate e orfane, integrazione con il motore e il lock. | Sezione 8; T02, T15, T16, T20, T27, T35. | I worktree creati con `git worktree add` ricevono le risorse condivise; la rimozione non avviene se la sincronizzazione non è sicura. |
+| 5 — Conflitti | P0 | `wt conflicts`, `wt resolve` (`--manual`, `--apply`, `--root`, `--local`), helper di merge a tre vie per tutti i file di testo, controllo della sintassi di JSON e YAML, registro dei conflitti, verifiche prima dell'applicazione, recovery e output JSON. | Sezione 5; T07–T10, T14, T21, T25, T26, T31, T32, T33. | Merge compatibili automatici; conflitti incompatibili segnalati e risolvibili senza propagare marcatori o perdere versioni. |
+| 6 — Consolidamento MVP | P0 | Test d'integrazione con Git e Unison reali, concorrenza, recovery, packaging della gem `wt-sync` con installazione locale, documentazione in inglese, hook di Claude Code della v1 (`wt hook <evento>`, `wt hooks install`, compreso il controllo su `git worktree remove`) e protocollo `CLAUDE.md`. | Sezioni 9 e 12; T23, T28, T36, T37; poi tutti i test T01–T38. | Tutti i comandi P0 e i test della sezione 11 passano; installazione e workflow multi-agente verificati. |
+| 7 — Configurazione e osservabilità | P1 | `wt diff`, `wt config`, `wt track`, `wt untrack`, `wt tracked`, `wt log`; opzioni `wt sync --no-merge`, `wt sync --path`, `--verbose`, `wt resolve --merge`, `wt resolve --abort`. | Sezioni 3 e 4 (allowlist). | Risorse e configurazione gestibili da CLI; diagnostica consultabile senza alterare i dati condivisi. |
+| 8 — Manutenzione | P1 | `wt add`, `wt move`, `wt prune`, `wt repair`; hook `PreToolUse` su `Edit` e `Write`, `PostToolUse`, `SessionEnd` e launcher. | Sezioni 7, 8 e 9. | Creazione, spostamento e pulizia dei worktree preservano le versioni recuperabili e lo stato valido. |
+| 9 — Automazione opzionale | P2 | `wt watch`, monitoraggio filesystem e sincronizzazioni serializzate. | Sezione 7 (lock). | Il monitoraggio evita loop e sincronizzazioni concorrenti, segnala conflitti e non compromette il funzionamento manuale. |
+
+Completare e testare ogni fase prima di procedere alla successiva: non passare oltre se i test di non perdita dati della fase corrente falliscono. La prima release utilizzabile coincide con la conclusione della fase 6; le funzionalità P1 e P2 non devono ritardarla. La v1 non ha una CI e non viene pubblicata su RubyGems.org (decisioni dell'utente del 2026-12-12, sezione 16): la suite completa passa in locale, e la gem si installa dalla cartella del progetto. Se una dipendenza non espone le funzionalità necessarie, documentare la limitazione e fallire in sicurezza, senza inventare API o opzioni.
+
+## 11. Test di accettazione obbligatori
+
+I test sono scritti con Minitest. I test di accettazione di questa sezione stanno in `test/integration/` e usano Git e Unison reali; la fase a cui appartiene ogni test è nella roadmap della sezione 10. Usare repository e worktree temporanei reali, senza modificare il progetto dell'utente durante i test. Verificare hash e contenuto delle repliche, stato Git, exit status e artefatti di recovery. I test degli hook di Claude Code (T23, T28, T36, T37) chiamano `wt hook <evento>` con il JSON dell'hook sullo standard input e controllano codice di uscita e stderr; non toccano `~/.claude/`. La visibilità reale dei messaggi dentro Claude Code si prova nel passo di verify del lotto.
+
+| ID | Scenario | Esito atteso |
+|---|---|---|
+| T01 | `wt init` ripetuto dalla root e da un worktree | Unico stato `.git/unison/`; configurazione preservata. |
+| T02 | Creazione worktree con `git worktree add` e risorse non tracciate | Copia identica e base inizializzata. |
+| T03 | Modifica solo nella root | Propagazione senza conflitti. |
+| T04 | Modifica solo nel worktree | Propagazione verso root e altri worktree con `--all`. |
+| T05 | Aggiunta e cancellazione unilaterali | Propagate correttamente, anche in sottodirectory. |
+| T06 | Modifiche identiche da due agenti | Nessun conflitto. |
+| T07 | Modifiche compatibili su regioni testuali distinte | Merge automatico pulito. |
+| T08 | Modifiche incompatibili sulla stessa regione | Originali preservati, codice 10, conflitto accessibile. |
+| T09 | Delete/modify e add/add divergente | Nessuna scelta automatica distruttiva. |
+| T10 | Tre o più worktree con basi differenti | Antenati corretti e nessuna modifica persa. |
+| T11 | Ultimo worktree aggiorna l'hub dopo il primo | Passate successive fino a convergenza. |
+| T12 | Due `wt sync --all` simultanei | Serializzazione mediante lock. |
+| T13 | Editor scrive durante sync o resolve | Rilevare instabilità nei casi testati; nessun successo falso, backup recuperabile. |
+| T14 | Soluzione di conflitto basata su hash obsoleti | Rifiuto e nuova analisi. |
+| T15 | Rimozione con conflitti o errori di trasferimento | Rimozione bloccata. |
+| T16 | Rimozione dopo sync riuscito | Dati presenti nell'hub; Git gestisce la rimozione. |
+| T17 | File tracciato in un altro branch o path non autorizzato | Rifiuto prima della scrittura. |
+| T18 | Percorsi con spazi e Unicode, worktree moved/prunable | Parsing e gestione sicuri. |
+| T19 | Archivio mancante/corrotto, errore I/O, disco pieno | Diagnostica e recovery; nessuna reinizializzazione distruttiva. |
+| T20 | Rimozione e ricreazione allo stesso path, con il worktree nuovo che ha già un file in ogni percorso condiviso | Generazione nuova; nessuna base obsoleta riutilizzata; nessuna cancellazione nell'hub. |
+| T21 | Interruzione a metà applicazione di una risoluzione | Recovery esplicito e versioni recuperabili. |
+| T22 | `wt status` ripetuto | Nessuna modifica alle repliche o avanzamento della base. |
+| T23 | Conflitto durante hook Claude Code | Segnalazione effettivamente visibile all'agente e policy di blocco rispettata. |
+| T24 | Repository con codice tracciato modificato | `wt` non modifica codice, index, commit o branch fuori dal lifecycle Git esplicito. |
+| T25 | File binario, symlink o file speciale nella allowlist | Nessun merge testuale improprio; comportamento documentato e sicuro. |
+| T26 | Unison interrotto con `kill -9` durante un merge | Originali intatti; residui `.unison.merge*` spostati fuori dalle repliche prima della sincronizzazione successiva; nessun residuo propagato. |
+| T27 | `git worktree add` diretto (con branch e con `--detach`), poi `git switch` nel main worktree | Il primo registra la coppia tramite `post-checkout` e copia le risorse; il secondo non fa niente. Verificare anche lo stato d'uscita di `git worktree add` quando `wt attach` fallisce. |
+| T28 | `git worktree remove` dal tool Bash con modifiche non sincronizzate, senza e con conflitto | Senza conflitto: sincronizzazione, poi rimozione. Con conflitto: comando bloccato e diagnostica visibile all'agente. |
+| T29 | Riscrittura sul posto con stessa dimensione e data di modifica ripristinata | Modifica rilevata e propagata. |
+| T30 | Allowlist con un percorso che contiene la directory dei worktree (per esempio `.claude`) | Rifiuto alla configurazione. |
+| T31 | Conflitto vero con `merge` attivo, ed errore di trasferimento | Il primo dà codice 10 e il secondo 20, anche se Unison restituisce 2 in tutti e due i casi. |
+| T32 | Modifiche compatibili su file di testo non Markdown: un file `.json` in una sottodirectory e un file senza estensione | Merge automatico pulito, repliche identiche. |
+| T33 | Merge pulito per righe di un file `.json` e di un file `.yml`, con risultato di sintassi non valida | Nessun file non valido pubblicato; originali preservati, codice 10, conflitto accessibile con il candidato. |
+| T34 | `wt sync --all` con un worktree non registrato: senza file condivisi, con copie identiche, con un file diverso | Nei primi due casi registrazione e sincronizzazione. Nel terzo nessuna registrazione, repliche intatte, segnalazione con il comando `wt attach`; le altre coppie sono sincronizzate. |
+| T35 | `wt remove` riuscito, e `git worktree remove` diretto con un conflitto aperto | Nel primo caso la directory `pairs/<pair-id>/` è cancellata subito. Nel secondo la coppia orfana è cancellata alla prima operazione successiva, con segnalazione; le copie del conflitto restano in `conflicts/`. |
+| T36 | `wt hooks install` e `wt hooks install --local`, ripetuti, con hook già presenti nel file | I tre hook della v1 sono scritti nel file giusto; gli hook presenti sono conservati; nessun duplicato. Il test usa una `HOME` temporanea. |
+| T37 | Hook `Stop` con un conflitto nuovo, poi con lo stesso conflitto ancora aperto | La prima volta l'hook ferma il turno e la diagnostica arriva al modello. La seconda volta non ferma: solo un promemoria. |
+| T38 | `wt sync --dry-run` con una modifica e un file nuovo in attesa | Repliche invariate; i cambi in attesa sono elencati. Il `wt sync` successivo li propaga. |
+
+## 12. Deliverable e definizione di completamento
+
+Consegnare la gem installabile `wt-sync`, che installa il comando `wt` (codice sorgente, `wt-sync.gemspec`, `Gemfile`, `Rakefile`), il merge helper, gli adattatori hook, la suite di test, un README in inglese con istruzioni di installazione/configurazione e la sezione da integrare in `CLAUDE.md`. La v1 si installa dalla cartella del progetto (`gem build`, poi `gem install`); la pubblicazione su RubyGems.org è un passo separato, che decide l'utente. Documentare la versione minima effettivamente testata di Ruby, Git, Unison e Claude Code, e dichiarare che macOS non è provato. Includere il risultato dei test e le limitazioni residue.
+
+La v1 coincide con la fine della fase 6 della roadmap: tutti i comandi P0. La v1 è completata solo quando sincronizzazione bidirezionale, gestione delle cancellazioni, convergenza multi-worktree, rilevamento e risoluzione dei conflitti e blocco della rimozione non sicura sono dimostrati con test reali. Non dichiarare una sincronizzazione realtime o una garanzia transazionale contro scritture esterne: non sono obiettivi della v1.
+
+## 13. Riferimenti tecnici
+
+- [Unison — repository ufficiale](https://github.com/bcpierce00/unison)
+- [Unison — sorgente del manuale ufficiale](https://github.com/bcpierce00/unison/blob/master/doc/unison-manual.tex)
+- [Unison — man page, preferenze, archivi ed environment](https://man.archlinux.org/man/extra/unison/unison.1.en)
+- [Git worktree — documentazione](https://git-scm.com/docs/git-worktree)
+- [Git merge-file — documentazione](https://git-scm.com/docs/git-merge-file)
+- [Claude Code — riferimento degli hook](https://code.claude.com/docs/en/hooks)
+
+Le configurazioni e gli esempi di questa specifica rappresentano un piano, non codice già collaudato. L'agente deve verificare la compatibilità con le versioni locali e riportare eventuali scostamenti prima di implementare alternative che cambiano i requisiti. I fatti della sezione 14 sono invece provati, sulle versioni lì indicate.
+
+## 14. Revisione 2: prove preliminari del 2026-12-12
+
+Ambiente: Arch Linux, Unison 2.54.0 (ocaml 5.4.1), Git 2.56.1, `flock`; Ruby 4.0.7 installato con mise (versione globale). Gli hook di Claude Code sono provati con Claude Code 2.1.346 (2026-12-11). Le prove usano un repository temporaneo con i worktree in `.claude/worktrees/` e lo stato in `.git/unison/`. Nessuna parte di `wt` è scritta: le prove riguardano le dipendenze.
+
+| Prova | Scenario | Esito |
+|---|---|---|
+| E1 | Prima sincronizzazione, worktree senza file | Copia completa; `git status` pulito in ogni worktree (`info/exclude` è comune a tutti). |
+| E2 | Modifica, aggiunta e cancellazione da un solo lato, tre worktree | Propagate; contenuti identici dopo una passata per coppia. |
+| E3 | Conflitto senza `merge` | Codice 1, `skipped: <path>`, originali intatti; gli altri percorsi passano. |
+| E4 | Tre worktree cambiano righe diverse dalla stessa base, backup per coppia | Merge pulito con la base giusta di ogni coppia; convergenza in due passate. |
+| E4b | Come E4, con una sola directory di backup | Unison sceglie comunque la base giusta per impronta (`.bak.1.<nome>`). |
+| E5 | Conflitto vero con `merge` (helper uscito con 1) | Codice 2, `failed: <path>`, originali intatti, nessun temporaneo rimasto. |
+| E5b | Base uscita dalla rotazione dei backup | «No archive found…», codice 2, repliche invariate. |
+| E6a, E6b | Worktree ricreato sullo stesso percorso con l'archivio vecchio; vuoto, oppure con un percorso ancora vuoto | `confirmbigdel`: «Aborting...», codice 3, hub intatto. |
+| E6c | Come sopra, con almeno un file in ogni percorso | **Unison cancella i file dell'hub ed esce con 0**; le copie restano nei backup della coppia. |
+| E6d | Come E6c, con una directory `UNISON` nuova | Nessuna cancellazione: unione dei due lati. |
+| E7 | `kill -9` di Unison durante un merge | Nessun lock, originali intatti; restano `.unison.merge*` nella prima replica e la sincronizzazione successiva li propaga. |
+| E8 | Riscrittura sul posto, stessa dimensione, data ripristinata | Non rilevata con il default; rilevata con `-fastcheck false`. |
+| E10 | I 33 file del progetto di riferimento (712 KB) | Prima sincronizzazione circa 20 ms; senza cambi 9 ms, 11 ms con `-fastcheck false`. |
+| E11 | Simulazione: `-nocreation`, `-nodeletion` e `-noupdate` su tutte e due le root, con una modifica e un file nuovo in attesa | Repliche invariate; codice 1; ogni cambio in attesa appare come `skipped: <path> (would update…)` o `(would create…)`. La sincronizzazione vera subito dopo propaga gli stessi cambi. Unison riscrive comunque i file dell'archivio. |
+| E12 | Revisione 4. `-merge 'Name * -> <helper> CURRENT1 CURRENT2 CURRENTARCH NEW PATH'`, con cambi su righe diverse in `memory/sub/data.json` e in un file senza estensione, e cambi diversi in un file binario | Unison chiama l'helper per tutti e tre i file, con la base della coppia. I due file di testo escono dal merge identici sui due lati. Per il file binario l'helper esce con stato non-zero: `Failed [<path>]: Merge program didn't change either temp file`, repliche intatte, nessun temporaneo rimasto, codice 2. |
+| E13 | Revisione 4, solo Git 2.56.1. Worktree creato, spostato, rimosso e ricreato sullo stesso percorso; file marcatore nella directory Git privata `.git/worktrees/<nome>/` | La directory ricreata ha lo stesso percorso e lo stesso inode: solo la data di creazione cambia. Il marcatore resta dopo `git worktree move`, `lock`, `unlock`, `repair` e `git gc`; sparisce con `git worktree remove` e con `git worktree prune`; `git status` non lo mostra. Se la cartella del worktree sparisce senza Git, `git worktree add` sullo stesso percorso fallisce finché non si esegue `prune`. In Ruby 4.0.7 su Linux `File::Stat#birthtime` solleva `NotImplementedError`. |
+
+Correzioni di questa revisione:
+
+1. Stato isolato per generazione della coppia (sezioni 2, 4, 8; T20).
+2. Inneschi: hook Git `post-checkout` e `PreToolUse` su `Bash` al posto di `WorktreeCreate` e `WorktreeRemove`; comando `wt attach` (sezioni 3, 8, 9; T27, T28).
+3. Allowlist: regola sulla directory dei worktree e lista del progetto di riferimento (sezione 4; T30).
+4. `merge` al posto di `mergebatch` (sezione 5).
+5. Mappa dei codici di uscita di Unison (sezioni 3 e 5; T31).
+6. `fastcheck = false` (sezione 4; T29).
+7. Residui di un merge interrotto (sezione 7; T26).
+
+Non provato: l'interruzione durante il salvataggio degli archivi; `ignore` sui nomi `.unison.merge*`; lo stato d'uscita di `git worktree add` quando `post-checkout` fallisce; le sessioni in background di Claude Code.
+
+Decisione dell'utente del 2026-12-12: il merge automatico (fase 4) resta nella v1. Le correzioni 4, 5 e 7 e i test T07, T10, T14, T21, T26 e T31 sono quindi parte della v1.
+
+Prerequisiti del progetto di riferimento, fuori dal perimetro di `wt`: togliere le risorse dal tracciamento prima di `wt init`, che rifiuta i percorsi tracciati; decidere storia e trasporto fra le macchine; cambiare le istruzioni che oggi committano queste risorse. `info/exclude` è locale a ogni clone.
+
+## 15. Revisione 3: integrazione del piano di progetto (2026-12-12)
+
+Questa revisione integra `WT_IMPLEMENTATION_PLAN.md`, il piano di progetto Ruby: descrizione del progetto (sezione 1), comandi con priorità e opzioni (sezione 3), struttura della gem e roadmap in 9 fasi (sezione 10). I requisiti di sincronizzazione delle sezioni 1–9 non cambiano.
+
+Dove i due documenti erano diversi vale la scelta dell'ultima colonna:
+
+| Punto | Specifica (revisione 2) | Piano di progetto | Scelta |
+|---|---|---|---|
+| Linguaggio | Preferenza per Python 3, Bash accettabile | Ruby 3.4+, RubyGems, `OptionParser`, Minitest | Ruby 4, con Ruby 4.0.7 di mise: decisione dell'utente. |
+| Configurazione | `config.json`, chiavi in camelCase | YAML | `config.yml`, chiavi in snake_case. |
+| Argomento di `wt resolve` | `<conflict-id>` | `<file>`, con `--worktree` se ambiguo | `<file>`; l'identificativo resta nel registro, in `wt conflicts` e nel JSON. |
+| Applicazione di una soluzione | `--file <resolved-file>` | `--apply <merged-file>` | `--apply`. |
+| `wt resolve <file>` senza opzioni | Non definito | Non definito | Mostra lo stato e le azioni possibili; non cambia niente. |
+| `--root` e `--local` | Vietata la sovrascrittura unilaterale per aggirare un conflitto | Scelta esplicita di una versione | Ammesse come scelta esplicita: stessi controlli di `--apply`, versione scartata conservata, uso limitato nel protocollo di `CLAUDE.md`. |
+| `wt attach` | Presente (correzione 2) | Assente | Resta, con priorità P0: lo chiama l'hook `post-checkout`. |
+| Fasi | 6 passi | 9 fasi con priorità | Le 9 fasi; ogni test T01–T31 è assegnato a una fase. |
+| `wt sync --dry-run` | Assente | Presente | Presente, con la forma provata nella prova E11. |
+| `wt watch` | Estensione futura | P2 | P2. |
+
+Confermate dall'utente il 2026-12-12: le tre scelte su `wt resolve`, cioè l'argomento `<file>`, il comportamento senza opzioni e i limiti di `--root` e `--local`.
+
+## 16. Revisione 4: rifinitura del piano con l'utente (2026-12-12)
+
+Questa revisione registra l'intervista di rifinitura del piano: 22 decisioni dell'utente e 9 scelte tecniche, che l'utente ha confermato insieme. Due prove nuove le sostengono: E12 ed E13 (sezione 14).
+
+Fatti controllati il 2026-12-12 per le decisioni sul nome: su RubyGems.org la gem `wt` esiste dal 2018 («A simple gem for web tracking»); il pacchetto Arch `extra/worktrunk` 0.81.0 installa `/usr/bin/wt`, un altro strumento per i worktree Git; sulla macchina di sviluppo non c'è nessun comando `wt`; il nome `wt-sync` è libero su RubyGems.org.
+
+### Decisioni dell'utente
+
+| N. | Tema | Decisione | Sezioni corrette |
+|---|---|---|---|
+| D1 | Nome del comando | Resta `wt`. Il conflitto con worktrunk nasce solo se l'utente lo installa. | 1 |
+| D2 | Nome della gem | `wt-sync`; il comando installato resta `wt`. | 1, 10, 12 |
+| D3 | Pubblicazione | Nessuna pubblicazione su RubyGems.org nella v1: installazione dalla cartella del progetto. La pubblicazione è un passo separato, che decide l'utente. | 10, 12 |
+| D4 | Identità di una generazione | File marcatore `wt-pair-id` in `.git/worktrees/<nome>/`, con una eccezione scritta nel requisito di centralizzazione. | 1, 2, 8; E13 |
+| D5 | File con merge automatico | Tutti i file di testo, non solo `*.md`. Alternative scartate: solo `*.md`; lista configurabile. | 5; E12; T32 |
+| D6 | Controllo dopo il merge | Per `.json`, `.yml` e `.yaml` l'helper controlla la sintassi del risultato; un risultato non valido diventa un conflitto. | 5; T33 |
+| D7 | Hook nella v1 | Quattro inneschi: Git `post-checkout`, `PreToolUse` su `Bash`, `SessionStart`, `Stop`. A P1: `PreToolUse` su `Edit` e `Write`, `PostToolUse`, `SessionEnd`, launcher. | 9, 10 |
+| D8 | Installazione degli hook | Comando `wt hooks install`: scrive in `~/.claude/settings.json`; con `--local` scrive in `.claude/settings.local.json` del progetto. Alternativa scartata: un blocco JSON da copiare a mano. | 3, 9; T36 |
+| D9 | Blocco di `git worktree remove` | Qualsiasi conflitto o errore, anche di un altro worktree, blocca ogni rimozione. L'hook non ricava il bersaglio dal comando. | 9 |
+| D10 | `Stop` con un conflitto | L'hook ferma il turno una volta per conflitto; ai turni successivi solo un promemoria. | 9; T37 |
+| D11 | Lingua | Messaggi, help e README in inglese. Il piano, `CLAUDE.md` e la memoria del progetto restano in italiano. | 1, 5, 12 |
+| D12 | Piattaforme | Provato su Linux; macOS previsto ma non provato. Nessun test su macOS blocca la v1. | 1, 12 |
+| D13 | `wt add` | Passa a P1: nella v1 i worktree si creano con `git worktree add`, e l'hook chiama `wt attach`. | 3, 8, 10 |
+| D14 | Worktree non registrato | `wt sync --all` lo registra da solo se non contiene file divergenti; altrimenti lo segnala e serve `wt attach <path>`. | 3, 6, 7, 8, 9; T34 |
+| D15 | Coppie ritirate | `wt` cancella la directory `pairs/<pair-id>/` subito dopo la rimozione del worktree. Alternative scartate: dopo 7 giorni; mai, fino a `wt prune`. | 3, 8; T35 |
+| D16 | Priorità delle opzioni | A P1: `wt sync --no-merge`, `wt sync --path`, `--verbose`, `wt resolve --merge`, `wt resolve --abort`. `wt sync --dry-run` resta P0. | 3, 5, 10; T38 |
+| D17 | CI | Nessuna CI nella v1: la suite completa passa in locale prima di ogni PR. La CI diventa una issue dopo la v1. | 10 |
+| D18 | Milestone su Linear | Una milestone per ogni fase della roadmap: 9. | — |
+| D19 | Dimensione delle issue | Una issue per comando o per componente: da 2 a 4 per fase, circa 20 per la v1. Un lotto raggruppa le issue di una fase o di mezza fase. | — |
+| D20 | Creazione delle issue | Una fase per volta: subito le issue delle fasi 1 e 2; le issue di ogni fase successiva quando la fase precedente è chiusa. | — |
+| D21 | File di Claude di questo progetto | Tracciati in Git finché `wt` non funziona. | — |
+| D22 | Repository su GitHub | `ichelema/wt` privato, creato dopo la conferma del piano. | — |
+
+### Scelte tecniche confermate dall'utente
+
+1. Un file è «di testo» se le tre versioni sono UTF-8 valido e senza byte nulli; ogni altro file diventa un conflitto, senza merge (sezione 5).
+2. L'helper di merge e gli adattatori degli hook sono comandi interni di `wt` (`wt merge-helper`, `wt hook <evento>`): la gem installa un solo eseguibile (sezioni 3 e 10).
+3. `wt hooks install` è P0, nella fase 6. Conserva gli hook presenti e si può ripetere. Nella v1 non esiste un comando che li toglie (sezione 9).
+4. `--local` scrive nel main worktree. Una sessione avviata dentro un worktree non legge quel file: limite noto (sezione 9).
+5. Anche la coppia di un worktree rimosso direttamente con Git viene cancellata subito; le copie dei conflitti aperti restano in `conflicts/` (sezione 8).
+6. In questo progetto `.claude/settings.local.json` resta fuori da Git, con una riga in `.gitignore`.
+7. Il gemspec non dichiara una licenza finché la gem non è pubblica (sezione 10).
+8. Test di accettazione nuovi: T32–T38 (sezione 11), assegnati alle fasi 3–6 (sezione 10).
+9. La suite prova gli hook con `wt hook <evento>` e un JSON di ingresso; la visibilità reale in Claude Code si prova nel verify del lotto (sezione 11).
+
+Precisazione della decisione D14, scritta nella sezione 8: un worktree entra da solo solo se ogni suo file condiviso esiste nell'hub con lo stesso contenuto. Un file presente solo nel worktree richiede `wt attach`, come un file diverso.

@@ -1,0 +1,40 @@
+{
+  "retain_mission": "Le conversazioni di questo progetto sono in italiano: estrai e scrivi OGNI fatto in italiano. Il progetto è wt: una CLI globale in Ruby 4, distribuita come gem, che estende git worktree con la sincronizzazione bidirezionale dei file di contesto degli agenti AI non tracciati da Git (per esempio CLAUDE.md, handoff.md e memory/) fra il checkout principale (hub) e i suoi worktree. wt usa Git per i worktree, Unison per la sincronizzazione, git merge-file per il merge a tre vie, e tiene lo stato in .git/unison/. Lo sviluppo avviene su Linux (Arch Linux); le piattaforme previste sono Linux e macOS. Estrai fatti durevoli e riutilizzabili per le future sessioni su questo progetto. Dai priorità a: decisioni di design della CLI e relative motivazioni; comportamenti verificati di Unison (preferenze, codici di uscita, archivi, backup, merge esterno) con la versione su cui sono verificati; comportamenti verificati di Git (worktree, hook post-checkout, info/exclude) e degli hook di Claude Code, con la versione; gestione dei conflitti, del lock e del recovery; fatti su Ruby 4, sulle default gem e sul packaging della gem; convenzioni di test (Minitest, test di integrazione con Git e Unison reali in cartelle temporanee); workflow per issue Linear ICH-xxx, lotti, branch, worktree e PR; fasi della roadmap di WT_PLAN.md, handoff.md e memory/; bug con causa radice e correzione; approcci scartati e motivo; preferenze dell'utente. Preferisci fatti concreti e azionabili al riempitivo conversazionale. Quando un fatto contiene elementi tecnici (comandi shell, path di file, nomi di file/classi/metodi, opzioni e preferenze di Unison, flag e parametri, valori numerici, codici di uscita, hash di commit, numeri di issue e PR, variabili d'ambiente, o i passi di una procedura) PRESERVALI ALLA LETTERA: non parafrasarli, non abbreviarli, non ometterli. NON estrarre: segreti/token/API key/password, stato effimero della sessione, output grezzo dei tool, stack trace completi (tieni solo la causa radice), o qualsiasi cosa già ovvia dal codice, da WT_PLAN.md o dalla git history.",
+  "reflect_mission": "Fornisci memoria a lungo termine per Claude Code, un assistente di programmazione AI che lavora con l'utente (Ichelema) su wt, una CLI in Ruby 4 che sincronizza con Unison i file di contesto degli agenti AI non tracciati da Git fra il checkout principale e i worktree, sviluppata su Linux (Arch Linux). Rispondi sempre in italiano. Sintetizza le memorie in indicazioni pratiche e ancorate al progetto: decisioni sulla CLI e sull'architettura (hub e coppie, stato in .git/unison/, merge a tre vie, conflitti), comportamenti e limiti verificati di Unison, di Git e degli hook di Claude Code, convenzioni di test, workflow per issue Linear e lotti, fasi della roadmap, preferenze dell'utente. Tratta la memoria come contesto consultivo, non come fonte di verità: per ogni fatto mutabile fai riferimento ai file correnti (WT_PLAN.md, handoff.md, memory/), al codice, ai test e alle versioni installate.",
+  "observations_mission": "IMPORTANTE: scrivi OGNI observation in italiano. Consolida solo fatti DUREVOLI e azionabili del progetto wt: decisioni sulla CLI e loro motivazioni, comportamenti verificati di Unison, di Git e degli hook di Claude Code con la versione, gestione dei conflitti, del lock e del recovery, comandi che funzionano o falliscono, bug con causa radice e fix, convenzioni di test, fatti su Ruby 4 e sul packaging della gem, preferenze dell'utente. Mantieni la precisione tecnica: riporta path esatti, nomi di file, classi e metodi, opzioni e preferenze di Unison, codici di uscita, versioni, comandi, numeri di issue e valori numerici senza arrotondare. Per i fatti che cambiano nel tempo (stato dei lotti, issue aperte, fase in corso, versioni installate), includi la data. NON consolidare meta-conversazione (es. 'l'assistente ha spiegato/descritto', 'l'utente ha chiesto'), né stato effimero della sessione. Preferisci sempre i dettagli specifici alle astrazioni, non generalizzare mai.",
+  "mental_models": [
+    {
+      "id": "recurring-learnings",
+      "name": "Apprendimenti ricorrenti e criticità",
+      "source_query": "Quali bug ricorrenti, criticità, workaround e lezioni apprese sul campo si applicano a wt e alla sua toolchain? Raggruppa per area (Unison: preferenze, archivi, backup, merge e codici di uscita; Git: worktree, hook e info/exclude; hook di Claude Code; conflitti, lock e recovery; Ruby 4 e packaging della gem; test). Ogni voce nella forma 'sintomo -> fix concreto (comando/file/metodo)'. Max 15 voci totali. Niente introduzione, niente conclusione.",
+      "tags": ["claude-code"]
+    }
+  ],
+  "knowledge_pages": [
+    {
+      "name": "Feature Work",
+      "source_query": "Quali fasi della roadmap, comandi e funzioni di wt sono in corso o pianificati (comandi P0, P1 e P2, motore di sincronizzazione, gestione dei worktree, conflitti e merge, hook, packaging della gem)? Per ogni voce indica: obiettivo, fase della roadmap di WT_PLAN.md, stato attuale, decisioni aperte. Escludi bug-fix, chore e manutenzione ordinaria. Max 15 voci, una riga ciascuna. Niente introduzione, niente conclusione.",
+      "tags": ["knowledge:feature-work"]
+    },
+    {
+      "name": "Decisions",
+      "source_query": "Quali decisioni tecniche vincolanti sono state prese in wt, e perché (per esempio Unison come motore di sincronizzazione, copie indipendenti invece dei link, stato isolato per ogni generazione della coppia, merge automatico a tre vie nella prima versione, hook Git post-checkout invece di WorktreeCreate, Ruby 4 senza gem a runtime, configurazione YAML, forma di wt resolve, lista di default di wt init)? Per ogni voce indica: la scelta fatta, le alternative scartate, la motivazione. Max 15 voci, una riga ciascuna. Niente introduzione, niente conclusione.",
+      "tags": ["knowledge:decision"]
+    },
+    {
+      "name": "Conventions",
+      "source_query": "Quali convenzioni operative segue wt? Struttura della gem in exe/, lib/wt/ e test/, nomi dei comandi e delle opzioni, codici di uscita, output testuale e JSON, test Minitest e test di integrazione con Git e Unison reali, uso di mise per Ruby, lingua dei documenti e dei commit, regole per handoff.md e memory/, lavoro per fasi. Per ogni voce indica: ambito -> regola concreta (con esempio se utile). Max 15 voci, una riga ciascuna. Niente introduzione, niente conclusione.",
+      "tags": ["knowledge:convention"]
+    },
+    {
+      "name": "Components",
+      "source_query": "Quali sono i moduli e i file principali di wt (exe/wt, lib/wt/cli.rb, repository.rb, worktree.rb, unison.rb, sync.rb, merge.rb, conflict.rb, lock.rb, config.rb, output.rb, errors.rb, helper di merge, adattatori degli hook, registro delle generazioni delle coppie)? Per ciascuno indica: responsabilità, dipendenze chiave, come si collega agli altri componenti. Max 15 voci, una riga ciascuna. Niente introduzione, niente conclusione.",
+      "tags": ["knowledge:component"]
+    },
+    {
+      "name": "Concepts",
+      "source_query": "Quali concetti di wt deve conoscere un nuovo contributore (per esempio hub e worktree, coppia e generazione della coppia, archivio e base di Unison, allowlist dei percorsi, convergenza e passate, conflitto e risoluzione esplicita, merge a tre vie, lock globale, coppia ritirata e coppia orfana)? Per ogni voce indica: termine -> definizione concreta e dove si usa nel codice o in WT_PLAN.md. Max 15 voci, una riga ciascuna. Niente introduzione, niente conclusione.",
+      "tags": ["knowledge:concept"]
+    }
+  ]
+}

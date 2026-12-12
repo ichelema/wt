@@ -1,0 +1,129 @@
+# Ambiente
+
+Fatti controllati il 2026-12-12 sulla macchina di sviluppo (Arch Linux). Le versioni cambiano:
+controllale di nuovo prima di usarle in una decisione.
+
+## Progetto
+
+- Cartella: `/mnt/data/Sviluppo/Progetti/Personali/20261212_wt`.
+- Repository Git creato il 2026-12-12: branch `master`, remote `origin`
+  `https://github.com/ichelema/wt.git`. Il repository su GitHub `ichelema/wt` è privato (decisione
+  dell'utente). Git traccia anche i file di Claude, tranne `.claude/settings.local.json` e
+  `.claude/worktrees/`, che sono in `.gitignore`.
+- Il primo progetto che userà `wt` è notcursesruby
+  (`/mnt/data/Sviluppo/Progetti/Personali/20261027_notcursesruby`): i suoi worktree stanno in
+  `.claude/worktrees/`, e i comandi del workflow Trinity li creano con `git worktree add` dal tool
+  Bash.
+
+## Ruby
+
+- Ruby 4.0.7 è la versione globale di mise (`~/.config/mise/config.toml`), con RubyGems 4.0.20.
+  mise ha anche Ruby 3.1.7, 3.2.11, 3.3.13 e 3.4.12.
+- Default gem di Ruby 4.0.7, cioè librerie consegnate dentro Ruby, da non dichiarare: `optparse`
+  0.8.1, `yaml` 0.4.0, `psych` 5.3.1, `json` 2.18.0, `open3` 0.2.1, `fileutils` 1.8.0, `digest`
+  3.2.1, `tempfile` 0.3.1, `shellwords` 0.2.2, `time` 0.4.2. `require "optparse"` riesce anche con
+  `ruby --disable-gems`.
+- Non sono default gem in Ruby 4.0.7: `minitest` (6.1.0), `rake` (13.4.2) e `logger` (1.7.0). Vanno
+  dichiarate nel `Gemfile` o nel gemspec.
+- Per controllare una libreria guarda tutte le copie, non solo la prima:
+
+  ```sh
+  ruby -e 'Gem::Specification.find_all_by_name("json").each { |s| puts "#{s.version} default=#{s.default_gem?}" }'
+  ```
+
+  `find_all_by_name(nome).first` può restituire una copia più nuova installata a parte (per esempio
+  `json` 3.2.0 o `psych` 5.5.0) e far sembrare «non di default» una default gem.
+
+## Unison
+
+- `/usr/bin/unison`, versione 2.54.0 (ocaml 5.4.1), pacchetto Arch `extra/unison` 2.54.0-1.
+  `unison-fsmonitor` è installato.
+- `~/.unison` contiene archivi dell'utente, usati da un altro processo (ultimo aggiornamento visto
+  il 2026-12-12 alle 02:41). `wt` e ogni prova impostano sempre `UNISON` e `-logfile`: con queste
+  due impostazioni Unison non scrive in `~/.unison` né in `~/unison.log`.
+- Il manuale installato (`unison -doc all`) cita la preferenza `mergebatch`, che Unison 2.54.0 non
+  ha.
+- Gli altri fatti provati sono nella sezione 14 di [WT_PLAN.md](../WT_PLAN.md).
+
+## Nomi
+
+- Su RubyGems.org la gem `wt` esiste dal 2018 («A simple gem for web tracking»): per questo la gem
+  del progetto si chiama `wt-sync`. Il 2026-12-12 `wt-sync` era libero su RubyGems.org; la gem non
+  è pubblicata, quindi il nome non è riservato. Controllo:
+  `curl -s -o /dev/null -w '%{http_code}' https://rubygems.org/api/v1/gems/wt-sync.json` (404 =
+  libero).
+- Il pacchetto Arch `extra/worktrunk` (0.81.0 il 2026-12-12) installa `/usr/bin/wt`. Il 2026-12-12
+  non era installato, e nessun comando `wt` era nel `PATH`.
+
+## Git e altri strumenti
+
+- Git 2.56.1. `flock` è in `/usr/bin/flock`.
+- Claude Code 2.1.346: i fatti provati sugli hook sono nelle sezioni 9 e 14 di `WT_PLAN.md`.
+
+## Linear
+
+- Progetto `wt`, team `ICH` (Ichelema), creato dall'utente. Id
+  `fa5d42de-254d-415c-a488-168a4034e70c`, URL
+  `https://linear.app/ichelema/project/wt-6594456571b4`. Il 2026-12-12 era in stato Backlog, con 0
+  issue.
+- Label del progetto: `lang:it` (issue e commenti in italiano) e `git:en` (commit e PR in inglese).
+- Milestone del progetto, una per fase della roadmap, create il 2026-12-12. Una issue si assegna
+  con `issueUpdate` e il campo `projectMilestoneId`:
+
+  | Milestone | Id |
+  |---|---|
+  | 1 — Fondazioni | `b22a2789-d074-496f-8b5e-7ad0106be137` |
+  | 2 — Repository e configurazione | `56fe7219-08f4-4bec-959e-6ff0b055909d` |
+  | 3 — Motore di sincronizzazione | `b130ffc5-8af3-4a14-b104-d8d2b6be0fa3` |
+  | 4 — Gestione dei worktree | `a12a8e1c-9b74-4936-bb49-97792782116d` |
+  | 5 — Conflitti | `ac31b3c1-343a-4caf-b0de-d173d2de58aa` |
+  | 6 — Consolidamento MVP | `2f4305fb-b689-4056-b796-3a5c06f190d9` |
+  | 7 — Configurazione e osservabilità | `c468e9c0-3093-43ea-a508-35e5c3fed6b8` |
+  | 8 — Manutenzione | `21a3369e-51d4-451d-bdbf-a683fe7094b8` |
+  | 9 — Automazione opzionale | `372555b1-8af2-4f97-acd4-37d31ff2f9b2` |
+
+- Più mutation dello stesso tipo si eseguono in un solo documento GraphQL con gli alias (`m1:`,
+  `m2:`), non in un ciclo.
+- Per leggere e cambiare le issue usa la skill `trinity:linear`. Una mutation parte solo dalla
+  sessione principale, con un comando che inizia esattamente con
+  `python3 /home/ichelema/.claude/skills/trinity/skills/linear/scripts/linear.py mutation`, senza
+  variabili prima e fuori da un ciclo; le variabili vanno in un file JSON (`--variables @<file>`)
+  scritto con il tool Write.
+- La skill `trinity:linear` lanciata senza un compito preciso parte come agente in background e non
+  fa niente: passale sempre il compito negli argomenti.
+
+## Hindsight
+
+- Lo shim MCP sceglie il bank dalla cartella del progetto: nome del repository nel remote `origin`;
+  senza remote, il nome della cartella; fuori da un repository Git, il bank comune
+  `trinity-project`. Per questa cartella il bank risolto era `trinity-project` prima di `git init`
+  ed è `wt` da quando esiste il remote `origin`.
+- Il bank `wt` esiste dal 2026-12-12: lo ha creato `hindsight-set-mission.sh`, che crea il bank se
+  manca. Il mental model `recurring-learnings` si aggiorna da solo ogni notte alle 03:00.
+- I tool `mcp__hindsight__*` di una sessione vedono un solo bank. I retain fatti il 2026-12-12 con
+  i tool di una sessione di notcursesruby sono nel bank `notcursesruby`: una sessione aperta qui non
+  li trova. Gli stessi fatti sono nel bank `wt` con il primo retain, fatto con l'API REST
+  (`POST http://127.0.0.1:8888/v1/default/banks/wt/memories`, corpo `{"items": [...], "async": true}`).
+- Comando che mostra il bank risolto dalla cartella corrente:
+
+  ```sh
+  python3 /Dati/AI/Claude/Trinity/hooks/hindsight/lib/hindsight_config.py --banks
+  ```
+
+- Script di setup, da lanciare dalla cartella del progetto e solo con il bank `wt` risolto: se il
+  bank risolto è `trinity-project`, cambiano il bank comune.
+
+  ```sh
+  bash /Dati/AI/Claude/Trinity/hooks/hindsight/ops/hindsight-set-mission.sh
+  bash /Dati/AI/Claude/Trinity/hooks/hindsight/ops/hindsight-mental-models.sh seed
+  bash /Dati/AI/Claude/Trinity/hooks/hindsight/ops/hindsight-mental-models.sh seed-kp
+  ```
+
+  Il primo applica le tre missioni di `hindsight.config.json`, il secondo crea il mental model, il
+  terzo crea le 5 pagine di conoscenza. Un bank di progetto nasce al primo retain, senza missioni.
+
+## Hook dell'utente
+
+- Blast Radius: un hook dell'utente può mettere in coda un comando Bash che cancella file (visto
+  con `rm -f` il 2026-12-12). Il comando non parte finché l'utente non risponde. Non riprovarlo:
+  nei comandi di prova evita `rm` e sposta i file nella cartella temporanea della sessione.
