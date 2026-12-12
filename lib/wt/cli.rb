@@ -30,12 +30,12 @@ module Wt
       return show(main_help) if options[:help]
       raise UsageError, "missing command" if args.empty?
 
-      name = args.shift
-      @command = COMMANDS.fetch(name) { raise UsageError, "unknown command '#{name}'" }
-      parser(@command, options).parse!(args)
-      return show(parser(@command).help) if options[:help]
+      @command = find_command(args.shift)
+      command_parser = parser(@command, options)
+      command_parser.parse!(args)
+      return show(command_parser.help) if options[:help]
 
-      send(:"run_#{name}", args, options)
+      send(:"run_#{@command.name}", args, options)
     rescue OptionParser::ParseError => e
       report(UsageError.new(e.message))
     rescue Error => e
@@ -48,8 +48,7 @@ module Wt
       raise UsageError, "too many arguments" if args.size > 1
       return show(main_help) if args.empty?
 
-      command = COMMANDS.fetch(args.first) { raise UsageError, "unknown command '#{args.first}'" }
-      show(parser(command).help)
+      show(parser(find_command(args.first)).help)
     end
 
     def run_version(args, options)
@@ -79,9 +78,14 @@ module Wt
       end
     end
 
+    def find_command(name)
+      COMMANDS.fetch(name) { raise UsageError, "unknown command '#{name}'" }
+    end
+
     def main_help
-      width = COMMANDS.each_value.map { "#{it.name} #{it.arguments}".length }.max
-      lines = COMMANDS.each_value.map { "  #{"#{it.name} #{it.arguments}".ljust(width)}  #{it.summary}" }
+      entries = COMMANDS.each_value.map { ["#{it.name} #{it.arguments}", it.summary] }
+      width = entries.map { |synopsis, _| synopsis.length }.max
+      lines = entries.map { |synopsis, summary| "  #{synopsis.ljust(width)}  #{summary}" }
       ["Usage: #{MAIN_USAGE}", "", "Commands:", *lines, "",
        "Run 'wt help <command>' for more information on a command."].join("\n")
     end
