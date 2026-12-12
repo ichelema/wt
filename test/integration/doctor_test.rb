@@ -232,9 +232,7 @@ class DoctorTest < Minitest::Test
 
   # The real Unison: its version is read, and nothing is written in the home directory.
   def test_real_unison_version_is_read_without_touching_the_home_directory
-    home = Dir.mktmpdir("home", sandbox)
-
-    code, out, = wt("doctor", "--json", dir: @main, env: { "HOME" => home })
+    code, out, = wt("doctor", "--json", dir: @main)
     unison = JSON.parse(out)["checks"].find { it["name"] == "unison" }
 
     assert_equal 20, code, "the state is missing, so the command fails"

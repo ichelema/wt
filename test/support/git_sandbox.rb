@@ -10,21 +10,28 @@ module GitSandbox
   # The code under test inherits the environment of the test process. Without these variables Git
   # would read the configuration of the user and, when the suite runs inside a Git hook or
   # `git rebase --exec`, GIT_DIR would point every command at the repository of the user.
-  `git rev-parse --local-env-vars`.split.each { ENV.delete(it) }
-  ENV.update(
+  GIT_ENV = {
     "GIT_CONFIG_GLOBAL" => File::NULL,
     "GIT_CONFIG_NOSYSTEM" => "1",
     "GIT_AUTHOR_NAME" => "wt test",
     "GIT_AUTHOR_EMAIL" => "wt@example.com",
     "GIT_COMMITTER_NAME" => "wt test",
     "GIT_COMMITTER_EMAIL" => "wt@example.com"
-  )
+  }.freeze
+  `git rev-parse --local-env-vars`.split.each { ENV.delete(it) }
+  ENV.update(GIT_ENV)
 
   # The canonical root of the temporary files of one test. Git does not look for a repository
   # above it: a directory without a repository stays without one wherever TMPDIR is.
   def sandbox
-    @sandbox ||= File.realpath(Dir.mktmpdir("wt-test")).tap { ENV["GIT_CEILING_DIRECTORIES"] = it }
+    @sandbox ||= File.realpath(Dir.mktmpdir("wt-test")).tap do
+      ENV["GIT_CEILING_DIRECTORIES"] = it
+      Dir.mkdir(File.join(it, "home"))
+    end
   end
+
+  # The HOME of the commands that a test starts. It exists before the first snapshot of the sandbox.
+  def home = File.join(sandbox, "home")
 
   def teardown
     FileUtils.rm_rf(@sandbox) if @sandbox
