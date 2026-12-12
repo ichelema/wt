@@ -112,12 +112,29 @@ class AllowlistTest < Minitest::Test
     assert_empty problems("memory")
   end
 
-  def test_special_file_is_rejected
+  def test_special_file_is_rejected_as_the_path_or_as_a_directory_above_it
     File.mkfifo(File.join(@main, "pipe"))
     write_file(@main, "regular.md")
     Dir.mkdir(File.join(@main, "directory"))
 
-    assert_equal ["pipe: is a special file"], problems("pipe", "regular.md", "directory")
+    assert_equal ["pipe: is a special file", "pipe/notes.md: is inside the special file pipe",
+                  "pipe/not/yet: is inside the special file pipe"],
+                 problems("pipe", "pipe/notes.md", "pipe/not/yet", "regular.md", "directory", "directory/pipe")
+  end
+
+  # Git lists nothing below a submodule or below a tracked file: only the entry itself is in the index.
+  def test_path_below_a_submodule_or_a_tracked_file_is_rejected
+    library = create_repo("library")
+    commit_file(library, "memory/n.md")
+    git(@main, "-c", "protocol.file.allow=always", "submodule", "add", "-q", library, "sub")
+    commit_file(@main, "docs/tracked.md")
+    commit_file(@main, "caf\xE9.md")
+
+    assert_equal ["sub: is tracked by Git", "sub/memory: is inside sub, which is tracked by Git",
+                  "sub/memory/n.md: is inside sub, which is tracked by Git",
+                  "docs/tracked.md/below: is inside docs/tracked.md, which is tracked by Git"],
+                 problems("sub", "sub/memory", "sub/memory/n.md", "docs/tracked.md/below", "docs/other", "subx/memory",
+                          "café.md/below")
   end
 
   def test_path_tracked_by_git_and_directory_with_tracked_files_are_rejected
