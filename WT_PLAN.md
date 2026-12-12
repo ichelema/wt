@@ -506,7 +506,13 @@ wt/
 │   └── wt/
 │       ├── version.rb         # Versione della gem
 │       ├── cli.rb             # Parsing, dispatch e codice di uscita
-│       ├── repository.rb      # Root e directory Git comune
+│       ├── runner.rb          # Adapter dei processi esterni, senza shell
+│       ├── repository.rb      # Root, directory Git comune ed elenco dei worktree
+│       ├── allowlist.rb       # Regole sui percorsi condivisi
+│       ├── excludes.rb        # Righe di info/exclude
+│       ├── dependencies.rb    # Versioni di Git e di Unison
+│       ├── init.rb            # wt init
+│       ├── doctor.rb          # wt doctor
 │       ├── worktree.rb        # Gestione dei worktree Git
 │       ├── unison.rb          # Adapter Unison
 │       ├── sync.rb            # Orchestrazione e convergenza
@@ -520,6 +526,7 @@ wt/
 │   ├── test_helper.rb
 │   ├── unit/
 │   ├── integration/           # Test di accettazione T01–T38 (sezione 11)
+│   ├── support/               # Repository Git temporanei e avvio di exe/wt
 │   └── fixtures/
 ├── README.md
 ├── Gemfile
@@ -624,7 +631,7 @@ Le configurazioni e gli esempi di questa specifica rappresentano un piano, non c
 
 ## 14. Revisione 2: prove preliminari del 2026-12-12
 
-Ambiente: Arch Linux, Unison 2.54.0 (ocaml 5.4.1), Git 2.56.1, `flock`; Ruby 4.0.7 installato con mise (versione globale). Gli hook di Claude Code sono provati con Claude Code 2.1.346 (2026-12-11). Le prove usano un repository temporaneo con i worktree in `.claude/worktrees/` e lo stato in `.git/unison/`. Nessuna parte di `wt` è scritta: le prove riguardano le dipendenze.
+Ambiente: Arch Linux, Unison 2.54.0 (ocaml 5.4.1), Git 2.56.1, `flock`; Ruby 4.0.7 installato con mise (versione globale). Gli hook di Claude Code sono provati con Claude Code 2.1.346 (2026-12-11). Le prove usano un repository temporaneo con i worktree in `.claude/worktrees/` e lo stato in `.git/unison/`. Le prove E1–E13 sono precedenti al codice di `wt` e riguardano le dipendenze. Le prove da E14 in poi nascono nei lotti: la colonna «Scenario» dice la fase.
 
 | Prova | Scenario | Esito |
 |---|---|---|
@@ -644,6 +651,11 @@ Ambiente: Arch Linux, Unison 2.54.0 (ocaml 5.4.1), Git 2.56.1, `flock`; Ruby 4.0
 | E11 | Simulazione: `-nocreation`, `-nodeletion` e `-noupdate` su tutte e due le root, con una modifica e un file nuovo in attesa | Repliche invariate; codice 1; ogni cambio in attesa appare come `skipped: <path> (would update…)` o `(would create…)`. La sincronizzazione vera subito dopo propaga gli stessi cambi. Unison riscrive comunque i file dell'archivio. |
 | E12 | Revisione 4. `-merge 'Name * -> <helper> CURRENT1 CURRENT2 CURRENTARCH NEW PATH'`, con cambi su righe diverse in `memory/sub/data.json` e in un file senza estensione, e cambi diversi in un file binario | Unison chiama l'helper per tutti e tre i file, con la base della coppia. I due file di testo escono dal merge identici sui due lati. Per il file binario l'helper esce con stato non-zero: `Failed [<path>]: Merge program didn't change either temp file`, repliche intatte, nessun temporaneo rimasto, codice 2. |
 | E13 | Revisione 4, solo Git 2.56.1. Worktree creato, spostato, rimosso e ricreato sullo stesso percorso; file marcatore nella directory Git privata `.git/worktrees/<nome>/` | La directory ricreata ha lo stesso percorso e lo stesso inode: solo la data di creazione cambia. Il marcatore resta dopo `git worktree move`, `lock`, `unlock`, `repair` e `git gc`; sparisce con `git worktree remove` e con `git worktree prune`; `git status` non lo mostra. Se la cartella del worktree sparisce senza Git, `git worktree add` sullo stesso percorso fallisce finché non si esegue `prune`. In Ruby 4.0.7 su Linux `File::Stat#birthtime` solleva `NotImplementedError`. |
+| E14 | Fase 2, Unison 2.54.0. `unison -version` con `UNISON` e `HOME` puntate su due cartelle di prova vuote | Unison stampa la versione e non crea file in nessuna delle due cartelle. `wt init` e `wt doctor` leggono la versione così. |
+| E15 | Fase 2, Git 2.56.1. Variabili d'ambiente che Git passa a un hook | Nell'hook `post-checkout` di `git switch`, eseguito in un worktree secondario, Git imposta `GIT_DIR`; nell'hook `post-checkout` di `git worktree add` non la imposta. Con `GIT_DIR` ereditata ogni comando Git legge quel repository e non la cartella corrente. `git rev-parse --local-env-vars` elenca le 15 variabili di questo tipo: `wt` le toglie dall'ambiente dei programmi che avvia. |
+| E16 | Fase 2, Git 2.56.1. Prima voce di `git worktree list` quando `.git` del main worktree non è una directory | Con `--separate-git-dir` e in un submodule la prima voce è la directory Git (`sep.gitdir`, `super/.git/modules/sub`), non la cartella di lavoro. Con `.git` symlink è la cartella che contiene la directory Git reale. `git rev-parse --show-toplevel` restituisce invece la cartella di lavoro. `wt` rifiuta questi layout con il codice 20. |
+| E17 | Fase 2, Git 2.56.1. Worktree che Git elenca ma che non si possono usare | Un worktree `locked` con la cartella cancellata non è `prunable`. Un worktree senza il suo file `.git` è `prunable`. Un worktree spostato a mano, senza `git worktree move`, resta elencato al percorso vecchio come `prunable`, finché non si esegue `git worktree repair`. |
+| E18 | Fase 2, Git 2.56.1. `git --literal-pathspecs ls-files -z -- <percorso>` per un percorso sotto una voce tracciata | Per un percorso sotto un submodule o sotto un file tracciato (`sub/memory`, `file.md/x`) la lista è vuota e il codice è 0. Per la voce stessa (`sub`) la lista contiene la voce. Per sapere se un percorso sta sotto una voce tracciata bisogna chiedere a Git anche le cartelle superiori. |
 
 Correzioni di questa revisione:
 

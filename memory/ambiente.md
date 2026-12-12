@@ -69,6 +69,31 @@ controllale di nuovo prima di usarle in una decisione.
   `test/test_helper.rb`: il `Rakefile` usa solo `test/**/*_test.rb`.
 - Non esiste un Ruby di sistema: `/usr/bin/ruby` manca. mise ha `gem:rubocop` e `gem:ruby-lsp`
   nella configurazione globale, installati in cartelle isolate con uno script di avvio.
+- Codifica dei percorsi in Ruby 4.0.7 (provato il 2026-12-12):
+  - Senza un locale UTF-8 (`LC_ALL=C`, `env -i`) la codifica esterna non è UTF-8, e Ruby etichetta
+    in modo diverso i nomi dei file e l'output dei programmi. Per questo `exe/wt` imposta
+    `Encoding.default_external = Encoding::UTF_8`. Con `ruby -w` l'assegnazione stampa
+    `warning: setting Encoding.default_external`: `exe/wt` la esegue con `$VERBOSE` spento.
+  - `File.realpath` dà la codifica `ASCII-8BIT` a un nome che non è valido in UTF-8. `Dir.pwd`,
+    `Dir.children`, `File.join`, `File.expand_path` e l'output dei programmi restano UTF-8. Unire o
+    confrontare con `start_with?` una stringa binaria e una stringa UTF-8 non ASCII solleva
+    `Encoding::CompatibilityError`. `Wt::Repository.realpath` rimette la codifica del percorso di
+    partenza.
+  - `String#split` solleva su una stringa che non è valida in UTF-8: dividi i byte con `String#b`.
+- La suite gira con il locale UTF-8 dell'utente: non vede i difetti che compaiono con `LC_ALL=C`.
+  Un test che li copre passa `"LC_ALL" => "C"` a `exe/wt`.
+- Psych 5.3.1 (provato il 2026-12-12): `YAML.safe_load` tiene l'ultimo valore di una chiave
+  ripetuta, legge solo il primo documento e applica la chiave di merge `<<` sopra le chiavi già
+  lette. `Psych.parse_stream` mostra chiavi e documenti come sono scritti. `File.read` in modo
+  testo con `BOM|UTF-8` solleva `ArgumentError` su un file UTF-16 («ASCII incompatible encoding
+  needs binmode»): serve il modo `rb:BOM|UTF-8`.
+- Altri comportamenti di Ruby 4.0.7 provati il 2026-12-12:
+  - `File#flock(File::LOCK_EX | File::LOCK_NB)` restituisce `false` quando il lock è già preso,
+    anche fra due descrittori dello stesso processo. Un processo figlio non eredita il descrittore.
+  - `mode:` di `FileUtils.mkdir_p` e `perm:` di `File.write` valgono solo quando la cartella o il
+    file nascono: su una cartella o un file già presenti serve `File.chmod`.
+  - `Dir.pwd` solleva `Errno::ENOENT` quando la directory corrente è stata cancellata.
+  - `Interrupt` non è uno `StandardError`: esce da un `rescue` senza classe e ferma anche Minitest.
 
 ## Unison
 
@@ -95,6 +120,14 @@ controllale di nuovo prima di usarle in una decisione.
 
 - Git 2.56.1. `flock` è in `/usr/bin/flock`.
 - Claude Code 2.1.346: i fatti provati sugli hook sono nelle sezioni 9 e 14 di `WT_PLAN.md`.
+- Strumenti per le prove (controllato il 2026-12-12):
+  - `bc` non è installato: calcola le durate con `date +%s%N` e `$(( ))`.
+  - `tmux` è installato. Uno script non interattivo avvia i processi in background con `SIGINT`
+    ignorato, quindi `kill -INT` non prova Ctrl-C: avvia il comando in `tmux -L <nome>` e manda
+    `C-c` con `send-keys`.
+  - `ls` ordina secondo il locale: per un ordine stabile usa `LC_ALL=C ls`.
+  - `~/.claude/tmp` è un collegamento simbolico a `/mnt/data/home-offload/claude-tmp`: un percorso
+    letto con `realpath` o stampato da Git comincia con la seconda forma.
 
 ## Linear
 
@@ -127,6 +160,10 @@ controllale di nuovo prima di usarle in una decisione.
   scritto con il tool Write.
 - La skill `trinity:linear` lanciata senza un compito preciso parte come agente in background e non
   fa niente: passale sempre il compito negli argomenti.
+- Una lettura semplice si fa anche con lo script, senza la skill:
+  `python3 /home/ichelema/.claude/skills/trinity/skills/linear/scripts/linear.py query '<GraphQL>'`.
+  Lo script scrive su stderr una riga `[linear] x-ratelimit-…`: non unire stderr a stdout prima di
+  `jq`.
 
 ## Hindsight
 
@@ -166,3 +203,6 @@ controllale di nuovo prima di usarle in una decisione.
   Blast Radius lascia passare un `rm -rf` sotto `~/.claude/tmp/` o in
   `.claude/worktrees/review+…/.review-tmp` solo se il percorso è scritto per intero nel testo del
   comando: un percorso in una variabile (`rm -rf "$V"`) va in coda.
+- Blast Radius mette in coda anche `git push --force-with-lease`, cioè il comando con cui
+  `5_remove-worktree` cancella il branch remoto del lotto (visto il 2026-12-12). Metti quel comando
+  in una chiamata Bash a sé: gli altri comandi della stessa chiamata vanno in coda con lui.

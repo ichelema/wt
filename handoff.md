@@ -6,47 +6,58 @@ progetto in [memory/indice.md](memory/indice.md).
 
 ## Stato
 
-- Ultimo merge su `master`: PR #1 (`feat: add wt-sync gem skeleton and base CLI`), merge commit
-  `cc3bf6d`. La fase 1 «Fondazioni» è chiusa: ICH-695 e ICH-696 sono a Done.
-- Nessun lotto in corso: nessun worktree in `.claude/worktrees/`, nessun branch oltre a `master`,
-  nessuna PR aperta.
-- Ultima suite, su `master` dopo il merge: `mise exec -- bundle exec rake`, 16 test, 162
+- Ultimo merge su `master`: PR #2 (`feat: add repository discovery, configuration, wt init and wt
+  doctor`), merge commit `0e61264`. La fase 2 «Repository e configurazione» è chiusa: ICH-697,
+  ICH-698, ICH-699 e ICH-700 sono a Done.
+- Nessun lotto in corso: nessun worktree in `.claude/worktrees/`, nessun branch locale oltre a
+  `master`, nessuna PR aperta.
+- Branch remoto `improvments/ICH-697-698-699-700`: il 2026-12-12 esisteva ancora su `origin`
+  (`215878d`, già contenuto in `master`). Il comando che lo cancella è rimasto nella coda di Blast
+  Radius. Controlla con `git ls-remote --heads origin`; se il branch c'è ancora, chiedi all'utente
+  se cancellarlo.
+- Ultima suite, su `master` dopo il merge: `mise exec -- bundle exec rake`, 122 test, 1073
   asserzioni, 0 fallimenti, 0 errori.
-- Linear: le 4 issue della fase 2 sono in Backlog, con la milestone «2 — Repository e
-  configurazione». Ogni issue è bloccata dalla precedente.
-
-  | Issue | Contenuto | Test |
-  |---|---|---|
-  | ICH-697 | Scoperta del repository e adapter dei processi esterni | T18 |
-  | ICH-698 | Configurazione YAML e allowlist | T30 |
-  | ICH-699 | `wt init`, lock interprocesso, esclusioni Git locali | T01 |
-  | ICH-700 | `wt doctor` | — |
-
-- Hindsight: bank `wt`. Retain del lotto fatto il 2026-12-12 (operazione
-  `f10efc04-c6e2-45db-b4ae-ef5549fd8600`).
+- Comandi consegnati: `wt help`, `wt version`, `wt init`, `wt doctor`. Le 108 prove sulla gem
+  installata sono nello script `.claude/skills/verify/fase2.sh`.
+- Linear: la fase 3 «Motore di sincronizzazione» non ha ancora issue. Milestone
+  `b130ffc5-8af3-4a14-b104-d8d2b6be0fa3`.
+- Hindsight: bank `wt`. Retain del lotto della fase 2 fatto il 2026-12-12 (operazione
+  `3a99d3f6-61f5-44b6-818e-1bc0c754b15e`).
 
 ## Prossimo passo
 
 1. Se non li hai già fatti, esegui i passi 1–6 di «Come riprendere il lavoro» in
-   [CLAUDE.md](CLAUDE.md). Il secondo lotto è nuovo: fai il recall in Hindsight su ICH-697,
-   ICH-698, ICH-699 e ICH-700.
-2. Secondo lotto: le issue della fase 2. Esegui il passo 0 del workflow (spiega le quattro issue
-   all'utente). Nel passo 0 chiedi all'utente se il lotto contiene tutte e quattro le issue oppure
-   se le divide in due lotti, per esempio ICH-697 + ICH-698 e poi ICH-699 + ICH-700. Poi proponi il
-   comando del passo 1 con le issue scelte e fermati. Con il lotto intero:
+   [CLAUDE.md](CLAUDE.md). Il prossimo lavoro apre la fase 3: fai il recall in Hindsight su
+   Unison, sullo stato della coppia, su `wt sync` e su `wt status`.
+2. Crea le issue della fase 3 (decisione D20), con l'elenco già confermato dall'utente:
 
-   ```text
-   /trinity:workflow:1_create-worktree master ICH-697 ICH-698 ICH-699 ICH-700
-   ```
+   | Issue | Contenuto |
+   |---|---|
+   | 1 | Adapter di Unison e stato per generazione della coppia, con il file marcatore |
+   | 2 | `wt sync` di una coppia, con la registrazione automatica e `--dry-run` |
+   | 3 | `wt sync --all` e convergenza |
+   | 4 | `wt status` |
 
-3. Il verify del lotto usa la skill del progetto `.claude/skills/verify/` (sezione 4 per il
-   repository Git temporaneo).
-4. Dopo la chiusura della fase 2 crea le issue della fase 3 (decisione D20), con l'elenco già
-   confermato dall'utente: adapter di Unison e stato della coppia; `wt sync` di una coppia con
-   registrazione automatica e `--dry-run`; `wt sync --all`; `wt status`. Segui
-   `/trinity:workflow:0_create-issue`: milestone in `issueCreate` con `projectMilestoneId`, label
-   `Improvement`, nessuna conferma per ogni issue (preferenza in `memory/decisioni.md`).
+   Segui `/trinity:workflow:0_create-issue`: milestone in `issueCreate` con `projectMilestoneId`,
+   label `Improvement`, ogni issue bloccata dalla precedente, nessuna conferma per ogni issue
+   (preferenza in `memory/decisioni.md`). Leggi prima la riga della fase 3 nella roadmap di
+   `WT_PLAN.md` (sezione 10), le sezioni 4, 6, 7 e 8 («Worktree non registrato») e la sezione 14.
+3. Scrivi in queste issue i tre punti che la review della PR #2 ha rimandato alla fase 3:
+   - un repository Git annidato dentro una directory condivisa;
+   - i file tracciati in un worktree secondario, che oggi `wt` controlla solo nel main worktree
+     (T17);
+   - due percorsi condivisi sovrapposti (`memory` e `memory/sub`): prova come Unison tratta due
+     `-path` sovrapposti e scrivi l'esito nella sezione 14.
+4. Poi esegui il passo 0 del workflow per il terzo lotto: spiega le issue all'utente e chiedi come
+   comporre il lotto. Proponi il comando del passo 1 e fermati.
+5. Il verify del lotto usa la skill del progetto `.claude/skills/verify/`: riesegui `fase2.sh` per
+   le regressioni e aggiungi uno script per i comandi della fase 3. Dalla fase 3 ogni `unison`
+   lanciato a mano ha la variabile `UNISON` puntata nella cartella temporanea.
 
 ## Decisioni che servono all'utente
 
-- Lotto della fase 2: tutte e quattro le issue insieme, oppure due lotti. La domanda va al passo 0.
+- Punti aperti della PR #2 che non appartengono alla fase 3: `wt init` non toglie da
+  `info/exclude` la riga di un percorso tolto da `config.yml`; `wt init` legge l'elenco dei
+  worktree prima di aspettare il lock; gli argomenti della riga di comando non passano dalla regola
+  UTF-8 (serve dalla fase 4, con `wt attach <path>`); macOS non è provato. Chiedi all'utente se
+  vuole una issue in Backlog per ognuno: una issue nuova richiede la sua conferma.

@@ -71,8 +71,10 @@ più parole va divisa con `${=var}`, altrimenti arriva a `wt` come un solo argom
 ## 3. Prove
 
 Codici di uscita del contratto (`WT_PLAN.md`, sezione 3): 0 riuscito, 10 conflitto, 11 non
-convergente, 20 errore di I/O o di stato, 64 uso non valido. Ogni errore va su stderr con il
-prefisso `wt: `, l'uso del comando e il rimando a `wt help`.
+convergente, 20 errore di I/O o di stato, 64 uso non valido, 130 comando interrotto con Ctrl-C.
+Ogni errore va su stderr con il prefisso `wt: `; un errore d'uso aggiunge l'uso del comando e il
+rimando a `wt help`. Un backtrace di Ruby su stderr (`.rb:<riga>:in`) o il codice 1 sono sempre
+un difetto.
 
 Prove della fase 1, da ripetere in ogni verify perché coprono la CLI comune:
 
@@ -114,8 +116,48 @@ percorso voluto. Controlla dopo ogni prova lo stato Git (`git -C "$V/repo" statu
 contenuto di `.git/unison/`. I fatti già provati su Unison, Git e gli hook sono nella sezione 14 di
 `WT_PLAN.md`.
 
+## 5. Prove della fase 2: lo script `fase2.sh`
+
+`fase2.sh`, in questa cartella, contiene le 108 prove del lotto della fase 2 (PR #2) su `wt init`,
+`wt doctor` e sulla CLI comune. Ogni prova ha l'esito atteso: lo script stampa una riga `ok` per
+prova, la cattura intera solo quando l'esito è diverso, e alla fine la riga `TOTALE`. Rieseguilo a
+ogni verify, dopo il passo 1: mostra le regressioni sui comandi già consegnati.
+
+```bash
+RB=$(dirname "$(mise which ruby)")
+bash .claude/skills/verify/fase2.sh "$V" "$RB" > "$V/fase2.log" 2>&1
+ugrep -a -v '^ok  ' "$V/fase2.log"   # atteso: i titoli dei gruppi e «TOTALE: 108 prove, 108 ok»
+```
+
+| Gruppo | Che cosa prova |
+|---|---|
+| A | CLI comune: `version`, `help`, errori d'uso con codice 64 |
+| B | Flusso principale: `wt doctor` prima di `wt init`, `wt init` dal main worktree e da un worktree, ripetizione, `info/exclude` |
+| C | Errori: fuori da Git, repository bare, percorso tracciato, T30, symlink, `config.yml` non valido, dipendenze mancanti, riga di `info/exclude` mancante e riparata |
+| D | Lock tenuto da un altro processo, timeout con codice 11, `SIGTERM`, Ctrl-C vero in tmux, cinque `wt init` insieme |
+| E | T18 sulla superficie, senza locale: percorsi non ASCII, a capo nel nome, worktree `prunable`, nomi che non sono UTF-8, JSON con U+FFFD |
+| F | Nomi con `*`, `?`, `[` e `#`: Git ignora solo i nomi esatti |
+| G | `.git` non scrivibile, stato parziale, `config.yml` vuota, file temporaneo residuo |
+| H | La `HOME` di prova resta vuota |
+
+Lo script non controlla `~/.unison`: confronta a mano la data di modifica prima e dopo
+(`stat -c %y ~/.unison`).
+
+Per un comando nuovo aggiungi le prove a uno script della sua fase con le stesse funzioni `check`
+ed `expect`. Tieni lo script fino al `PASS`: dopo un fix le prove si ripetono tutte.
+
 ## Trappole
 
+- Prova ogni comando anche senza locale (`env -i`, come fa `run`) e in un percorso con caratteri
+  non ASCII e con un nome che non è UTF-8 (`$'caf\xE9 repo'`): la suite gira con il locale UTF-8
+  dell'utente e non vede questi difetti. Nel lotto della fase 2 il verify ne ha trovati tre.
+- Ctrl-C: uno script non interattivo avvia i processi in background con `SIGINT` ignorato, quindi
+  `kill -INT` non prova niente. Avvia `wt` in `tmux -L wtverify` e manda `C-c` con `send-keys`
+  (`fase2.sh`, gruppo D). Alla fine ferma il server: `tmux -L wtverify kill-server`.
+- `~/.claude/tmp` è un collegamento simbolico: `wt` e Git stampano il percorso reale
+  (`realpath "$V"`). Confronta l'output con quel percorso, non con `$V`.
+- `ls` ordina secondo il locale: per confrontare un elenco di nomi usa `LC_ALL=C ls -A`.
+- `bc` non è installato: calcola le durate con `date +%s%N` e `$(( ))`.
 - Con un Ruby minore di 4.0 attivo `gem install` rifiuta la gem
   (`requires Ruby version >= 4.0`): è il comportamento voluto.
 - L'eseguibile generato da RubyGems è uno script `/bin/sh`: cerca `ruby` nella propria cartella e,

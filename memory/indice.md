@@ -8,13 +8,13 @@ tema. Leggi questo indice, poi apri solo i file che servono. Le regole d'uso son
 
 | File | Contenuto |
 |---|---|
-| [decisioni.md](decisioni.md) | Decisioni dell'utente con data e motivo: strategia, merge automatico, Ruby 4, forma dei comandi, lista di default, rifinitura del piano (revisione 4), scelte del lotto della fase 1, preferenze sul modo di spiegare |
-| [ambiente.md](ambiente.md) | Cartella del progetto, versioni installate, Ruby 4.0.7 e default gem, comando della suite, comportamenti di mise, OptionParser, Minitest e dello stdout di Ruby, Unison, Git, Linear, Hindsight e risoluzione del bank, hook dell'utente |
+| [decisioni.md](decisioni.md) | Decisioni dell'utente con data e motivo: strategia, merge automatico, Ruby 4, forma dei comandi, lista di default, rifinitura del piano (revisione 4), scelte dei lotti delle fasi 1 e 2, preferenze sul modo di spiegare e di lavorare |
+| [ambiente.md](ambiente.md) | Cartella del progetto, versioni installate, Ruby 4.0.7 e default gem, comando della suite, comportamenti di mise, OptionParser, Minitest e dello stdout di Ruby, codifica dei percorsi, Psych, `File#flock`, strumenti per le prove (tmux, `ls`, `bc`), Unison, Git, Linear, Hindsight e risoluzione del bank, hook dell'utente |
 
 ## Fuori da `memory/`
 
 - [WT_PLAN.md](../WT_PLAN.md): la specifica e la roadmap. La sezione 14 contiene i fatti provati su
-  Unison, Git e gli hook di Claude Code (prove E1–E13); una prova nuova va lì. La sezione 15
+  Unison, Git e gli hook di Claude Code (prove E1–E18); una prova nuova va lì. La sezione 15
   contiene le scelte fatte integrando il piano di progetto. La sezione 16 contiene le 23 decisioni
   e le 9 scelte tecniche della rifinitura del piano (revisione 4).
 - Il bank Hindsight `wt`: vedi [CLAUDE.md](../CLAUDE.md), sezione «Hindsight».
