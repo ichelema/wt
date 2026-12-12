@@ -14,7 +14,8 @@ progetto in [memory/indice.md](memory/indice.md).
 - Git: branch `master`, con il primo commit del 12 dicembre 2026 (documenti e file di Claude). Il
   repository `ichelema/wt` su GitHub è privato, e `master` è su `origin`.
 - Linear: il progetto `wt` (team `ICH`) ha 9 milestone, una per fase, create il 12 dicembre 2026
-  (id in [memory/ambiente.md](memory/ambiente.md), «Linear»). Ha 0 issue.
+  (id in [memory/ambiente.md](memory/ambiente.md), «Linear»). Ha 1 issue: ICH-695, lo scheletro
+  della gem `wt-sync`, in stato Todo, nella milestone «1 — Fondazioni».
 - Hindsight: il bank risolto è `wt`. Il retain della rifinitura del piano è fatto il 12 dicembre
   2026 (`wt-rifinitura-piano-2026-12-12`).
 - L'utente ha confermato il 12 dicembre 2026 l'elenco previsto delle 20 issue della v1.
@@ -23,8 +24,11 @@ progetto in [memory/indice.md](memory/indice.md).
 
 1. Se non li hai già fatti, esegui i passi 1–6 di «Come riprendere il lavoro» in
    [CLAUDE.md](CLAUDE.md).
-2. **Crea le 6 issue delle fasi 1 e 2**, una alla volta, con il comando di Trinity. Il comando lo
-   lancia l'utente: proponilo con la descrizione già pronta e fermati.
+2. **Crea le altre 5 issue delle fasi 1 e 2**, una alla volta, con il comando di Trinity. La prima
+   della tabella esiste già: è ICH-695. Il comando lo lancia l'utente: proponilo con la descrizione
+   già pronta e fermati. Se l'utente incolla il comando come testo, invocalo con il tool Skill
+   (`trinity:workflow:0_create-issue`). Imposta la milestone già in `issueCreate`, con il campo
+   `projectMilestoneId`, e usa la label `Improvement`: dà al passo 1 il prefisso `improvments`.
 
    ```text
    /trinity:workflow:0_create-issue <descrizione del lavoro da fare>
@@ -54,7 +58,7 @@ progetto in [memory/indice.md](memory/indice.md).
 3. Primo lotto: le due issue della fase 1. Esegui il passo 0 del workflow, poi proponi:
 
    ```text
-   /trinity:workflow:1_create-worktree master ICH-<n> ICH-<m>
+   /trinity:workflow:1_create-worktree master ICH-695 ICH-<m>
    ```
 
 ## Decisioni che servono all'utente
