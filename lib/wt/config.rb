@@ -79,6 +79,6 @@ module Wt
       relative.empty? ? "." : relative
     end
 
-    private_class_method :read, :check_structure, :path?, :normalize
+    private_class_method :read, :check_structure, :path?
   end
 end

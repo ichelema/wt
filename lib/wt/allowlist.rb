@@ -18,14 +18,15 @@ module Wt
     end
 
     def self.rejection(path, repository)
-      return "is an absolute path" if path.start_with?("/")
+      # The same reading of the path as the configuration: "link/" cannot get around the symlink rule.
+      relative = Config.normalize(path)
+      return "is an absolute path" if relative.start_with?("/")
+      return "is the whole repository" if relative == "."
 
-      segments = path.split("/").reject { it.empty? || it == "." }
-      return "is the whole repository" if segments.empty?
+      segments = relative.split("/")
       return "has a '..' segment" if segments.include?("..")
       return "has a '.git' segment" if segments.any? { it.casecmp?(".git") }
 
-      relative = segments.join("/")
       on_disk_rejection(relative, segments, repository.main_worktree) ||
         worktree_rejection(relative, repository) ||
         tracked_rejection(relative, repository)
@@ -41,12 +42,16 @@ module Wt
       "is a special file" if File.exist?(full) && !File.file?(full) && !File.directory?(full)
     end
 
+    # A shared path and a linked worktree must not overlap in either direction: a path around a
+    # worktree would copy the worktree, and a path inside one would copy its files into the others.
     def self.worktree_rejection(relative, repository)
       prefix = "#{repository.main_worktree}/"
-      inside = repository.linked_worktrees
-                         .filter_map { it.path.delete_prefix(prefix) if it.path.start_with?(prefix) }
-                         .find { it == relative || it.start_with?("#{relative}/") }
-      "contains the worktree #{inside}" if inside
+      worktrees = repository.linked_worktrees.filter_map { it.path.delete_prefix(prefix) if it.path.start_with?(prefix) }
+      inside = worktrees.find { it == relative || it.start_with?("#{relative}/") }
+      return "contains the worktree #{inside}" if inside
+
+      around = worktrees.find { relative.start_with?("#{it}/") }
+      "is inside the worktree #{around}" if around
     end
 
     def self.tracked_rejection(relative, repository)

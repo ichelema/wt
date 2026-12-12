@@ -35,6 +35,10 @@ class AllowlistTest < Minitest::Test
     assert_equal [".claude/worktrees: contains the worktree .claude/worktrees/a"], problems(".claude/worktrees")
     assert_equal [".claude/worktrees/a: contains the worktree .claude/worktrees/a"], problems(".claude/worktrees/a")
     assert_empty problems(".claude/skills", ".claude/rules", ".claude/work", ".claude/worktrees/ab")
+    # A path inside a linked worktree would copy the files of that worktree into the others.
+    assert_equal [".claude/worktrees/a/memory: is inside the worktree .claude/worktrees/a",
+                  ".claude/worktrees/a/deep/notes.md: is inside the worktree .claude/worktrees/a"],
+                 problems(".claude/worktrees/a/memory", ".claude/worktrees/a/deep/notes.md")
 
     error = assert_raises(Wt::Error) do
       Wt::Allowlist.validate!(%w[CLAUDE.md .claude], Wt::Repository.discover(@main))
