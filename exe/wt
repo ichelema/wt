@@ -2,3 +2,5 @@
 # frozen_string_literal: true
 
 require "wt"
+
+exit Wt::CLI.run(ARGV)

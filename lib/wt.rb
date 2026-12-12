@@ -1,6 +1,9 @@
 # frozen_string_literal: true
 
 require_relative "wt/version"
+require_relative "wt/errors"
+require_relative "wt/output"
+require_relative "wt/cli"
 
 module Wt
 end

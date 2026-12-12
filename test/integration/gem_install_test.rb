@@ -20,10 +20,10 @@ class GemInstallTest < Minitest::Test
       # Without Bundler's variables and with GEM_HOME pointing at the temporary
       # repository, the command can only load the installed copy of the gem.
       env = { "GEM_HOME" => gem_home, "GEM_PATH" => gem_home }
-      stdout, stderr, status = unbundled { Open3.capture3(env, File.join(bin_dir, "wt"), chdir: tmp) }
+      stdout, stderr, status = unbundled { Open3.capture3(env, File.join(bin_dir, "wt"), "version", chdir: tmp) }
 
       assert_equal "", stderr
-      assert_equal "", stdout
+      assert_equal "wt #{Wt::VERSION}\n", stdout
       assert_equal 0, status.exitstatus
     end
   end
