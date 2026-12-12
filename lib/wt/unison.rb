@@ -48,7 +48,8 @@ module Wt
       command.concat(roots.flat_map { ["-nocreation", it, "-nodeletion", it, "-noupdate", it] }) if simulate
       # The archive names depend on the host name too (E26): a fixed one survives a renamed host.
       env = { "UNISON" => pair_dir, "UNISONBACKUPDIR" => File.join(pair_dir, "backup"), "UNISONLOCALHOSTNAME" => "wt" }
-      parse(@runner.run(*command, env:))
+      # Unison reads the current directory at start, and stops with 3 when it is gone.
+      parse(@runner.run(*command, chdir: pair_dir, env:))
     end
 
     private

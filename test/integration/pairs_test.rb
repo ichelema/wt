@@ -436,6 +436,18 @@ class PairsTest < Minitest::Test
     end
   end
 
+  # A hook may start wt in a directory that is gone: Unison cannot read the current directory there.
+  def test_the_engine_in_a_removed_directory
+    write_file(@main, "memory/a.md", "a\n")
+
+    code, out, err = in_a_removed_directory(File.join(sandbox, "gone"), RbConfig.ruby, "-I", File.join(ROOT, "lib"),
+                                            "-e", ENGINE_DRIVER, @main, @tree)
+
+    assert_equal [0, ""], [code, err]
+    assert_equal out, File.read(marker)
+    assert_equal "a\n", File.read(File.join(@tree, "memory/a.md"))
+  end
+
   # E22: confirmbigdel does not change the archives, so the pair is not blocked afterwards.
   def test_an_aborted_run_does_not_block_the_next_one
     write_file(@main, "memory/a.md", "a\n")

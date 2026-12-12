@@ -35,10 +35,12 @@ module WtCommand
   end
 
   # The shell enters +dir+, removes it, then becomes wt.
-  def wt_in_a_removed_directory(dir, *args, env: {})
+  def wt_in_a_removed_directory(dir, *args, env: {}) = in_a_removed_directory(dir, *wt_command(*args), env:)
+
+  # The shell enters +dir+, removes it, then becomes +command+.
+  def in_a_removed_directory(dir, *command, env: {})
     FileUtils.mkdir_p(dir)
-    run_clean("/bin/sh", "-c", 'cd "$1" && rmdir "$1" && shift && exec "$@"', "sh", dir, *wt_command(*args),
-              dir: sandbox, env:)
+    run_clean("/bin/sh", "-c", 'cd "$1" && rmdir "$1" && shift && exec "$@"', "sh", dir, *command, dir: sandbox, env:)
   end
 
   # A PATH that contains only the given programs, to simulate a missing dependency.
