@@ -23,6 +23,10 @@ repository, senza Bundler. Ricetta provata il 2026-12-12 con Ruby 4.0.7, RubyGem
   lanciato a mano per controllare uno stato ha la variabile `UNISON` puntata dentro la cartella
   temporanea (`CLAUDE.md`, regola «Unison»).
 - Non modificare file nel worktree: catture e log vanno nella cartella temporanea.
+- Il tool Bash non conserva variabili e funzioni da una chiamata all'altra. Esegui i passi 1–3 in
+  una sola chiamata. Altrimenti annota il valore di `$V` dopo il primo blocco, e ripeti in testa a
+  ogni chiamata successiva `V=<valore>` e il blocco di `RB` e `run` del passo 2. Senza `V` i
+  percorsi diventano `/wt-sync.gem`, `/bin` e simili, e la pulizia non trova la cartella.
 
 ## 1. Costruisci e installa la gem
 
@@ -117,13 +121,19 @@ contenuto di `.git/unison/`. I fatti già provati su Unison, Git e gli hook sono
 - L'eseguibile generato da RubyGems è uno script `/bin/sh`: cerca `ruby` nella propria cartella e,
   se manca, usa il `ruby` del `PATH`. Per questo il `PATH` di `run` contiene la cartella del Ruby di
   mise.
-- Ruby ignora un errore di scrittura quando svuota il buffer di stdout all'uscita:
-  `wt version > /dev/full` esce con 0. È un comportamento di Ruby (`ruby -e "puts 1; exit 0"` fa lo
-  stesso), non di una PR.
+- Ruby ignora un errore di scrittura quando svuota il buffer di stdout all'uscita: per questo
+  `Wt::Output` svuota stdout dopo ogni risultato. `wt version > /dev/full` deve uscire con 20 e
+  `wt: cannot write to stdout` su stderr. Per provare stdout chiuso (`>&-`) avvia `wt` senza
+  `mise exec`: con stdout chiuso `mise exec` passa a Ruby un altro descrittore, e il comando esce
+  con 0.
 
 ## Pulizia
 
+Scrivi il percorso della cartella per intero, senza variabili: Blast Radius riconosce
+`~/.claude/tmp/` solo nel testo del comando, e un `rm -rf "$V"` va in coda per la conferma
+dell'utente.
+
 ```bash
-rm -rf "$V"
+rm -rf "/home/<utente>/.claude/tmp/verify.XXXXXX"   # il valore stampato di $V
 git status --short   # nel worktree deve essere vuoto
 ```
