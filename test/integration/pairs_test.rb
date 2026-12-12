@@ -110,6 +110,31 @@ class PairsTest < Minitest::Test
     assert_empty Dir.children(File.join(@state, "pairs"))
   end
 
+  # A worktree whose directory was removed and created again is prunable: Git answers for the main
+  # worktree inside it, and the marker would land in <main>/.git.
+  def test_a_prunable_worktree_with_a_new_plain_directory_is_refused
+    broken = add_worktree(@main, File.join(@main, ".claude/worktrees/broken"), "--detach")
+    FileUtils.rm_rf(broken)
+    FileUtils.mkdir_p(broken)
+    error = assert_raises(Wt::Error) { pairs.register(broken) }
+
+    assert_equal 20, error.exit_code
+    refute_path_exists File.join(@main, ".git", "wt-pair-id")
+    assert_empty Dir.children(File.join(@state, "pairs"))
+  end
+
+  # An argument of the command line can be bytes that are not UTF-8 while Git paths are UTF-8 text.
+  def test_a_binary_path_next_to_a_non_ascii_main_worktree_is_a_wt_error
+    main = create_repo("café main")
+    assert_equal 0, wt("init", dir: main).first
+    registry = Wt::Pairs.new(Wt::Repository.discover(main))
+
+    ["#{sandbox}/plaîn".b, "#{sandbox}/caf\xE9".b].each do |dir|
+      assert_raises(Wt::Error, dir) { registry.register(dir) }
+      assert_raises(Wt::Error, dir) { registry.find(dir) }
+    end
+  end
+
   def test_the_main_worktree_has_no_pair_and_registration_needs_wt_init
     assert_raises(Wt::Error) { pairs.register(@main) }
 
@@ -198,6 +223,7 @@ class PairsTest < Minitest::Test
     assert_equal 20, error.exit_code
     assert_includes error.message, "Permission denied"
     refute_path_exists marker
+    assert_empty Dir.children(File.join(@state, "pairs")), "a failed registration leaves no pair directory"
   ensure
     File.chmod(0o700, File.join(@state, "state"))
   end

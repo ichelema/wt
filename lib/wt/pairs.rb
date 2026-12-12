@@ -37,19 +37,26 @@ module Wt
     end
 
     # Registers a new generation for +worktree+ and returns its pair. The writes go in this order:
-    # the directory, the registry, the marker. An interruption leaves at most a directory that no
-    # entry names, never a generation that a new instance reuses.
+    # the directory, the registry, the marker. A failed write of the registry removes the new
+    # directory; an interruption leaves at most a directory that no entry names, never a generation
+    # that a new instance reuses.
     def register(worktree)
       worktree = linked_worktree(worktree)
       raise Error, "wt is not initialized in this repository: run 'wt init'" unless File.directory?(pairs_dir)
 
+      marker = marker_path(worktree)
       id = SecureRandom.hex(8)
       dir = File.join(pairs_dir, id)
       Dir.mkdir(dir, 0o700)
-      Dir.mkdir(File.join(dir, "backup"), 0o700)
-      entries = read.reject { it["worktree"] == encode(worktree) }
-      write(entries << { "id" => id, "worktree" => encode(worktree), "archives" => nil })
-      write_file(marker_path(worktree), "#{id}\n")
+      begin
+        Dir.mkdir(File.join(dir, "backup"), 0o700)
+        entries = read.reject { it["worktree"] == encode(worktree) }
+        write(entries << { "id" => id, "worktree" => encode(worktree), "archives" => nil })
+      rescue Error, SystemCallError
+        FileUtils.rm_rf(dir)
+        raise
+      end
+      write_file(marker, "#{id}\n")
       Pair.new(id:, worktree:, dir:)
     rescue SystemCallError => e
       raise Error, "cannot register the worktree #{worktree}: #{e.message}"
@@ -58,7 +65,8 @@ module Wt
     # Runs Unison for +pair+ and returns its result. Unison starts from scratch, without a word of
     # warning and with exit status 0, when its archives are missing or unreadable: the deletions
     # since the last synchronization would come back (section 14, E20 and E21). So the archives must
-    # be the ones the last run left, and their fingerprint is saved after every run that ended with an exit status.
+    # be the ones the last run left, and their fingerprint is saved after every run that ended with
+    # an exit status.
     def synchronize(pair, paths:, simulate: false)
       check_archives(pair)
       result = @unison.sync(pair_dir: pair.dir, roots: [@repository.main_worktree, pair.worktree], paths:, simulate:)
@@ -72,15 +80,18 @@ module Wt
 
     # The path that Git lists for the linked worktree at +dir+. A symbolic link or a final slash is
     # another spelling of the same worktree: compared as written, the main worktree would get a pair
-    # and one worktree two entries. Compared as bytes: a name may not be valid UTF-8.
+    # and one worktree two entries. Compared as bytes: a name may not be valid UTF-8. A prunable
+    # worktree is refused: if its directory was created again, Git answers there for the main worktree.
     def linked_worktree(dir)
+      # Git paths are UTF-8 text; an argument may be binary, and the two do not mix in a message.
+      dir = dir.dup.force_encoding(Encoding::UTF_8)
       real = File.realpath(dir).b
       raise Error, "the main worktree has no pair: #{dir}" if real == @repository.main_worktree.b
 
-      @repository.linked_worktrees.find { it.path.b == real }&.path or
-        raise Error, "not a linked worktree of #{@repository.main_worktree}: #{dir}"
+      @repository.linked_worktrees.find { it.usable? && it.path.b == real }&.path or
+        raise Error, "not a usable linked worktree of #{@repository.main_worktree}: #{dir}"
     rescue SystemCallError => e
-      raise Error, "not a linked worktree of #{@repository.main_worktree}: #{e.message}"
+      raise Error, "not a usable linked worktree of #{@repository.main_worktree}: #{e.message}"
     end
 
     def pair(entry)
@@ -117,7 +128,13 @@ module Wt
       result = @repository.git("rev-parse", "--absolute-git-dir", chdir: worktree)
       raise Error, result.failure("cannot find the Git directory of #{worktree}") unless result.success?
 
-      File.join(result.stdout.delete_suffix("\n"), MARKER)
+      # The only file of wt outside .git/unison belongs in .git/worktrees/<name> (decision D4).
+      git_dir = File.realpath(result.stdout.delete_suffix("\n")).force_encoding(Encoding::UTF_8)
+      unless git_dir.b.start_with?(File.join(@repository.git_common_dir, "worktrees", "").b)
+        raise Error, "the Git directory of #{worktree} is not one of a linked worktree: #{git_dir}"
+      end
+
+      File.join(git_dir, MARKER)
     end
 
     # The content of the marker, or nil when the worktree has none.
