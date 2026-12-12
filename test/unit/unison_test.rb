@@ -105,6 +105,14 @@ class UnisonUnitTest < Minitest::Test
                  result.skipped
   end
 
+  # Only the sentences proved with Unison 2.54.0 (E22, E24): another version may say something else.
+  def test_an_unknown_nothing_to_do_sentence_is_indeterminate
+    result, = run_unison(stderr: "Reconciling changes\nNothing to do: unexpected output\n")
+
+    assert result.indeterminate
+    refute result.success?
+  end
+
   # A file name with a line break can hold the sentence: it never hides an unreadable summary.
   def test_nothing_to_do_inside_a_file_name_does_not_hide_an_indeterminate_run
     result, = run_unison(status: 1, stderr: <<~TEXT)

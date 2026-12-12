@@ -19,9 +19,10 @@ module Wt
     PREFERENCES = ["-ui", "text", "-auto", "-batch", "-dumbtty", "-fastcheck", "false",
                    "-backuplocation", "central", "-backupcurrent", "Name *", "-backup", "Name *"].freeze
 
-    # Unison says why with more than one sentence: "replicas have not changed since last sync",
-    # "replicas have been changed only in identical ways since last sync" (section 14, E24).
-    NOTHING_TO_DO = "Nothing to do: "
+    # The sentences that end a run with nothing to propagate, as proved with Unison 2.54.0 (section
+    # 14, E22 and E24). Another sentence, from another version, is not taken as a success.
+    NOTHING_TO_DO = ["Nothing to do: replicas have not changed since last sync.",
+                     "Nothing to do: replicas have been changed only in identical ways since last sync."].freeze
     SUMMARY = /^Synchronization (complete|incomplete) at [^\n]*\((\d+) items? transferred, (\d+) skipped, (\d+) failed\)\n/
     RECORD = /\A {2}(skipped|failed): /
 
@@ -60,7 +61,8 @@ module Wt
       summary = SUMMARY.match(err)
       skipped, failed, unread = summary ? records(summary.post_match) : [[], [], false]
       # The sentence ends a run without a summary. Anywhere else it may be part of a file name.
-      nothing = !summary && run.status == 0 && err.lines.reject { it.strip.empty? }.last.to_s.start_with?(NOTHING_TO_DO)
+      last = err.lines.reject { it.strip.empty? }.last.to_s.chomp
+      nothing = !summary && run.status == 0 && NOTHING_TO_DO.include?(last)
       # A finished run says what it did: nothing to do, or a summary whose counts match the lines
       # that follow it. Otherwise wt cannot tell which paths were synchronized.
       indeterminate = if nothing then false
