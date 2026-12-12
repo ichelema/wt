@@ -308,8 +308,9 @@ class PairsTest < Minitest::Test
     assert_equal "b\n", File.read(File.join(@tree, "memory/b.md"))
   end
 
-  # The Ctrl-C of a terminal reaches the whole process group: wt and Unison together. The driver
-  # does what wt sync will do: the INT handler of Ruby, then one line and 130 for the Interrupt.
+  # The Ctrl-C of a terminal reaches the whole process group: wt and Unison together; so does the
+  # SIGTERM that stops a group. The driver does what wt sync will do: the INT handler of Ruby, then
+  # one line and 130 for the Interrupt; a SIGTERM ends the process.
   CTRL_C_DRIVER = <<~RUBY
     trap("INT", "DEFAULT")
     require "wt"
@@ -322,24 +323,65 @@ class PairsTest < Minitest::Test
     end
   RUBY
 
-  def test_a_ctrl_c_to_wt_and_unison_leaves_the_pair_ready
-    write_file(@main, "memory/a.md", "a\n")
-    pair = pairs.register(@tree)
-    pairs.synchronize(pair, paths: ["memory"])
-    6000.times { write_file(@main, "memory/many/f#{it}.md", "#{it}\n") }
-    err = File.join(sandbox, "driver.err")
-    pid = Process.spawn(clean_env, RbConfig.ruby, "-I", File.join(ROOT, "lib"), "-e", CTRL_C_DRIVER, @main, @tree,
-                        pgroup: true, unsetenv_others: true, out: File::NULL, err:)
-    many = File.join(@tree, "memory/many")
-    deadline = Process.clock_gettime(Process::CLOCK_MONOTONIC) + 20
-    sleep 0.01 until (File.directory?(many) && Dir.children(many).size > 200) ||
-                     Process.clock_gettime(Process::CLOCK_MONOTONIC) > deadline
-    Process.kill("INT", -pid)
-    _, status = Process.wait2(pid)
+  %w[INT TERM].each do |signal|
+    define_method(:"test_a_sig#{signal.downcase}_to_wt_and_unison_during_the_propagation_leaves_the_pair_ready") do
+      write_file(@main, "memory/a.md", "a\n")
+      pair = pairs.register(@tree)
+      pairs.synchronize(pair, paths: ["memory"])
+      6000.times { write_file(@main, "memory/many/f#{it}.md", "#{it}\n") }
+      err = File.join(sandbox, "driver.err")
+      pid = Process.spawn(clean_env, RbConfig.ruby, "-I", File.join(ROOT, "lib"), "-e", CTRL_C_DRIVER, @main, @tree,
+                          pgroup: true, unsetenv_others: true, out: File::NULL, err:)
+      # Unison fills a temporary directory, then renames it to memory/many at the end.
+      memory = File.join(@tree, "memory")
+      deadline = Process.clock_gettime(Process::CLOCK_MONOTONIC) + 20
+      sleep 0.01 until propagating?(memory) || Process.clock_gettime(Process::CLOCK_MONOTONIC) > deadline
+      Process.kill(signal, -pid)
+      _, status = Process.wait2(pid)
 
-    assert_equal [130, "wt: interrupted\n"], [status.exitstatus, File.read(err)]
-    assert pairs.synchronize(pair, paths: ["memory"]).success?
-    assert_equal 6000, Dir.children(many).size
+      if signal == "INT"
+        assert_equal [130, "wt: interrupted\n"], [status.exitstatus, File.read(err)]
+      else
+        assert_equal [Signal.list["TERM"], ""], [status.termsig, File.read(err)]
+      end
+      assert pairs.synchronize(pair, paths: ["memory"]).success?
+      assert_equal 6000, Dir.children(File.join(memory, "many")).size
+    end
+  end
+
+  def propagating?(memory)
+    Dir.children(memory).any? { it.start_with?(".unison.many") && Dir.children(File.join(memory, it)).size > 200 }
+  rescue Errno::ENOENT
+    false
+  end
+
+  # A signal while wt saves the fingerprint, after Unison ended with an exit status.
+  class SignalledInSettle < Wt::Pairs
+    def initialize(repository, signal)
+      super(repository)
+      @signal = signal
+    end
+
+    private
+
+    def write_file(path, content)
+      Process.kill(@signal, Process.pid) if path.end_with?("pairs.json")
+      super
+    end
+  end
+
+  %w[INT TERM].each do |signal|
+    define_method(:"test_a_sig#{signal.downcase}_while_wt_saves_the_fingerprint_leaves_the_pair_ready") do
+      write_file(@main, "memory/a.md", "a\n")
+      pair = pairs.register(@tree)
+      pairs.synchronize(pair, paths: ["memory"])
+      write_file(@main, "memory/b.md", "b\n")
+      signalled = SignalledInSettle.new(Wt::Repository.discover(@main), signal)
+
+      assert_raises(SignalException) { signalled.synchronize(pair, paths: ["memory"]) }
+      assert_equal "b\n", File.read(File.join(@tree, "memory/b.md"))
+      assert pairs.synchronize(pair, paths: ["memory"]).success?
+    end
   end
 
   # A Unison killed by a signal may have written its archives halfway: recovery.
@@ -353,28 +395,45 @@ class PairsTest < Minitest::Test
     assert_includes assert_raises(Wt::Error) { pairs.synchronize(pair, paths: ["memory"]) }.message, "recovery needed"
   end
 
-  # Killed before it touched the archives: the fingerprint still matches, but what Unison did to
-  # the replicas is unknown. The pair stays to recovery whatever the archives look like.
-  def test_a_unison_killed_before_it_saved_anything_leaves_the_pair_to_recovery
+  # E28: a Ctrl-C in the first milliseconds kills Unison before the first line of its log, and
+  # before it reads the replicas. The pair stays ready (decision of 2026-12-12).
+  def test_a_unison_killed_before_its_log_leaves_the_pair_ready
     write_file(@main, "memory/a.md", "a\n")
     pair = pairs.register(@tree)
     pairs.synchronize(pair, paths: ["memory"])
+    write_file(@main, "memory/b.md", "b\n")
     killed = Wt::Pairs.new(Wt::Repository.discover(@main), unison: KilledEarly.new)
 
     assert_nil killed.synchronize(pair, paths: ["memory"]).status
-    log = File.join(pair.dir, "unison.log")
-    before = File.read(log)
+    assert pairs.synchronize(pair, paths: ["memory"]).success?
+    assert_equal "b\n", File.read(File.join(@tree, "memory/b.md"))
+  end
+
+  # Killed after the first line of its log: Unison may have written the replicas without the
+  # archives (E28). The pair stays to recovery, even with the archives unchanged.
+  def test_a_unison_killed_after_its_log_leaves_the_pair_to_recovery
+    write_file(@main, "memory/a.md", "a\n")
+    pair = pairs.register(@tree)
+    pairs.synchronize(pair, paths: ["memory"])
+    killed = Wt::Pairs.new(Wt::Repository.discover(@main), unison: KilledEarly.new(log: File.join(pair.dir, "unison.log")))
+
+    assert_nil killed.synchronize(pair, paths: ["memory"]).status
     error = assert_raises(Wt::Error) { pairs.synchronize(pair, paths: ["memory"]) }
 
     assert_equal 20, error.exit_code
-    assert_includes error.message, "recovery needed"
-    assert_equal before, File.read(log), "Unison ran"
+    assert_includes error.message, "killed without an exit status"
   end
 
-  # A Unison that a signal killed before it wrote anything.
+  # A Unison that a signal killed before it touched the archives; with +log+, after the first line
+  # of its log.
   class KilledEarly
-    def sync(**) = Wt::Unison::Result.new(status: nil, complete: false, aborted: false, skipped: [], failed: [],
-                                           indeterminate: false, diagnostic: "")
+    def initialize(log: nil) = @log = log
+
+    def sync(**)
+      File.write(@log, "\nUnison 2.54.0 (ocaml 5.4.1) log started\n", mode: "a") if @log
+      Wt::Unison::Result.new(status: nil, complete: false, aborted: false, skipped: [], failed: [],
+                             indeterminate: false, diagnostic: "")
+    end
   end
 
   # E22: confirmbigdel does not change the archives, so the pair is not blocked afterwards.

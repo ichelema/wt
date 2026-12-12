@@ -95,6 +95,11 @@ controllale di nuovo prima di usarle in una decisione.
     file nascono: su una cartella o un file già presenti serve `File.chmod`.
   - `Dir.pwd` solleva `Errno::ENOENT` quando la directory corrente è stata cancellata.
   - `Interrupt` non è uno `StandardError`: esce da un `rescue` senza classe e ferma anche Minitest.
+  - `Thread.handle_interrupt(Object => :never)` rimanda le eccezioni di SIGINT (`Interrupt`), SIGTERM
+    e SIGHUP (`SignalException`) alla fine del blocco, anche durante `sleep` e `Process::Waiter#value`.
+    Due segnali restano in coda come due eccezioni: la seconda esce più tardi, fuori dal `rescue`.
+    `Thread.handle_interrupt(Object => :immediate) { Thread.pass }` ne solleva una alla volta, e
+    un ciclo su `Thread.pending_interrupt?` svuota la coda (`Wt::Runner.holding_signals`).
 
 ## Unison
 

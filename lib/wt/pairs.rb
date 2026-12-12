@@ -76,16 +76,15 @@ module Wt
     # an exit status.
     def synchronize(pair, paths:, simulate: false)
       check_archives(pair)
-      # Unison saves its archives also when a signal makes it stop with 3 (E25), and a Ctrl-C stops
-      # wt with it.
-      begin
+      # Unison saves its archives also when a signal makes it stop with 3 (E25): a signal to wt waits
+      # for the end of Unison and for the fingerprint of the archives it saved.
+      log = File.join(pair.dir, "unison.log")
+      Runner.holding_signals do
+        size = File.size?(log).to_i
         result = @unison.sync(pair_dir: pair.dir, roots: [@repository.main_worktree, pair.worktree], paths:, simulate:)
-      rescue Runner::Interrupted => e
-        settle(pair, e.result.status)
-        raise
+        settle(pair, result.status, started: File.size?(log).to_i > size)
+        result
       end
-      settle(pair, result.status)
-      result
     end
 
     private
@@ -127,14 +126,17 @@ module Wt
     # After a run with an exit status the archives are the ones Unison saved: their fingerprint is
     # the new reference. A process killed by a signal, without one, may have written the archives
     # halfway or the replicas without the archives: the pair stays to recovery, whatever the
-    # fingerprint says.
-    def settle(pair, status)
+    # fingerprint says. Only a Unison killed before the first line of its log, which it writes before
+    # it reads the replicas, left everything as it was (section 14, E28).
+    def settle(pair, status, started:)
       entries = read
       entry = entries.find { it["id"] == pair.id } or return
-      if status.nil?
+      if status
+        entry.update("archives" => archives(pair), "hub" => encode(@repository.main_worktree)).delete("unverified")
+      elsif started || archives(pair) != (entry["archives"] || {})
         entry["unverified"] = true
       else
-        entry.update("archives" => archives(pair), "hub" => encode(@repository.main_worktree)).delete("unverified")
+        return
       end
       write(entries)
     end

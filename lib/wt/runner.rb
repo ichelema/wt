@@ -25,37 +25,49 @@ module Wt
       GIT_REPLACE_REF_BASE GIT_PREFIX GIT_SHALLOW_FILE GIT_COMMON_DIR
     ].to_h { [it, nil] }.freeze
 
-    # Raised by run after a Ctrl-C, once the program has ended, with the result of the program.
-    class Interrupted < Interrupt
-      attr_reader :result
+    # Runs the block with the exceptions of the signals (INT, TERM, HUP) held back, then raises the
+    # first one, once: a second Ctrl-C would come out later, with a backtrace. Inside another call
+    # the outer one raises.
+    def self.holding_signals
+      return yield if Thread.current[:wt_holding_signals]
 
-      def initialize(result)
-        super("interrupted")
-        @result = result
+      begin
+        Thread.current[:wt_holding_signals] = true
+        first = nil
+        result = Thread.handle_interrupt(Object => :never) do
+          yield
+        ensure
+          while Thread.pending_interrupt?
+            begin
+              Thread.handle_interrupt(Object => :immediate) { Thread.pass }
+            rescue Exception => e # only the held signals are pending here
+              first ||= e
+            end
+          end
+        end
+        raise first if first
+
+        result
+      ensure
+        Thread.current[:wt_holding_signals] = false
       end
     end
 
     # The Ctrl-C of a terminal reaches wt and the program together, and the program may still be
-    # saving its state (Unison, section 14, E25): run waits for its end, then raises Interrupted.
-    # Leaving at once would close the pipes under the threads that read them, and lose the status.
+    # saving its state (Unison, section 14, E25); the timeout of a hook may stop wt alone. run waits
+    # for the end of the program, then raises the signal. Leaving at once would close the pipes
+    # under the threads that read them, and lose the status.
     def run(*command, chdir: nil, env: {})
       program, *arguments = command
       options = chdir ? { chdir: } : {}
-      # A lone string would be split into words, or handed to a shell: the [program, argv0] form never is.
-      Open3.popen3(GIT_LOCAL_ENV.merge(env), [program, program], *arguments, **options) do |stdin, stdout, stderr, process|
-        stdin.close
-        readers = [stdout, stderr].map { |io| Thread.new { io.read } }
-        interrupted = false
-        status = begin
-          process.value
-        rescue Interrupt
-          interrupted = true
-          process.value
+      self.class.holding_signals do
+        # A lone string would be split into words, or handed to a shell: the [program, argv0] form never is.
+        Open3.popen3(GIT_LOCAL_ENV.merge(env), [program, program], *arguments, **options) do |stdin, stdout, stderr, process|
+          stdin.close
+          readers = [stdout, stderr].map { |io| Thread.new { io.read } }
+          status = process.value
+          Result.new(stdout: readers[0].value, stderr: readers[1].value, status: status.exitstatus)
         end
-        result = Result.new(stdout: readers[0].value, stderr: readers[1].value, status: status.exitstatus)
-        raise Interrupted, result if interrupted
-
-        result
       end
     rescue Errno::ENOENT
       # A missing program and a missing directory raise the same error.
