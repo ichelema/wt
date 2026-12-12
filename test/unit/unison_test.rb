@@ -44,6 +44,17 @@ class UnisonUnitTest < Minitest::Test
                  calls.first.first.last(12)
   end
 
+  # Without -path Unison synchronizes the whole roots: sources and .git included.
+  def test_an_empty_list_of_paths_is_refused_before_unison
+    runner = FakeRunner.new(nil, [])
+    error = assert_raises(Wt::Error) do
+      Wt::Unison.new(runner:).sync(pair_dir: @pair, roots: %w[/hub /tree], paths: [])
+    end
+
+    assert_includes error.message, "no shared paths"
+    assert_empty runner.calls
+  end
+
   def test_a_relative_pair_directory_is_refused
     assert_raises(Wt::Error) do
       Wt::Unison.new(runner: FakeRunner.new(nil, [])).sync(pair_dir: "pair", roots: %w[/hub /tree], paths: ["memory"])

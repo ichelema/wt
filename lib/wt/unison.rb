@@ -40,6 +40,8 @@ module Wt
       unless pair_dir.start_with?("/") && File.directory?(pair_dir)
         raise Error, "the state directory of the pair is missing: #{pair_dir}"
       end
+      # Without a -path Unison synchronizes the whole roots (WT_PLAN.md, section 4).
+      raise Error, "no shared paths to synchronize" if paths.empty?
 
       # Unison drops the white space at the end of a root, and would synchronize another directory
       # (section 14, E23): the final slash keeps the name whole.
