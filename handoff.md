@@ -52,8 +52,11 @@ progetto in [memory/indice.md](memory/indice.md).
 
 ## Decisioni che servono all'utente
 
-- Punti aperti della PR #2 che non appartengono alla fase 3: `wt init` non toglie da
-  `info/exclude` la riga di un percorso tolto da `config.yml`; `wt init` legge l'elenco dei
-  worktree prima di aspettare il lock; gli argomenti della riga di comando non passano dalla regola
-  UTF-8 (serve dalla fase 4, con `wt attach <path>`); macOS non è provato. Chiedi all'utente se
-  vuole una issue in Backlog per ognuno: una issue nuova richiede la sua conferma.
+Nessuna. I punti aperti della PR #2 fuori dalla fase 3 sono già decisi (2026-12-12):
+
+- ICH-703 (`info/exclude` dopo che un percorso è tolto da `config.yml`) e ICH-704 (elenco dei
+  worktree riletto sotto il lock in `wt init`) sono in Backlog, nella milestone «6 —
+  Consolidamento MVP».
+- Gli argomenti della riga di comando non passano ancora dalla regola UTF-8: scrivilo nella issue
+  di `wt attach <path>` quando crei le issue della fase 4.
+- macOS non provato: è la decisione D12, senza issue.
