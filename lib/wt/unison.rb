@@ -52,35 +52,31 @@ module Wt
 
     # Unison prints file names as raw bytes, so the output is read as bytes. The summary and the
     # skipped and failed lines go to stderr; the reason of a failure goes to stdout.
-    def parse(result)
-      err = result.stderr.b
-      out = result.stdout.b
+    def parse(run)
+      err = run.stderr.b
+      out = run.stdout.b
       summary = SUMMARY.match(err)
       skipped, failed, unread = summary ? records(summary.post_match) : [[], [], false]
       nothing = err.include?(NOTHING_TO_DO)
-      result = Result.new(
-        status: result.status,
+      # A finished run says what it did: nothing to do, or a summary whose counts match the lines
+      # that follow it. Otherwise wt cannot tell which paths were synchronized.
+      indeterminate = if nothing then false
+                      elsif summary then unread || [skipped.size, failed.size] != [summary[3].to_i, summary[4].to_i]
+                      else [0, 1, 2].include?(run.status)
+                      end
+      Result.new(
+        status: run.status,
         complete: nothing || summary&.[](1) == "complete",
         aborted: err.include?("Aborting...") || out.include?("Aborting..."),
         skipped:,
-        failed: failed.map { |path, _| [path, failure_reason(out, path)] },
-        indeterminate: false,
+        failed: failed.map { [it, failure_reason(out, it)] },
+        indeterminate:,
         diagnostic: diagnostic(err, out)
       )
-      result.with(indeterminate: indeterminate?(result, summary, nothing, unread))
-    end
-
-    # A finished run says what it did: nothing to do, or a summary whose counts match the lines that
-    # follow it. Otherwise wt cannot tell which paths were synchronized.
-    def indeterminate?(result, summary, nothing, unread)
-      return false if nothing
-      return unread || [result.skipped.size, result.failed.size] != [summary[3].to_i, summary[4].to_i] if summary
-
-      result.finished?
     end
 
     # A line that does not start a record continues the name of the previous one: a file name may
-    # contain a line break. Returns the skipped and failed records and whether a line was unreadable.
+    # contain a line break. Returns the skipped records, the failed paths and whether a line was unreadable.
     def records(text)
       entries = []
       unread = false
@@ -94,7 +90,7 @@ module Wt
         end
       end
       skipped = entries.select { it[0] == "skipped" }.map { skipped_entry(it[1]) }
-      failed = entries.select { it[0] == "failed" }.map { [utf8(it[1]), nil] }
+      failed = entries.select { it[0] == "failed" }.map { utf8(it[1]) }
       unread ||= skipped.any?(&:nil?)
       [skipped.compact, failed, unread]
     end
