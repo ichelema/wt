@@ -122,6 +122,24 @@ class UnisonTest < Minitest::Test
     end
   end
 
+  # The reason of a skipped path can hold parentheses and a line break: "Error in scanning
+  # directory:\nPermission denied [opendir(...)]".
+  def test_an_unreadable_directory_is_a_skipped_path_with_its_reason
+    write_file(@hub, "memory/d/sub/a.md", "a\n")
+    sync
+    write_file(@hub, "memory/b.md", "b\n")
+    File.chmod(0o000, File.join(@hub, "memory/d/sub"))
+
+    result = sync
+
+    assert_equal [1, false], [result.status, result.indeterminate]
+    assert_equal ["memory/d/sub"], result.skipped.map(&:first)
+    assert_match(/\AError in scanning directory: Permission denied \[opendir\(.*\)\]\z/, result.skipped.first.last)
+    assert_equal "b\n", File.read(File.join(@tree, "memory/b.md"))
+  ensure
+    File.chmod(0o700, File.join(@hub, "memory/d/sub"))
+  end
+
   # Status 2: a transfer error names the path and the reason.
   def test_a_transfer_error_is_a_failed_path_with_its_reason
     write_file(@hub, "memory/ro/old.md", "old\n")

@@ -25,7 +25,7 @@ module Wt
 
     # Unison says why with more than one sentence: "replicas have not changed since last sync",
     # "replicas have been changed only in identical ways since last sync" (section 14, E24).
-    NOTHING_TO_DO = /^Nothing to do: /
+    NOTHING_TO_DO = "Nothing to do: "
     SUMMARY = /^Synchronization (complete|incomplete) at [^\n]*\((\d+) items? transferred, (\d+) skipped, (\d+) failed\)\n/
     RECORD = /\A {2}(skipped|failed): /
 
@@ -61,7 +61,8 @@ module Wt
       out = run.stdout.b
       summary = SUMMARY.match(err)
       skipped, failed, unread = summary ? records(summary.post_match) : [[], [], false]
-      nothing = err.match?(NOTHING_TO_DO)
+      # The sentence ends a run without a summary. Anywhere else it may be part of a file name.
+      nothing = !summary && run.status == 0 && err.lines.reject { it.strip.empty? }.last.to_s.start_with?(NOTHING_TO_DO)
       # A finished run says what it did: nothing to do, or a summary whose counts match the lines
       # that follow it. Otherwise wt cannot tell which paths were synchronized.
       indeterminate = if nothing then false
@@ -99,10 +100,21 @@ module Wt
       [skipped.compact, failed, unread]
     end
 
-    # "memory/a (b).md (contents changed on both sides)": the reason is the last parenthesis.
+    # "memory/a (b).md (contents changed on both sides)": the reason is the parenthesis that closes
+    # at the end. It can hold parentheses and a line break of its own: "(Error in scanning
+    # directory:\nPermission denied [opendir(/x (copy)/memory/d)])". Returns nil when it does not open.
     def skipped_entry(text)
-      match = /\A(.*) \(([^()]*)\)\z/m.match(text)
-      [utf8(match[1]), utf8(match[2])] if match
+      return unless text.end_with?(")")
+
+      depth = 0
+      (text.size - 1).downto(1) do |index|
+        depth += { ")" => 1, "(" => -1 }.fetch(text[index], 0)
+        next unless depth.zero?
+        return unless text[index - 1] == " "
+
+        return [utf8(text[0...(index - 1)]), utf8(text[(index + 1)...-1].tr("\n", " "))]
+      end
+      nil
     end
 
     # "Failed [memory/a.md]: Error in copying locally:\nPermission denied [...]"
@@ -115,9 +127,12 @@ module Wt
       utf8(reason.strip)
     end
 
-    # The lines that say why Unison stopped. Never the content of a file: Unison does not print it.
+    # The lines that say why Unison stopped, with the line that follows one ending in ":" (the
+    # cause). Never the content of a file: Unison does not print it.
     def diagnostic(err, out)
-      lines = (err + out).split(/[\r\n]+/).grep(/\A(Fatal error|Error|Aborting)/)
+      all = (err + out).split(/[\r\n]+/)
+      lines = all.each_index.select { all[it].match?(/\A(Fatal error|Error|Aborting)/) }
+                 .map { all[it].end_with?(":") && all[it + 1] ? "#{all[it]} #{all[it + 1]}" : all[it] }
       lines = err.lines.last(1) if lines.empty?
       utf8(lines.map(&:strip).join("\n"))
     end

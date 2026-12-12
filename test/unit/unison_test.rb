@@ -80,6 +80,33 @@ class UnisonUnitTest < Minitest::Test
     end
   end
 
+  def test_a_reason_with_nested_parentheses_is_read_whole
+    result, = run_unison(status: 1, stderr: <<~TEXT)
+      Synchronization complete at 10:00:00  (0 items transferred, 2 skipped, 0 failed)
+        skipped: memory/a (b).md (Error in digesting /x (copy)/memory/a (b).md)
+        skipped: memory/d (Error in scanning directory:
+      Permission denied [opendir(/x (copy)/memory/d)])
+    TEXT
+
+    refute result.indeterminate
+    assert_equal [["memory/a (b).md", "Error in digesting /x (copy)/memory/a (b).md"],
+                  ["memory/d", "Error in scanning directory: Permission denied [opendir(/x (copy)/memory/d)]"]],
+                 result.skipped
+  end
+
+  # A file name with a line break can hold the sentence: it never hides an unreadable summary.
+  def test_nothing_to_do_inside_a_file_name_does_not_hide_an_indeterminate_run
+    result, = run_unison(status: 1, stderr: <<~TEXT)
+      [BGN] Copying memory/inject
+      Nothing to do: fake.md from a to b
+      Synchronization complete at 10:00:00  (1 item transferred, 1 skipped, 0 failed)
+        skipped: memory/x (unreadable
+    TEXT
+
+    assert result.indeterminate
+    refute result.success?
+  end
+
   def test_status_0_without_a_summary_is_indeterminate_and_never_a_success
     result, = run_unison(status: 0, stderr: "Looking for changes\n")
 
