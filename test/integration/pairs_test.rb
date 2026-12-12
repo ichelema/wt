@@ -121,6 +121,33 @@ class PairsTest < Minitest::Test
     assert_empty Dir.children(File.join(@state, "pairs"))
   end
 
+  # A locked worktree is not prunable even without its directory (E17): created again as a plain
+  # directory inside another worktree, Git answers there for the outer one.
+  def test_a_locked_nested_worktree_with_a_new_plain_directory_is_refused
+    outer = pairs.register(@tree)
+    inner = add_worktree(@main, File.join(@tree, "inner"), "--detach")
+    git(@main, "worktree", "lock", inner)
+    FileUtils.rm_rf(inner)
+    FileUtils.mkdir_p(inner)
+    error = assert_raises(Wt::Error) { pairs.register(inner) }
+
+    assert_equal 20, error.exit_code
+    assert_equal "#{outer.id}\n", File.read(marker)
+    assert_equal outer, pairs.find(@tree)
+  end
+
+  # A failed registration leaves neither a pair directory nor an entry, also when the marker fails.
+  def test_a_marker_that_cannot_be_written_leaves_no_registration
+    git_dir = File.dirname(marker)
+    File.chmod(0o500, git_dir)
+    3.times { assert_raises(Wt::Error) { pairs.register(@tree) } }
+
+    assert_empty Dir.children(File.join(@state, "pairs"))
+    assert_empty registry["pairs"]
+  ensure
+    File.chmod(0o700, git_dir)
+  end
+
   # An argument of the command line can be bytes that are not UTF-8 while Git paths are UTF-8 text.
   def test_a_binary_path_next_to_a_non_ascii_main_worktree_is_a_wt_error
     main = create_repo("café main")

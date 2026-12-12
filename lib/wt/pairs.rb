@@ -37,26 +37,29 @@ module Wt
     end
 
     # Registers a new generation for +worktree+ and returns its pair. The writes go in this order:
-    # the directory, the registry, the marker. A failed write of the registry removes the new
-    # directory; an interruption leaves at most a directory that no entry names, never a generation
+    # the directory, the registry, the marker. A failed write takes back the directory and the
+    # entry; an interruption leaves at most a directory that no entry names, never a generation
     # that a new instance reuses.
     def register(worktree)
       worktree = linked_worktree(worktree)
       raise Error, "wt is not initialized in this repository: run 'wt init'" unless File.directory?(pairs_dir)
 
       marker = marker_path(worktree)
+      previous = read
       id = SecureRandom.hex(8)
       dir = File.join(pairs_dir, id)
       Dir.mkdir(dir, 0o700)
       begin
         Dir.mkdir(File.join(dir, "backup"), 0o700)
-        entries = read.reject { it["worktree"] == encode(worktree) }
+        entries = previous.reject { it["worktree"] == encode(worktree) }
         write(entries << { "id" => id, "worktree" => encode(worktree), "archives" => nil })
+        written = true
+        write_file(marker, "#{id}\n")
       rescue Error, SystemCallError
         FileUtils.rm_rf(dir)
+        write(previous) if written
         raise
       end
-      write_file(marker, "#{id}\n")
       Pair.new(id:, worktree:, dir:)
     rescue SystemCallError => e
       raise Error, "cannot register the worktree #{worktree}: #{e.message}"
@@ -129,18 +132,28 @@ module Wt
       raise Error, "pair #{pair.id} (#{pair.worktree}): cannot read the state directory: #{e.message}; recovery needed"
     end
 
-    # The private Git directory of a linked worktree: .git/worktrees/<name>.
+    # The private Git directory of a linked worktree: .git/worktrees/<name>. In a plain directory
+    # inside another worktree Git answers for the outer one (a locked worktree whose directory was
+    # created again, E17): the directory must be the top of the worktree that Git finds there.
     def marker_path(worktree)
-      result = @repository.git("rev-parse", "--absolute-git-dir", chdir: worktree)
-      raise Error, result.failure("cannot find the Git directory of #{worktree}") unless result.success?
+      top = git_path(worktree, "--show-toplevel")
+      raise Error, "#{worktree} is not the top of a worktree: Git finds #{top} there" unless top.b == worktree.b
 
       # The only file of wt outside .git/unison belongs in .git/worktrees/<name> (decision D4).
-      git_dir = File.realpath(result.stdout.delete_suffix("\n")).force_encoding(Encoding::UTF_8)
+      git_dir = git_path(worktree, "--absolute-git-dir")
       unless git_dir.b.start_with?(File.join(@repository.git_common_dir, "worktrees", "").b)
         raise Error, "the Git directory of #{worktree} is not one of a linked worktree: #{git_dir}"
       end
 
       File.join(git_dir, MARKER)
+    end
+
+    # The canonical path that `git rev-parse <option>` prints in +worktree+.
+    def git_path(worktree, option)
+      result = @repository.git("rev-parse", option, chdir: worktree)
+      raise Error, result.failure("cannot ask Git about #{worktree}") unless result.success?
+
+      File.realpath(result.stdout.delete_suffix("\n")).force_encoding(Encoding::UTF_8)
     end
 
     # The content of the marker, or nil when the worktree has none.
