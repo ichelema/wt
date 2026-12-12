@@ -69,9 +69,15 @@ module Wt
     # an exit status.
     def synchronize(pair, paths:, simulate: false)
       check_archives(pair)
-      result = @unison.sync(pair_dir: pair.dir, roots: [@repository.main_worktree, pair.worktree], paths:, simulate:)
-      # Unison saves its archives also when a signal makes it stop with 3 (E25). Only a
-      # process killed by a signal, without an exit status, may have left them half written.
+      # Unison saves its archives also when a signal makes it stop with 3 (E25), and a Ctrl-C stops
+      # wt with it. Only a process killed by a signal, without an exit status, may have left them
+      # half written.
+      begin
+        result = @unison.sync(pair_dir: pair.dir, roots: [@repository.main_worktree, pair.worktree], paths:, simulate:)
+      rescue Runner::Interrupted => e
+        record_archives(pair) unless e.result.status.nil?
+        raise
+      end
       record_archives(pair) unless result.status.nil?
       result
     end

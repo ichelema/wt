@@ -25,12 +25,38 @@ module Wt
       GIT_REPLACE_REF_BASE GIT_PREFIX GIT_SHALLOW_FILE GIT_COMMON_DIR
     ].to_h { [it, nil] }.freeze
 
+    # Raised by run after a Ctrl-C, once the program has ended, with the result of the program.
+    class Interrupted < Interrupt
+      attr_reader :result
+
+      def initialize(result)
+        super("interrupted")
+        @result = result
+      end
+    end
+
+    # The Ctrl-C of a terminal reaches wt and the program together, and the program may still be
+    # saving its state (Unison, section 14, E25): run waits for its end, then raises Interrupted.
+    # Leaving at once would close the pipes under the threads that read them, and lose the status.
     def run(*command, chdir: nil, env: {})
       program, *arguments = command
       options = chdir ? { chdir: } : {}
       # A lone string would be split into words, or handed to a shell: the [program, argv0] form never is.
-      stdout, stderr, status = Open3.capture3(GIT_LOCAL_ENV.merge(env), [program, program], *arguments, **options)
-      Result.new(stdout:, stderr:, status: status.exitstatus)
+      Open3.popen3(GIT_LOCAL_ENV.merge(env), [program, program], *arguments, **options) do |stdin, stdout, stderr, process|
+        stdin.close
+        readers = [stdout, stderr].map { |io| Thread.new { io.read } }
+        interrupted = false
+        status = begin
+          process.value
+        rescue Interrupt
+          interrupted = true
+          process.value
+        end
+        result = Result.new(stdout: readers[0].value, stderr: readers[1].value, status: status.exitstatus)
+        raise Interrupted, result if interrupted
+
+        result
+      end
     rescue Errno::ENOENT
       # A missing program and a missing directory raise the same error.
       raise Error, "#{chdir}: no such directory" if chdir && !File.directory?(chdir)

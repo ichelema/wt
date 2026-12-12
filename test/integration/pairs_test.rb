@@ -244,6 +244,40 @@ class PairsTest < Minitest::Test
     assert_equal "b\n", File.read(File.join(@tree, "memory/b.md"))
   end
 
+  # The Ctrl-C of a terminal reaches the whole process group: wt and Unison together. The driver
+  # does what wt sync will do: the INT handler of Ruby, then one line and 130 for the Interrupt.
+  CTRL_C_DRIVER = <<~RUBY
+    trap("INT", "DEFAULT")
+    require "wt"
+    pairs = Wt::Pairs.new(Wt::Repository.discover(ARGV[0]))
+    begin
+      pairs.synchronize(pairs.find(ARGV[1]), paths: ["memory"])
+    rescue Interrupt
+      warn "wt: interrupted"
+      exit 130
+    end
+  RUBY
+
+  def test_a_ctrl_c_to_wt_and_unison_leaves_the_pair_ready
+    write_file(@main, "memory/a.md", "a\n")
+    pair = pairs.register(@tree)
+    pairs.synchronize(pair, paths: ["memory"])
+    6000.times { write_file(@main, "memory/many/f#{it}.md", "#{it}\n") }
+    err = File.join(sandbox, "driver.err")
+    pid = Process.spawn(clean_env, RbConfig.ruby, "-I", File.join(ROOT, "lib"), "-e", CTRL_C_DRIVER, @main, @tree,
+                        pgroup: true, unsetenv_others: true, out: File::NULL, err:)
+    many = File.join(@tree, "memory/many")
+    deadline = Process.clock_gettime(Process::CLOCK_MONOTONIC) + 20
+    sleep 0.01 until (File.directory?(many) && Dir.children(many).size > 200) ||
+                     Process.clock_gettime(Process::CLOCK_MONOTONIC) > deadline
+    Process.kill("INT", -pid)
+    _, status = Process.wait2(pid)
+
+    assert_equal [130, "wt: interrupted\n"], [status.exitstatus, File.read(err)]
+    assert pairs.synchronize(pair, paths: ["memory"]).success?
+    assert_equal 6000, Dir.children(many).size
+  end
+
   # A Unison killed by a signal may have written its archives halfway: recovery.
   def test_a_unison_killed_by_a_signal_leaves_the_pair_to_recovery
     write_file(@main, "memory/a.md", "a\n")
