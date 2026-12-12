@@ -51,6 +51,21 @@ class InitTest < Minitest::Test
     refute_includes Dir.children(git(linked, "rev-parse", "--absolute-git-dir").chomp), "unison"
   end
 
+  # Someone creates the directory by hand, or an earlier attempt leaves a temporary file behind.
+  def test_state_is_private_also_when_the_directory_and_a_temporary_file_exist_already
+    [@state, File.join(@state, "pairs")].each do |dir|
+      Dir.mkdir(dir)
+      File.chmod(0o755, dir)
+    end
+    File.write("#{@config}.tmp", "junk")
+    File.chmod(0o644, "#{@config}.tmp")
+
+    assert_equal 0, wt("init", dir: @main).first
+    assert_equal [0o700, 0o700, 0o700, 0o700, 0o600], mode(@state, "pairs", "conflicts", "state", @config)
+    assert_equal Wt::Config.default, Wt::Config.load(@config)
+    refute_path_exists "#{@config}.tmp"
+  end
+
   def test_init_adds_the_shared_paths_to_info_exclude_once_and_keeps_the_other_lines
     linked = add_worktree(@main, File.join(sandbox, "linked"), "--detach")
     File.write(@exclude, "# mine\n*.log\n")

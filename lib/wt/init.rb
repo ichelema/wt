@@ -23,7 +23,7 @@ module Wt
       # Everything is checked once before the first write, so a rejected path leaves no state behind,
       # and once more under the lock, which is the check the writes rely on.
       config = checked_config(repository)
-      FileUtils.mkdir_p(repository.state_dir, mode: 0o700)
+      private_dir(repository.state_dir)
       Lock.hold(repository.lock_path, timeout: config.lock_timeout_seconds) do
         write_state(repository, checked_config(repository))
       end
@@ -41,7 +41,7 @@ module Wt
     end
 
     def write_state(repository, config)
-      STATE_DIRS.each { FileUtils.mkdir_p(File.join(repository.state_dir, it), mode: 0o700) }
+      STATE_DIRS.each { private_dir(File.join(repository.state_dir, it)) }
       created = write_config(repository.config_path, config)
       Excludes.add(repository.exclude_path, config.paths)
       Result.new(state_dir: repository.state_dir, created:, paths: config.paths)
@@ -53,8 +53,16 @@ module Wt
 
       temporary = "#{path}.tmp"
       File.write(temporary, YAML.dump(config.to_h.transform_keys(&:to_s)).delete_prefix("---\n"), perm: 0o600)
+      File.chmod(0o600, temporary)
       File.rename(temporary, path)
       true
+    end
+
+    # The mode of mkdir and of File.write applies only to what they create: a directory or a
+    # temporary file left by an earlier attempt keeps its own, so the mode is set again.
+    def private_dir(path)
+      FileUtils.mkdir_p(path)
+      File.chmod(0o700, path)
     end
   end
 end
