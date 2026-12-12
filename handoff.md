@@ -15,8 +15,10 @@ progetto in [memory/indice.md](memory/indice.md).
   asserzioni, 0 fallimenti, 0 errori.
 - Comandi consegnati: `wt help`, `wt version`, `wt init`, `wt doctor`. Le 108 prove sulla gem
   installata sono nello script `.claude/skills/verify/fase2.sh`.
-- Linear: la fase 3 «Motore di sincronizzazione» non ha ancora issue. Milestone
-  `b130ffc5-8af3-4a14-b104-d8d2b6be0fa3`.
+- Linear: la fase 3 «Motore di sincronizzazione» (milestone
+  `b130ffc5-8af3-4a14-b104-d8d2b6be0fa3`) ha una sola issue, in Backlog: ICH-705, «Avviare
+  `exe/wt` nei test con un ambiente pulito e con percorsi ostili». Le quattro issue del motore
+  sono ancora da creare.
 - Hindsight: bank `wt`. Retain del lotto della fase 2 fatto il 2026-12-12 (operazione
   `3a99d3f6-61f5-44b6-818e-1bc0c754b15e`).
 
@@ -38,15 +40,18 @@ progetto in [memory/indice.md](memory/indice.md).
    label `Improvement`, ogni issue bloccata dalla precedente, nessuna conferma per ogni issue
    (preferenza in `memory/decisioni.md`). Leggi prima la riga della fase 3 nella roadmap di
    `WT_PLAN.md` (sezione 10), le sezioni 4, 6, 7 e 8 («Worktree non registrato») e la sezione 14.
+   La issue 1 è bloccata anche da ICH-705, che esiste già: crea la relazione con
+   `issueRelationCreate`.
 3. Scrivi in queste issue i tre punti che la review della PR #2 ha rimandato alla fase 3:
    - un repository Git annidato dentro una directory condivisa;
    - i file tracciati in un worktree secondario, che oggi `wt` controlla solo nel main worktree
      (T17);
    - due percorsi condivisi sovrapposti (`memory` e `memory/sub`): prova come Unison tratta due
      `-path` sovrapposti e scrivi l'esito nella sezione 14.
-4. Poi esegui il passo 0 del workflow per il terzo lotto: spiega le issue all'utente e proponi due
-   lotti da due issue (regola «Dimensione del lotto» di `CLAUDE.md`): prima le issue 1 e 2, poi le
-   issue 3 e 4. Proponi il comando del passo 1 e fermati.
+4. Poi esegui il passo 0 del workflow per il terzo lotto: spiega le issue all'utente e proponi
+   lotti di al massimo due issue (regola «Dimensione del lotto» di `CLAUDE.md`). ICH-705 entra nel
+   primo lotto, da sola oppure con la issue 1: i test del motore nascono così nell'ambiente pulito.
+   Proponi il comando del passo 1 e fermati.
 5. Il verify del lotto usa la skill del progetto `.claude/skills/verify/`: riesegui `fase2.sh` per
    le regressioni e scrivi `fase3.sh` nel worktree del lotto, dentro la PR. Dalla fase 3 ogni
    `unison` lanciato a mano ha la variabile `UNISON` puntata nella cartella temporanea.
