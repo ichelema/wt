@@ -96,6 +96,14 @@ class ConfigTest < Minitest::Test
     assert_rejected "version: 1\npaths: [memory]\n---\nversion: 1\npaths: [notes]\n", "must contain one YAML document"
   end
 
+  # The merge key copies the keys of another mapping over the ones that the file shows.
+  def test_merge_key_is_rejected
+    ["<<: {paths: [other], max_passes: 9}\n", "<<: [{paths: [other]}]\n", "<<: {}\n", "\"<<\": {paths: [other]}\n",
+     "<<: other\n"].each do |merge|
+      assert_rejected "version: 1\npaths: [memory]\n#{merge}", "the merge key '<<' is not allowed"
+    end
+  end
+
   # The byte order mark tells the encoding. Without it the file is read as UTF-8, and UTF-16 is not.
   def test_file_encoding_follows_the_byte_order_mark_and_other_bytes_are_rejected
     assert_equal ["memory"], load_yaml("﻿version: 1\r\npaths: [memory]\r\n").paths

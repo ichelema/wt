@@ -50,8 +50,9 @@ module Wt
       raise Error, "#{path}: invalid configuration: #{e.message}"
     end
 
-    # The loader keeps the last value of a repeated key and reads only the first document: in both
-    # cases the list of paths in use would not be the one the file seems to say.
+    # The loader keeps the last value of a repeated key, lets the merge key "<<" replace a key and
+    # reads only the first document: in every case the list of paths in use would not be the one
+    # the file seems to say.
     def self.check_structure(stream, path)
       raise Error, "#{path}: must contain one YAML document" if stream.children.size > 1
 
@@ -59,6 +60,8 @@ module Wt
       return unless root.is_a?(Psych::Nodes::Mapping)
 
       keys = root.children.each_slice(2).filter_map { |key, _| key.value if key.is_a?(Psych::Nodes::Scalar) }
+      raise Error, "#{path}: the merge key '<<' is not allowed" if keys.include?("<<")
+
       repeated = keys.tally.select { |_, count| count > 1 }.keys
       raise Error, "#{path}: key #{repeated.map(&:inspect).join(', ')} appears more than once" unless repeated.empty?
     end
