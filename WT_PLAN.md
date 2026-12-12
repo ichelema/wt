@@ -160,6 +160,7 @@ Supportare `--help`, diagnostica leggibile e `--json` quando opportuno. Non inte
 | 11 | Stato non convergente, modifiche concorrenti o timeout del lock. |
 | 20 | Errore di I/O, trasferimento, dipendenza o stato non valido. |
 | 64 | Uso CLI non valido. |
+| 130 | Comando interrotto dall'utente (Ctrl-C, SIGINT): `wt` stampa `wt: interrupted`. È il valore che una shell mostra per un comando fermato da SIGINT (decisione dell'utente del 2026-12-12). |
 
 Non confondere questi codici con quelli di Unison. Mappa misurata con Unison 2.54.0 (sezione 14):
 
@@ -214,7 +215,7 @@ UNISON="$PAIR_DIR" UNISONBACKUPDIR="$PAIR_DIR/backup" \
 - Configurare una retention sufficiente e verificare che la base ancora necessaria non venga eliminata. Se la versione di Unison non permette di garantire la disponibilità dell'antenato corretto, mantenere snapshot immutabili per coppia nello stesso storage centrale o disabilitare il merge automatico per quella coppia. Fatto provato con Unison 2.54.0: Unison sceglie la base per impronta fra le versioni conservate (`maxbackups`, default 2) e, se la base non c'è più, rifiuta il merge con «No archive found» senza toccare le repliche. Con il backup per coppia la base dell'ultima sincronizzazione è sempre l'ultima versione salvata.
 - Non impostare `prefer`, `force`, `ignorearchives`, `ignorelocks` o modalità che eliminino divergenze automaticamente.
 - Mantenere le protezioni di Unison contro cancellazioni anomale (`confirmbigdel`, default `true`); in caso di rifiuto (codice 3, «Aborting...») segnalare l'evento. Questa protezione scatta solo quando un intero percorso di primo livello risulta vuoto in una replica: non sostituisce l'isolamento per generazione (sezione 8).
-- Accettare solo percorsi relativi alla root nella allowlist. Rifiutare `.git`, traversal, symlink, file speciali, percorsi che si sovrappongono a codice tracciato, e configurazioni che includano l'intero repository. Rifiutare anche un percorso che contiene la directory di un worktree registrato (per esempio `.claude` quando i worktree sono in `.claude/worktrees/`): in quel caso si elencano le sottodirectory (`.claude/skills`, `.claude/rules`).
+- Accettare solo percorsi relativi alla root nella allowlist. Rifiutare `.git`, traversal, symlink, file speciali, percorsi che si sovrappongono a codice tracciato, e configurazioni che includano l'intero repository. Rifiutare anche un percorso che contiene la directory di un worktree registrato (per esempio `.claude` quando i worktree sono in `.claude/worktrees/`): in quel caso si elencano le sottodirectory (`.claude/skills`, `.claude/rules`). Rifiutare anche un percorso che sta dentro la directory di un worktree (per esempio `.claude/worktrees/a/memory`): copierebbe i file di quel worktree negli altri (decisione dell'utente del 2026-12-12).
 - Verificare `git ls-files` in ogni worktree: una risorsa non tracciata nella root potrebbe esserlo in un altro branch. In tal caso fermarsi prima di scrivere.
 - Usare esclusioni locali in `$GIT_COMMON_DIR/info/exclude` senza alterare `.gitignore` tracciati; non rimuovere file dall'index automaticamente. Non sovrascrivere esclusioni esistenti.
 
@@ -233,7 +234,7 @@ lock_timeout_seconds: 30
 auto_merge_text: true
 ```
 
-I valori numerici sono default proposti e configurabili. Caricare il file con il caricamento sicuro di YAML, che accetta solo tipi di base, e rifiutare le chiavi sconosciute.
+I valori numerici sono default proposti e configurabili. Caricare il file con il caricamento sicuro di YAML, che accetta solo tipi di base, e rifiutare le chiavi sconosciute. Rifiutare anche una chiave ripetuta e un secondo documento YAML: la lista dei percorsi è una protezione e deve avere una sola lettura (decisione dell'utente del 2026-12-12).
 
 `wt init` crea questo file con la lista di default `CLAUDE.md`, `handoff.md` e `memory`, senza opzioni per scegliere i percorsi (decisione dell'utente del 2026-12-12). Nella v1 la lista si cambia modificando il file a mano; `wt track`, `wt untrack` e `wt config edit` sono P1.
 

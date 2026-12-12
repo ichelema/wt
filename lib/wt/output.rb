@@ -15,7 +15,7 @@ module Wt
     end
 
     def json(data)
-      write_stdout(JSON.generate(data))
+      write_stdout(JSON.generate(utf8(data)))
     end
 
     def error(message, *details)
@@ -23,6 +23,17 @@ module Wt
     end
 
     private
+
+    # JSON text is UTF-8, and Linux file names are bytes: a name with other bytes gets U+FFFD in
+    # their place. Without this JSON.generate raises, and the command ends with a backtrace.
+    def utf8(value)
+      case value
+      when String then value.dup.force_encoding(Encoding::UTF_8).scrub
+      when Array then value.map { utf8(it) }
+      when Hash then value.transform_values { utf8(it) }
+      else value
+      end
+    end
 
     # Ruby ignores write errors when it flushes stdout at exit: flushing here turns them into exit code 20.
     def write_stdout(line)

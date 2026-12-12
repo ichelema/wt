@@ -1,0 +1,74 @@
+# frozen_string_literal: true
+
+require "test_helper"
+require "tmpdir"
+
+class RunnerTest < Minitest::Test
+  def setup
+    @runner = Wt::Runner.new
+  end
+
+  def test_run_returns_stdout_stderr_and_the_exit_status
+    result = @runner.run("sh", "-c", "echo out; echo err >&2; exit 3")
+
+    assert_equal "out\n", result.stdout
+    assert_equal "err\n", result.stderr
+    assert_equal 3, result.status
+    refute_predicate result, :success?
+  end
+
+  def test_exit_status_zero_is_a_success
+    result = @runner.run("true")
+
+    assert_equal ["", "", 0], [result.stdout, result.stderr, result.status]
+    assert_predicate result, :success?
+  end
+
+  def test_arguments_reach_the_program_unchanged
+    result = @runner.run("printf", "%s\n", "two words", "$HOME", ";", "`id`", "*", "")
+
+    assert_equal "two words\n$HOME\n;\n`id`\n*\n\n", result.stdout
+  end
+
+  # Open3.capture3("echo hello") would split the string into words, and with a ";" it would start a shell.
+  def test_a_lone_string_is_a_program_name_not_a_command_line
+    ["echo hello", "echo hello; true"].each do |command|
+      error = assert_raises(Wt::Error) { @runner.run(command) }
+
+      assert_equal "#{command}: command not found", error.message
+    end
+  end
+
+  def test_missing_program_raises_an_error_with_exit_code_20
+    error = assert_raises(Wt::Error) { @runner.run("wt-no-such-program", "argument") }
+
+    assert_equal "wt-no-such-program: command not found", error.message
+    assert_equal 20, error.exit_code
+  end
+
+  def test_chdir_sets_the_working_directory_of_the_program
+    Dir.mktmpdir("wt-runner") do |dir|
+      assert_equal "#{File.realpath(dir)}\n", @runner.run("pwd", chdir: dir).stdout
+    end
+  end
+
+  def test_missing_working_directory_is_not_reported_as_a_missing_program
+    error = assert_raises(Wt::Error) { @runner.run("pwd", chdir: "/wt-no-such-directory") }
+
+    assert_equal "/wt-no-such-directory: no such directory", error.message
+  end
+
+  def test_env_reaches_the_program_and_leaves_the_environment_of_the_process_alone
+    result = @runner.run("sh", "-c", 'printf %s "$WT_RUNNER_TEST"', env: { "WT_RUNNER_TEST" => "a b" })
+
+    assert_equal "a b", result.stdout
+    assert_nil ENV.fetch("WT_RUNNER_TEST", nil)
+  end
+
+  def test_a_program_killed_by_a_signal_has_no_exit_status
+    result = @runner.run("sh", "-c", "kill -KILL $$")
+
+    assert_nil result.status
+    refute_predicate result, :success?
+  end
+end

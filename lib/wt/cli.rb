@@ -5,13 +5,19 @@ require "optparse"
 module Wt
   # Parses the command line, runs the command and returns the exit code. It never calls exit.
   class CLI
-    Command = Data.define(:name, :arguments, :summary)
+    Command = Data.define(:name, :arguments, :summary) do
+      def synopsis = "#{name} #{arguments}".rstrip
+    end
 
     # Public commands only: internal commands (merge-helper, hook) never appear here.
     COMMANDS = [
+      Command.new("init", "", "Set up wt in this repository"),
+      Command.new("doctor", "[--json]", "Check the dependencies, the configuration and the state"),
       Command.new("help", "[command]", "Show help for wt or for a command"),
       Command.new("version", "[--json]", "Show the version of wt")
     ].to_h { [it.name, it] }.freeze
+
+    JSON_HELP = { "doctor" => "Print the checks as JSON", "version" => "Print the version as JSON" }.freeze
 
     MAIN_USAGE = "wt <command> [options]"
 
@@ -42,6 +48,9 @@ module Wt
       report(UsageError.new(e.message))
     rescue Error => e
       report(e)
+    rescue Interrupt
+      # One line instead of a Ruby backtrace. The ensure blocks of the command have already run.
+      report(InterruptedError.new("interrupted"))
     end
 
     private
@@ -53,9 +62,28 @@ module Wt
       show(parser(find_command(args.first)).help)
     end
 
-    def run_version(args, options)
-      raise UsageError, "unexpected argument '#{args.first}'" unless args.empty?
+    def run_init(args, _options)
+      no_arguments!(args)
+      result = Init.new.run
+      @output.text("#{result.created ? 'Initialized wt in' : 'wt is already initialized in'} #{result.state_dir}")
+      @output.text("Shared paths: #{result.paths.join(', ')}")
+      EXIT_OK
+    end
 
+    def run_doctor(args, options)
+      no_arguments!(args)
+      checks = Doctor.new.run
+      failed = checks.any?(&:failed?)
+      if options[:json]
+        @output.json(ok: !failed, checks: checks.map(&:to_h))
+      else
+        checks.each { @output.text("#{it.status.ljust(8)} #{it.name}: #{it.message}") }
+      end
+      failed ? EXIT_ERROR : EXIT_OK
+    end
+
+    def run_version(args, options)
+      no_arguments!(args)
       if options[:json]
         @output.json(version: VERSION)
       else
@@ -74,7 +102,7 @@ module Wt
           p.separator ""
           p.separator "Options:"
         end
-        p.on("--json", "Print the version as JSON") { options[:json] = true } if command&.name == "version"
+        p.on("--json", JSON_HELP[command.name]) { options[:json] = true } if JSON_HELP.key?(command&.name)
         p.on("-h", "--help", "Show this help") { options[:help] = true }
         # OptionParser adds its own --help, --version and completion switches, which call exit.
         p.base.long.clear
@@ -85,8 +113,12 @@ module Wt
       COMMANDS.fetch(name) { raise UsageError, "unknown command '#{name}'" }
     end
 
+    def no_arguments!(args)
+      raise UsageError, "unexpected argument '#{args.first}'" unless args.empty?
+    end
+
     def main_help
-      entries = COMMANDS.each_value.map { ["#{it.name} #{it.arguments}", it.summary] }
+      entries = COMMANDS.each_value.map { [it.synopsis, it.summary] }
       width = entries.map { |synopsis, _| synopsis.length }.max
       lines = entries.map { |synopsis, summary| "  #{synopsis.ljust(width)}  #{summary}" }
       ["Usage: #{MAIN_USAGE}", "", "Commands:", *lines, "",
@@ -94,7 +126,7 @@ module Wt
     end
 
     def usage(command)
-      command ? "wt #{command.name} #{command.arguments}" : MAIN_USAGE
+      command ? "wt #{command.synopsis}" : MAIN_USAGE
     end
 
     def show(text)

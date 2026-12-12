@@ -39,6 +39,8 @@ class CLITest < Minitest::Test
 
       assert_equal 0, code, argv.inspect
       assert_equal "", err
+      assert_match(/^  init +Set up wt/, out)
+      assert_match(/^  doctor \[--json\] +Check the dependencies/, out)
       assert_match(/^  help \[command\] +Show help/, out)
       assert_match(/^  version \[--json\] +Show the version/, out)
       refute_match(/merge-helper|\bhook\b/, out)
@@ -53,6 +55,12 @@ class CLITest < Minitest::Test
     assert_includes out, "Usage: wt version [--json]"
     assert_includes out, "--json"
     assert_equal [0, out, ""], wt("version", "--help")
+  end
+
+  def test_help_for_init_and_doctor_shows_their_usage
+    assert_includes wt("help", "init")[1], "Usage: wt init\n"
+    assert_includes wt("help", "doctor")[1], "Usage: wt doctor [--json]\n"
+    assert_includes wt("doctor", "--help")[1], "--json"
   end
 
   def test_missing_command_prints_the_usage_on_stderr
@@ -117,8 +125,23 @@ class CLITest < Minitest::Test
     assert_equal 64, Wt::CLI.run(%w[bogus], stdout: StringIO.new, stderr: BrokenStderr.new)
   end
 
+  # Like Ctrl-C while a command runs: Ruby raises Interrupt in the main thread.
+  class InterruptedStdout < StringIO
+    def puts(*) = raise(Interrupt)
+  end
+
+  def test_interrupt_prints_one_line_instead_of_a_backtrace_and_exits_with_130
+    stderr = StringIO.new
+
+    assert_equal 130, Wt::CLI.run(%w[version], stdout: InterruptedStdout.new, stderr:)
+    assert_equal "wt: interrupted\n", stderr.string
+  end
+
   def test_extra_arguments_are_a_usage_error
     assert_usage_error %w[version extra], "unexpected argument 'extra'"
+    assert_usage_error %w[init extra], "unexpected argument 'extra'"
+    assert_usage_error %w[init --json], "invalid option: --json"
+    assert_usage_error %w[doctor extra], "unexpected argument 'extra'"
     assert_usage_error %w[help nope], "unknown command 'nope'"
     assert_usage_error %w[help version extra], "too many arguments"
   end
