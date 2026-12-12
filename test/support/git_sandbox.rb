@@ -1,5 +1,6 @@
 # frozen_string_literal: true
 
+require "digest"
 require "fileutils"
 require "open3"
 require "tmpdir"
@@ -62,5 +63,15 @@ module GitSandbox
   def add_worktree(repo, path, *options)
     git(repo, "worktree", "add", "-q", *options, path)
     path
+  end
+
+  # Type, mode, modification time and content of every entry under +dir+, Git directories included:
+  # two equal snapshots mean that nothing was created, removed or rewritten in between.
+  def snapshot(dir = sandbox)
+    Dir.glob("**/*", File::FNM_DOTMATCH, base: dir).sort.to_h do |entry|
+      path = File.join(dir, entry)
+      stat = File.lstat(path)
+      [entry, [stat.ftype, stat.mode, stat.mtime, (Digest::SHA256.file(path).hexdigest if stat.file?)]]
+    end
   end
 end

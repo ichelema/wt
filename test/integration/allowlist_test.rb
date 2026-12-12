@@ -14,14 +14,6 @@ class AllowlistTest < Minitest::Test
     Wt::Allowlist.problems(paths, Wt::Repository.discover(from))
   end
 
-  # Type, size and modification time of every entry of the main worktree, Git directory included.
-  def snapshot
-    Dir.glob("**/*", File::FNM_DOTMATCH, base: @main).sort.to_h do |entry|
-      stat = File.lstat(File.join(@main, entry))
-      [entry, [stat.ftype, stat.size, stat.mtime]]
-    end
-  end
-
   def test_untracked_context_files_are_valid
     commit_file(@main, "lib/code.rb")
     write_file(@main, "CLAUDE.md")
@@ -175,12 +167,12 @@ class AllowlistTest < Minitest::Test
     repository = Wt::Repository.discover(@main)
     # git status may refresh the index: it runs before the first snapshot and after the second.
     status = git(@main, "status", "--porcelain", "-z")
-    before = snapshot
+    before = snapshot(@main)
 
     assert_equal 8, Wt::Allowlist.problems(paths, repository).size
     assert_raises(Wt::Error) { Wt::Allowlist.validate!(paths, repository) }
 
-    assert_equal before, snapshot
+    assert_equal before, snapshot(@main)
     assert_equal status, git(@main, "status", "--porcelain", "-z")
   end
 

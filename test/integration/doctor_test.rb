@@ -1,7 +1,6 @@
 # frozen_string_literal: true
 
 require "test_helper"
-require "digest"
 require "json"
 require_relative "../support/git_sandbox"
 require_relative "../support/wt_command"
@@ -213,14 +212,5 @@ class DoctorTest < Minitest::Test
       File.write(File.join(dir, "unison"), "#!/bin/sh\necho 'unison version #{unison} (ocaml 5.4.1)'\n", perm: 0o755)
     end
     dir
-  end
-
-  # Type, mode, modification time and content of every entry of the sandbox.
-  def snapshot
-    Dir.glob("**/*", File::FNM_DOTMATCH, base: sandbox).sort.to_h do |entry|
-      path = File.join(sandbox, entry)
-      stat = File.lstat(path)
-      [entry, [stat.ftype, stat.mode, stat.mtime, (Digest::SHA256.file(path).hexdigest if stat.file?)]]
-    end
   end
 end
