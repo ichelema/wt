@@ -42,16 +42,23 @@ module Wt
       "is a special file" if File.exist?(full) && !File.file?(full) && !File.directory?(full)
     end
 
-    # A shared path and a linked worktree must not overlap in either direction: a path around a
-    # worktree would copy the worktree, and a path inside one would copy its files into the others.
+    # A shared path and a worktree must not overlap in either direction: a path around a worktree
+    # would copy the worktree, and a path inside one would copy its files into the others. The same
+    # path is shared in every worktree, so every worktree is checked against the ones nested in it.
     def self.worktree_rejection(relative, repository)
-      prefix = "#{repository.main_worktree}/"
-      worktrees = repository.linked_worktrees.filter_map { it.path.delete_prefix(prefix) if it.path.start_with?(prefix) }
-      inside = worktrees.find { it == relative || it.start_with?("#{relative}/") }
-      return "contains the worktree #{inside}" if inside
+      roots = repository.worktrees.map(&:path)
+      roots.each do |root|
+        shared = File.join(root, relative)
+        roots.each do |other|
+          next unless other.start_with?("#{root}/")
 
-      around = worktrees.find { relative.start_with?("#{it}/") }
-      "is inside the worktree #{around}" if around
+          # Below the main worktree the short name is enough; elsewhere only the full path says where.
+          name = root == repository.main_worktree ? other.delete_prefix("#{root}/") : other
+          return "contains the worktree #{name}" if other == shared || other.start_with?("#{shared}/")
+          return "is inside the worktree #{name}" if shared.start_with?("#{other}/")
+        end
+      end
+      nil
     end
 
     def self.tracked_rejection(relative, repository)

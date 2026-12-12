@@ -55,6 +55,18 @@ class AllowlistTest < Minitest::Test
     assert_empty problems("outside")
   end
 
+  # The same path is shared in every worktree: in a linked worktree it can hold another worktree.
+  def test_worktree_nested_in_a_linked_worktree_counts_from_every_worktree
+    linked = add_worktree(@main, File.join(sandbox, "linked"), "--detach")
+    nested = add_worktree(linked, File.join(linked, ".claude/worktrees/b"), "--detach")
+    paths = [".claude", ".claude/skills", ".claude/worktrees/b/memory", "memory"]
+
+    [@main, linked, nested].each do |from|
+      assert_equal [".claude: contains the worktree #{nested}",
+                    ".claude/worktrees/b/memory: is inside the worktree #{nested}"], problems(*paths, from:)
+    end
+  end
+
   def test_absolute_path_is_rejected
     write_file(@main, "CLAUDE.md")
 
