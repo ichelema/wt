@@ -8,8 +8,8 @@ tema. Leggi questo indice, poi apri solo i file che servono. Le regole d'uso son
 
 | File | Contenuto |
 |---|---|
-| [decisioni.md](decisioni.md) | Decisioni dell'utente con data e motivo: strategia, merge automatico, Ruby 4, forma dei comandi, lista di default, rifinitura del piano (revisione 4), preferenze sul modo di spiegare |
-| [ambiente.md](ambiente.md) | Cartella del progetto, versioni installate, Ruby 4.0.7 e default gem, Unison, Git, Linear, Hindsight e risoluzione del bank, hook dell'utente |
+| [decisioni.md](decisioni.md) | Decisioni dell'utente con data e motivo: strategia, merge automatico, Ruby 4, forma dei comandi, lista di default, rifinitura del piano (revisione 4), scelte del lotto della fase 1, preferenze sul modo di spiegare |
+| [ambiente.md](ambiente.md) | Cartella del progetto, versioni installate, Ruby 4.0.7 e default gem, comando della suite, comportamenti di mise, OptionParser, Minitest e dello stdout di Ruby, Unison, Git, Linear, Hindsight e risoluzione del bank, hook dell'utente |
 
 ## Fuori da `memory/`
 

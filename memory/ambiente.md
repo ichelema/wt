@@ -50,6 +50,23 @@ controllale di nuovo prima di usarle in una decisione.
   simbolico verso l'eseguibile fallisce con `exec: ruby: not found`; uno script che lo chiama con
   il percorso assoluto funziona. `wt` non usa nessuno dei due (decisione D23): l'utente installa la
   gem in ogni Ruby in cui serve.
+- mise 2026.12.4 ha `idiomatic_version_file_enable_tools` vuota: ignora `.ruby-version`. Prova:
+  una cartella con `.ruby-version` uguale a `3.4.12` dà Ruby 4.0.7 con `mise exec`, e 3.4.12 solo
+  con `MISE_IDIOMATIC_VERSION_FILE_ENABLE_TOOLS=ruby`.
+- `OptionParser` (optparse 0.8.1) ha tre comportamenti da gestire in una CLI che restituisce il
+  codice di uscita (provati il 2026-12-12):
+  - le opzioni implicite `--help`, `--version` e `--*-completion-*` chiamano `exit`; stanno in
+    `parser.base.long`, e `wt` le toglie con `p.base.long.clear`;
+  - senza `require_exact = true` accetta i prefissi non ambigui (`--js` per `--json`);
+  - un argomento con byte UTF-8 non validi fa sollevare `ArgumentError`, non
+    `OptionParser::ParseError`; lo stesso argomento come stringa binaria (`String#b`) passa.
+- Ruby ignora un errore di scrittura quando svuota il buffer di stdout all'uscita:
+  `ruby -e "puts 1; exit 0" > /dev/full` esce con 0. Con `$stdout.flush` esplicito l'errore
+  (`Errno::ENOSPC`, `Errno::EPIPE`) diventa un'eccezione. Con stdout chiuso (`>&-`) `mise exec`
+  passa a Ruby un altro descrittore: per provarlo avvia Ruby senza `mise exec`.
+- Minitest 6.1.0: `assert_equal(nil, x)` non è ammesso. I glob di default di
+  `Minitest::TestTask` includono `test/**/test_*.rb`, che prenderebbe anche
+  `test/test_helper.rb`: il `Rakefile` usa solo `test/**/*_test.rb`.
 - Non esiste un Ruby di sistema: `/usr/bin/ruby` manca. mise ha `gem:rubocop` e `gem:ruby-lsp`
   nella configurazione globale, installati in cartelle isolate con uno script di avvio.
 
@@ -146,3 +163,6 @@ controllale di nuovo prima di usarle in una decisione.
 - Blast Radius: un hook dell'utente può mettere in coda un comando Bash che cancella file (visto
   con `rm -f` il 2026-12-12). Il comando non parte finché l'utente non risponde. Non riprovarlo:
   nei comandi di prova evita `rm` e sposta i file nella cartella temporanea della sessione.
+  Blast Radius lascia passare un `rm -rf` sotto `~/.claude/tmp/` o in
+  `.claude/worktrees/review+…/.review-tmp` solo se il percorso è scritto per intero nel testo del
+  comando: un percorso in una variabile (`rm -rf "$V"`) va in coda.
