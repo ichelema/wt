@@ -240,6 +240,23 @@ class PairsTest < Minitest::Test
     assert_includes error.message, "invalid registry"
   end
 
+  # A registry with valid JSON and the wrong shape is a state error, never a backtrace.
+  def test_t19_a_registry_with_the_wrong_shape_is_an_error
+    path = File.join(@state, "state", "pairs.json")
+    ['{"version":1,"pairs":null}', '{"version":1,"pairs":{}}', '{"version":1,"pairs":[1]}',
+     '{"version":1,"pairs":[{"id":"x"}]}', '{"version":1,"pairs":[{"id":1,"worktree":"eA==","archives":null}]}',
+     '{"version":1,"pairs":[{"id":"x","worktree":"eA==","archives":[]}]}',
+     '{"version":1,"pairs":[{"id":"x","worktree":"eA==","archives":null,"hub":3}]}'].each do |text|
+      File.write(path, text)
+      [-> { pairs.find(@tree) }, -> { pairs.register(@tree) }].each do |call|
+        error = assert_raises(Wt::Error, text) { call.call }
+
+        assert_equal 20, error.exit_code, text
+        assert_includes error.message, "invalid registry", text
+      end
+    end
+  end
+
   # T19: an I/O error is a Wt::Error with the reason, never a backtrace and never a half registration.
   def test_t19_an_unwritable_state_directory_is_an_error
     File.chmod(0o500, File.join(@state, "state"))

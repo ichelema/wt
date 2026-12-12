@@ -169,13 +169,24 @@ module Wt
       return [] unless File.exist?(registry_path)
 
       data = JSON.parse(File.read(registry_path))
-      raise Error, "#{registry_path}: invalid registry; recovery needed" unless data.is_a?(Hash) && data["version"] == 1
+      entries = data["pairs"] if data.is_a?(Hash) && data["version"] == 1
+      unless entries.is_a?(Array) && entries.all? { entry?(it) }
+        raise Error, "#{registry_path}: invalid registry; recovery needed"
+      end
 
-      data.fetch("pairs")
-    rescue JSON::ParserError, KeyError => e
+      entries
+    rescue JSON::ParserError => e
       raise Error, "#{registry_path}: invalid registry (#{e.message}); recovery needed"
     rescue SystemCallError => e
       raise Error, "cannot read #{registry_path}: #{e.message}"
+    end
+
+    # An entry as write leaves it: a String id and Base64 worktree, archives null or file names with
+    # their SHA-256, and the Base64 hub once a run saved its fingerprint.
+    def entry?(entry)
+      entry.is_a?(Hash) && entry["id"].is_a?(String) && entry["worktree"].is_a?(String) &&
+        (entry["archives"].nil? || (entry["archives"].is_a?(Hash) && entry["archives"].values.all?(String))) &&
+        (!entry.key?("hub") || entry["hub"].is_a?(String))
     end
 
     def write(entries)
