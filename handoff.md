@@ -9,12 +9,8 @@ progetto in [memory/indice.md](memory/indice.md).
 - Ultimo merge su `master`: PR #2 (`feat: add repository discovery, configuration, wt init and wt
   doctor`), merge commit `0e61264`. La fase 2 «Repository e configurazione» è chiusa: ICH-697,
   ICH-698, ICH-699 e ICH-700 sono a Done.
-- Nessun lotto in corso: nessun worktree in `.claude/worktrees/`, nessun branch locale oltre a
-  `master`, nessuna PR aperta.
-- Branch remoto `improvments/ICH-697-698-699-700`: il 2026-12-12 esisteva ancora su `origin`
-  (`215878d`, già contenuto in `master`). Il comando che lo cancella è rimasto nella coda di Blast
-  Radius. Controlla con `git ls-remote --heads origin`; se il branch c'è ancora, chiedi all'utente
-  se cancellarlo.
+- Nessun lotto in corso: nessun worktree in `.claude/worktrees/`, nessun branch oltre a `master`,
+  né locale né su `origin`, nessuna PR aperta.
 - Ultima suite, su `master` dopo il merge: `mise exec -- bundle exec rake`, 122 test, 1073
   asserzioni, 0 fallimenti, 0 errori.
 - Comandi consegnati: `wt help`, `wt version`, `wt init`, `wt doctor`. Le 108 prove sulla gem
