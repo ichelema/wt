@@ -390,6 +390,38 @@ class PairsTest < Minitest::Test
     assert pairs.synchronize(pair, paths: ["memory"]).success?
   end
 
+  # The engine as wt sync will run it: the encoding of exe/wt, no locale, the paths from the command
+  # line, and the Git variables of another checkout inherited from a hook (E15).
+  ENGINE_DRIVER = <<~RUBY
+    Encoding.default_external = Encoding::UTF_8
+    require "wt"
+    main, tree = ARGV
+    pairs = Wt::Pairs.new(Wt::Repository.discover(main))
+    pair = pairs.register(tree)
+    abort "find" unless pairs.find(tree) == pair
+    abort "synchronize" unless pairs.synchronize(pair, paths: ["memory"]).success?
+    puts pair.id
+  RUBY
+
+  %i[non_ascii not_utf8 space_and_newline].each do |name|
+    define_method(:"test_the_engine_without_locale_and_with_inherited_git_variables_in_the_#{name}_case") do
+      hostile = hostile_case(name)
+      assert_equal 0, wt("init", dir: hostile.main).first
+      write_file(hostile.main, "memory/a.md", "a\n")
+      other = create_repo("other")
+      before = snapshot(other)
+      env = { "GIT_DIR" => File.join(other, ".git"), "GIT_WORK_TREE" => other }
+
+      code, out, err = run_clean(RbConfig.ruby, "-I", File.join(ROOT, "lib"), "-e", ENGINE_DRIVER, hostile.main,
+                                 hostile.dir, dir: hostile.dir, env:)
+
+      assert_equal [0, ""], [code, err]
+      assert_equal "a\n", File.read(File.join(hostile.dir, "memory/a.md"))
+      assert_equal out, File.read(File.join(git(hostile.dir, "rev-parse", "--absolute-git-dir").chomp, "wt-pair-id"))
+      assert_equal before, snapshot(other)
+    end
+  end
+
   # The paths of the repository and of the worktree in the hostile shapes of HostilePaths.
   HostilePaths::NAMES.reject { %i[submodule removed_cwd].include?(it) }.each do |name|
     define_method(:"test_registration_and_synchronization_in_the_#{name}_case") do
