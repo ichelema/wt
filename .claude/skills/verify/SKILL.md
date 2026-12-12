@@ -120,7 +120,7 @@ contenuto di `.git/unison/`. I fatti già provati su Unison, Git e gli hook sono
 
 ## 5. Prove della fase 2: lo script `fase2.sh`
 
-`fase2.sh`, in questa cartella, contiene le 108 prove del lotto della fase 2 (PR #2) su `wt init`,
+`fase2.sh`, in questa cartella, contiene le 110 prove del lotto della fase 2 (PR #2, due aggiunte nella fase 3) su `wt init`,
 `wt doctor` e sulla CLI comune. Ogni prova ha l'esito atteso: lo script stampa una riga `ok` per
 prova, la cattura intera solo quando l'esito è diverso, e alla fine la riga `TOTALE`. Rieseguilo a
 ogni verify, dopo il passo 1: mostra le regressioni sui comandi già consegnati.
@@ -128,7 +128,7 @@ ogni verify, dopo il passo 1: mostra le regressioni sui comandi già consegnati.
 ```bash
 RB=$(dirname "$(mise which ruby)")
 bash .claude/skills/verify/fase2.sh "$V" "$RB" > "$V/fase2.log" 2>&1
-ugrep -a -v '^ok  ' "$V/fase2.log"   # atteso: i titoli dei gruppi e «TOTALE: 108 prove, 108 ok»
+ugrep -a -v '^ok  ' "$V/fase2.log"   # atteso: i titoli dei gruppi e «TOTALE: 110 prove, 110 ok, 0 con problemi»
 ```
 
 | Gruppo | Che cosa prova |
