@@ -99,7 +99,10 @@ class InitTest < Minitest::Test
     bare = File.join(sandbox, "bare.git")
     git(sandbox, "init", "-q", "--bare", bare)
 
-    assert_equal [20, "", "wt: not a Git repository: #{sandbox}\n"], wt("init", dir: sandbox)
+    code, out, err = wt("init", dir: sandbox)
+
+    assert_equal [20, ""], [code, out]
+    assert_match(/\Awt: not a Git repository: #{Regexp.escape(sandbox)} \(fatal: .+\)\n\z/, err)
     assert_equal [20, "", "wt: bare Git repositories are not supported: #{bare}\n"], wt("init", dir: bare)
     refute_path_exists File.join(bare, "unison")
   end

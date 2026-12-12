@@ -156,7 +156,7 @@ class RepositoryTest < Minitest::Test
 
     error = assert_raises(Wt::Error) { Wt::Repository.discover(plain) }
 
-    assert_equal "not a Git repository: #{plain}", error.message
+    assert_match(/\Anot a Git repository: #{Regexp.escape(plain)} \(fatal: .+\)\z/, error.message)
     assert_equal 20, error.exit_code
   end
 
@@ -165,8 +165,58 @@ class RepositoryTest < Minitest::Test
 
     error = assert_raises(Wt::Error) { Wt::Repository.discover(git_dir) }
 
-    assert_equal "not inside a Git worktree: #{git_dir}", error.message
+    assert_match(/\Anot inside a Git worktree: #{Regexp.escape(git_dir)} \(fatal: .+\)\z/, error.message)
     assert_equal 20, error.exit_code
+  end
+
+  # The reason of Git is part of the message: "not a Git repository" alone would be misleading here.
+  def test_failure_of_git_is_reported_with_the_reason_that_git_gives
+    main = create_repo
+    File.write(File.join(main, ".git", "config"), "[core\n")
+
+    error = assert_raises(Wt::Error) { Wt::Repository.discover(main) }
+
+    assert_match(/\Anot a Git repository: #{Regexp.escape(main)} \(fatal: .*config.*\)\z/, error.message)
+  end
+
+  # In these layouts the first entry of the worktree list is not the main worktree.
+  def test_layouts_where_git_lists_another_directory_as_the_main_worktree_are_rejected
+    separate = File.join(sandbox, "separate")
+    git(sandbox, "init", "-q", "-b", "main", "--separate-git-dir", File.join(sandbox, "separate.gitdir"), separate)
+    git(separate, "commit", "-q", "--allow-empty", "-m", "initial commit")
+    linked = add_worktree(separate, File.join(sandbox, "linked to separate"), "--detach")
+    superproject = create_repo("super")
+    git(superproject, "-c", "protocol.file.allow=always", "submodule", "add", "-q", create_repo("library"), "sub")
+    real = create_repo("real")
+    symlinked = File.join(sandbox, "symlinked")
+    Dir.mkdir(symlinked)
+    File.symlink(File.join(real, ".git"), File.join(symlinked, ".git"))
+
+    { separate => "Git does not list #{separate} among the worktrees of its repository",
+      linked => "unsupported repository layout: #{separate}.gitdir is a Git directory, not the main worktree",
+      File.join(superproject, "sub") => "Git does not list #{superproject}/sub among the worktrees of its repository",
+      symlinked => "Git does not list #{symlinked} among the worktrees of its repository" }.each do |dir, message|
+      error = assert_raises(Wt::Error, dir) { Wt::Repository.discover(dir) }
+
+      assert_includes error.message, message
+      assert_equal 20, error.exit_code
+    end
+    assert_equal real, Wt::Repository.discover(real).main_worktree
+  end
+
+  # A worktree moved without `git worktree move` is still listed at its old path.
+  def test_worktree_moved_by_hand_is_rejected_until_git_lists_it_again
+    main = create_repo
+    old_path = add_worktree(main, File.join(sandbox, "old place"), "--detach")
+    new_path = File.join(sandbox, "new place")
+    FileUtils.mv(old_path, new_path)
+
+    error = assert_raises(Wt::Error) { Wt::Repository.discover(new_path) }
+
+    assert_equal "Git does not list #{new_path} among the worktrees of its repository", error.message
+    git(new_path, "worktree", "repair")
+
+    assert_equal [main, new_path], Wt::Repository.discover(new_path).usable_worktrees.map(&:path)
   end
 
   def test_missing_directory_is_rejected

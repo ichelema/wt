@@ -52,7 +52,9 @@ module Wt
     def self.tracked_rejection(relative, repository)
       result = repository.git("--literal-pathspecs", "ls-files", "-z", "--", relative)
       # Without the list, a tracked path would pass as untracked.
-      raise Error, "cannot list the files tracked by Git in #{repository.main_worktree}" unless result.success?
+      unless result.success?
+        raise Error, result.failure("cannot list the files tracked by Git in #{repository.main_worktree}")
+      end
       return if result.stdout.empty?
 
       result.stdout == "#{relative}\0" ? "is tracked by Git" : "contains files tracked by Git"

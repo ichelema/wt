@@ -182,6 +182,6 @@ class AllowlistTest < Minitest::Test
 
     error = assert_raises(Wt::Error) { Wt::Allowlist.problems(["memory"], repository) }
 
-    assert_equal "cannot list the files tracked by Git in #{@main}", error.message
+    assert_match(/\Acannot list the files tracked by Git in #{Regexp.escape(@main)} \(.+\)\z/, error.message)
   end
 end

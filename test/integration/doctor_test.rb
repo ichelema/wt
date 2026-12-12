@@ -181,7 +181,7 @@ class DoctorTest < Minitest::Test
       code, out, = wt("doctor", dir:, env: @env)
 
       assert_equal 20, code
-      assert_equal "failed   repository: #{message}\n", out.lines.last
+      assert_operator out.lines.last, :start_with?, "failed   repository: #{message}"
     end
   end
 

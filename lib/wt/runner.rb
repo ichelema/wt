@@ -8,6 +8,12 @@ module Wt
     # status is the exit status, or nil when a signal killed the process.
     Result = Data.define(:stdout, :stderr, :status) do
       def success? = status == 0
+
+      # +message+ followed by the first line of stderr, which says why the program failed.
+      def failure(message)
+        reason = stderr.scrub.lines.first.to_s.strip
+        reason.empty? ? message : "#{message} (#{reason})"
+      end
     end
 
     # Git reads the repository, the index and the work tree from these variables before it looks at

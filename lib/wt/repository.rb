@@ -13,7 +13,7 @@ module Wt
     def self.discover(dir = Dir.pwd, runner: Runner.new)
       git = lambda do |problem, *args|
         result = runner.run("git", *args, chdir: dir)
-        raise Error, "#{problem}: #{dir}" unless result.success?
+        raise Error, result.failure("#{problem}: #{dir}") unless result.success?
 
         result.stdout
       end
@@ -21,10 +21,26 @@ module Wt
       records = parse_worktree_list(git.call("cannot list the Git worktrees", "worktree", "list", "--porcelain", "-z"))
       raise Error, "bare Git repositories are not supported: #{dir}" if records.first.key?("bare")
 
-      toplevel = git.call("not inside a Git worktree", "rev-parse", "--show-toplevel")
-      new(toplevel: File.realpath(toplevel.delete_suffix("\n")),
-          git_common_dir: File.realpath(git_common_dir.delete_suffix("\n")),
-          worktrees: records.map { worktree(it) }, runner:)
+      toplevel = File.realpath(git.call("not inside a Git worktree", "rev-parse", "--show-toplevel").delete_suffix("\n"))
+      worktrees = records.map { worktree(it) }
+      check_layout(worktrees, toplevel, runner)
+      new(toplevel:, git_common_dir: File.realpath(git_common_dir.delete_suffix("\n")), worktrees:, runner:)
+    end
+
+    # Git derives the first entry of the list from the common Git directory. In a submodule and with
+    # a separate Git directory that entry is the Git directory itself; with a .git that is a symbolic
+    # link it is another directory. The rules on the shared paths would then check the wrong place.
+    def self.check_layout(worktrees, toplevel, runner)
+      unless worktrees.any? { it.path == toplevel }
+        raise Error, "Git does not list #{toplevel} among the worktrees of its repository"
+      end
+
+      main = worktrees.first.path
+      top = runner.run("git", "rev-parse", "--show-toplevel", chdir: main)
+      return if top.success? && File.realpath(top.stdout.delete_suffix("\n")) == main
+
+      raise Error, "unsupported repository layout: #{main} is a Git directory, not the main worktree " \
+                   "(submodule or separate Git directory)"
     end
 
     # Every attribute ends with a NUL and every record with one more. The split works on bytes:
@@ -42,7 +58,7 @@ module Wt
                    locked: record.key?("locked"), prunable: record.key?("prunable"))
     end
 
-    private_class_method :parse_worktree_list, :worktree
+    private_class_method :check_layout, :parse_worktree_list, :worktree
 
     def initialize(toplevel:, git_common_dir:, worktrees:, runner:)
       @toplevel = toplevel
