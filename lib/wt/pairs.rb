@@ -49,16 +49,20 @@ module Wt
       id = SecureRandom.hex(8)
       dir = File.join(pairs_dir, id)
       Dir.mkdir(dir, 0o700)
+      done = false
       begin
         Dir.mkdir(File.join(dir, "backup"), 0o700)
         entries = previous.reject { it["worktree"] == encode(worktree) }
         write(entries << { "id" => id, "worktree" => encode(worktree), "archives" => nil })
         written = true
         write_file(marker, "#{id}\n")
-      rescue Error, SystemCallError
-        FileUtils.rm_rf(dir)
-        write(previous) if written
-        raise
+        done = true
+      ensure
+        # Any failure, a Ctrl-C included: the previous generation stays the registered one.
+        unless done
+          FileUtils.rm_rf(dir)
+          write(previous) if written
+        end
       end
       Pair.new(id:, worktree:, dir:)
     rescue SystemCallError => e

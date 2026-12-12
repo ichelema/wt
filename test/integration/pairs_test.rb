@@ -148,6 +148,26 @@ class PairsTest < Minitest::Test
     File.chmod(0o700, git_dir)
   end
 
+  # Ctrl-C between the registry and the marker: the previous generation stays the registered one.
+  class InterruptedAtTheMarker < Wt::Pairs
+    private
+
+    def write_file(path, content)
+      raise Interrupt if path.end_with?("wt-pair-id")
+
+      super
+    end
+  end
+
+  def test_a_ctrl_c_between_the_registry_and_the_marker_keeps_the_previous_generation
+    old = pairs.register(@tree)
+
+    assert_raises(Interrupt) { InterruptedAtTheMarker.new(Wt::Repository.discover(@main)).register(@tree) }
+    assert_equal old, pairs.find(@tree)
+    assert_equal [old.id], registry["pairs"].map { it["id"] }
+    assert_equal [old.id], Dir.children(File.join(@state, "pairs"))
+  end
+
   # An argument of the command line can be bytes that are not UTF-8 while Git paths are UTF-8 text.
   def test_a_binary_path_next_to_a_non_ascii_main_worktree_is_a_wt_error
     main = create_repo("café main")
