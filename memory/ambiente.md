@@ -126,6 +126,13 @@ controllale di nuovo prima di usarle in una decisione.
 
 - Git 2.56.1. `flock` è in `/usr/bin/flock`.
 - Claude Code 2.1.346: i fatti provati sugli hook sono nelle sezioni 9 e 14 di `WT_PLAN.md`.
+- `litellm-bridge:reviewer` (review con un modello non-Claude) rifiuta `git fetch` e
+  `git worktree add` per le sue regole di sola lettura (visto il 2026-12-12): il worktree di review
+  va creato prima, detached allo SHA della PR, e il suo percorso va passato al reviewer. Con
+  `context: fork` la skill `trinity:linear` ereditava l'alias LiteLLM del chiamante e l'API
+  rispondeva 404: dal commit `d41e35e` di Trinity la skill ha `model: sonnet`.
+- `ruby -i -pe` con un errore nello script ha lasciato vuoto `lib/wt/pairs.rb` (2026-12-12):
+  cambia il codice con Edit o Write.
 - Strumenti per le prove (controllato il 2026-12-12):
   - `bc` non è installato: calcola le durate con `date +%s%N` e `$(( ))`.
   - `tmux` è installato. Uno script non interattivo avvia i processi in background con `SIGINT`
@@ -212,3 +219,7 @@ controllale di nuovo prima di usarle in una decisione.
 - Blast Radius mette in coda anche `git push --force-with-lease`, cioè il comando con cui
   `5_remove-worktree` cancella il branch remoto del lotto (visto il 2026-12-12). Metti quel comando
   in una chiamata Bash a sé: gli altri comandi della stessa chiamata vanno in coda con lui.
+- Un comando in coda parte quando l'utente risponde, anche molto dopo. Il 2026-12-12 un comando
+  di un reviewer è partito dopo la rimozione del worktree di review e ha ricreato
+  `.claude/worktrees/review+…/.review-tmp/`. Dopo una risposta in ritardo controlla che
+  `.claude/worktrees/` contenga solo i worktree attesi.
