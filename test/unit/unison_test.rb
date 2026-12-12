@@ -30,7 +30,7 @@ class UnisonUnitTest < Minitest::Test
     _, calls = run_unison(stderr: "Nothing to do: replicas have not changed since last sync.\n")
     command, env = calls.first
 
-    assert_equal({ "UNISON" => @pair, "UNISONBACKUPDIR" => File.join(@pair, "backup") }, env)
+    assert_equal({ "UNISON" => @pair, "UNISONBACKUPDIR" => File.join(@pair, "backup"), "UNISONLOCALHOSTNAME" => "wt" }, env)
     assert_equal ["unison", "/hub/", "/tree/", "-ui", "text", "-auto", "-batch", "-dumbtty", "-fastcheck", "false",
                   "-backuplocation", "central", "-backupcurrent", "Name *", "-backup", "Name *",
                   "-logfile", File.join(@pair, "unison.log"), "-path", "memory", "-path", "CLAUDE.md"], command

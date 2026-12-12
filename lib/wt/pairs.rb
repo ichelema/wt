@@ -87,17 +87,21 @@ module Wt
       Pair.new(id: entry["id"], worktree: decode(entry["worktree"]), dir: File.join(pairs_dir, entry["id"]))
     end
 
+    # Unison names its archives after the two roots and the host name: for another main worktree it
+    # finds none and starts from scratch (E26). So the hub must be the one of the saved fingerprint.
     def check_archives(pair)
-      recorded = read.find { it["id"] == pair.id }&.fetch("archives")
-      return if archives(pair) == (recorded || {})
+      entry = read.find { it["id"] == pair.id } || {}
+      moved = entry.key?("hub") && entry["hub"] != encode(@repository.main_worktree)
+      return if !moved && archives(pair) == (entry["archives"] || {})
 
-      raise Error, "pair #{pair.id} (#{pair.worktree}): the Unison archives changed or disappeared since the " \
-                   "last synchronization; recovery needed, nothing was synchronized"
+      reason = moved ? "the main worktree moved" : "the Unison archives changed or disappeared"
+      raise Error, "pair #{pair.id} (#{pair.worktree}): #{reason} since the last synchronization; " \
+                   "recovery needed, nothing was synchronized"
     end
 
     def record_archives(pair)
       entries = read
-      entries.find { it["id"] == pair.id }&.store("archives", archives(pair))
+      entries.find { it["id"] == pair.id }&.update("archives" => archives(pair), "hub" => encode(@repository.main_worktree))
       write(entries)
     end
 

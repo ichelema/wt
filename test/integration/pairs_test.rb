@@ -155,6 +155,20 @@ class PairsTest < Minitest::Test
     assert_recovery_needed(pair)
   end
 
+  # T19 and E26: Unison names its archives after the roots, so for a moved hub it finds none and
+  # starts from scratch with exit status 0, bringing the deleted file back.
+  def test_t19_a_moved_main_worktree_stops_the_synchronization_before_unison
+    pair = synchronized_pair_with_a_pending_deletion
+    moved = File.join(sandbox, "moved")
+    File.rename(@main, moved)
+    git(moved, "worktree", "repair", @tree)
+    @main = moved
+    @state = File.join(moved, ".git", "unison")
+    pair = pairs.find(@tree)
+
+    assert_recovery_needed(pair)
+  end
+
   def test_t19_archives_without_a_recorded_synchronization_stop_the_synchronization
     pair = synchronized_pair_with_a_pending_deletion
     data = registry

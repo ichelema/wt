@@ -47,7 +47,8 @@ module Wt
       command = ["unison", *roots, *PREFERENCES, "-logfile", File.join(pair_dir, "unison.log"),
                  *paths.flat_map { ["-path", it] }]
       command.concat(roots.flat_map { ["-nocreation", it, "-nodeletion", it, "-noupdate", it] }) if simulate
-      env = { "UNISON" => pair_dir, "UNISONBACKUPDIR" => File.join(pair_dir, "backup") }
+      # The archive names depend on the host name too (E26): a fixed one survives a renamed host.
+      env = { "UNISON" => pair_dir, "UNISONBACKUPDIR" => File.join(pair_dir, "backup"), "UNISONLOCALHOSTNAME" => "wt" }
       parse(@runner.run(*command, env:))
     end
 
