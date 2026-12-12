@@ -9,7 +9,7 @@ module Wt
       def failed? = status == "failed"
     end
 
-    def initialize(dir: Dir.pwd, runner: Runner.new)
+    def initialize(dir: nil, runner: Runner.new)
       @dir = dir
       @runner = runner
     end
@@ -48,7 +48,8 @@ module Wt
     end
 
     def check_repository
-      repository = Repository.discover(@dir, runner: @runner)
+      # Dir.pwd raises when the current directory was removed: here the error becomes a failed check.
+      repository = Repository.discover(@dir || Dir.pwd, runner: @runner)
       add("repository", "ok", "main worktree #{repository.main_worktree}, Git directory #{repository.git_common_dir}")
       repository
     end
