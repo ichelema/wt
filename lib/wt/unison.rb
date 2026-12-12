@@ -13,7 +13,8 @@ module Wt
     Result = Data.define(:status, :complete, :aborted, :skipped, :failed, :indeterminate, :diagnostic) do
       def success? = status == 0 && complete && !indeterminate && skipped.empty? && failed.empty?
 
-      # Unison reached the end and saved its archives: 0, 1 (skipped paths) or 2 (failed paths).
+      # Unison went through the whole run: 0, 1 (skipped paths) or 2 (failed paths). An interrupted
+      # run (3, "Terminated!") saves its archives too (section 14, E25).
       def finished? = [0, 1, 2].include?(status)
     end
 

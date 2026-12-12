@@ -58,11 +58,13 @@ module Wt
     # Runs Unison for +pair+ and returns its result. Unison starts from scratch, without a word of
     # warning and with exit status 0, when its archives are missing or unreadable: the deletions
     # since the last synchronization would come back (section 14, E20 and E21). So the archives must
-    # be the ones the last run left, and their fingerprint is saved after every run that finished.
+    # be the ones the last run left, and their fingerprint is saved after every run that ended with an exit status.
     def synchronize(pair, paths:, simulate: false)
       check_archives(pair)
       result = @unison.sync(pair_dir: pair.dir, roots: [@repository.main_worktree, pair.worktree], paths:, simulate:)
-      record_archives(pair) if result.finished?
+      # Unison saves its archives also when a signal makes it stop with 3 (E25). Only a
+      # process killed by a signal, without an exit status, may have left them half written.
+      record_archives(pair) unless result.status.nil?
       result
     end
 

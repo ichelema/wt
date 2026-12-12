@@ -188,6 +188,35 @@ class PairsTest < Minitest::Test
     File.chmod(0o700, File.join(@state, "state"))
   end
 
+  # The real Unison, which saves its archives, with the exit status of another ending.
+  StoppedUnison = Struct.new(:status) do
+    def sync(**) = Wt::Unison.new.sync(**).with(status:)
+  end
+
+  # E25: Ctrl-C or the timeout of a hook stops Unison with 3 after it saved valid archives.
+  def test_an_interrupted_run_does_not_block_the_next_one
+    write_file(@main, "memory/a.md", "a\n")
+    pair = pairs.register(@tree)
+    pairs.synchronize(pair, paths: ["memory"])
+    write_file(@main, "memory/b.md", "b\n")
+    interrupted = Wt::Pairs.new(Wt::Repository.discover(@main), unison: StoppedUnison.new(3))
+
+    assert_equal 3, interrupted.synchronize(pair, paths: ["memory"]).status
+    assert pairs.synchronize(pair, paths: ["memory"]).success?
+    assert_equal "b\n", File.read(File.join(@tree, "memory/b.md"))
+  end
+
+  # A Unison killed by a signal may have written its archives halfway: recovery.
+  def test_a_unison_killed_by_a_signal_leaves_the_pair_to_recovery
+    write_file(@main, "memory/a.md", "a\n")
+    pair = pairs.register(@tree)
+    pairs.synchronize(pair, paths: ["memory"])
+    killed = Wt::Pairs.new(Wt::Repository.discover(@main), unison: StoppedUnison.new(nil))
+
+    assert_nil killed.synchronize(pair, paths: ["memory"]).status
+    assert_includes assert_raises(Wt::Error) { pairs.synchronize(pair, paths: ["memory"]) }.message, "recovery needed"
+  end
+
   # E22: confirmbigdel does not change the archives, so the pair is not blocked afterwards.
   def test_an_aborted_run_does_not_block_the_next_one
     write_file(@main, "memory/a.md", "a\n")
