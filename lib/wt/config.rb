@@ -11,9 +11,8 @@ module Wt
     # Every allowed key, with the requirement on its value.
     RULES = {
       version: ["must be 1", ->(value) { value.eql?(1) }],
-      paths: ["must be a non-empty list of non-empty strings without NUL bytes", lambda { |value|
-        value.is_a?(Array) && !value.empty? && value.all? { it.is_a?(String) && !it.empty? && !it.include?("\0") }
-      }],
+      paths: ["must be a non-empty list of non-empty strings: UTF-8 text without NUL bytes or line breaks",
+              ->(value) { value.is_a?(Array) && !value.empty? && value.all? { path?(it) } }],
       max_passes: ["must be an integer greater than or equal to 1", ->(value) { value.is_a?(Integer) && value >= 1 }],
       # Infinity is a valid YAML float, but JSON cannot print it.
       lock_timeout_seconds: ["must be a number greater than or equal to 0", lambda { |value|
@@ -38,13 +37,37 @@ module Wt
       new(**values, paths: values[:paths].map { normalize(it) }.uniq.freeze)
     end
 
-    # The safe loader accepts only basic types: no aliases, no symbols, no objects.
+    # The safe loader accepts only basic types: no aliases, no symbols, no objects. The file is read
+    # as UTF-8, or in the encoding of its byte order mark. Binary mode, because Ruby refuses to open
+    # a UTF-16 file in text mode; other bytes are a syntax error for the parser.
     def self.read(path)
-      YAML.safe_load_file(path)
+      text = File.read(path, mode: "rb:BOM|UTF-8")
+      check_structure(Psych.parse_stream(text, filename: path), path)
+      YAML.safe_load(text, filename: path)
     rescue SystemCallError => e
       raise Error, "cannot read #{path}: #{e.message}"
     rescue Psych::Exception => e
       raise Error, "#{path}: invalid configuration: #{e.message}"
+    end
+
+    # The loader keeps the last value of a repeated key and reads only the first document: in both
+    # cases the list of paths in use would not be the one the file seems to say.
+    def self.check_structure(stream, path)
+      raise Error, "#{path}: must contain one YAML document" if stream.children.size > 1
+
+      root = stream.children.first&.root
+      return unless root.is_a?(Psych::Nodes::Mapping)
+
+      keys = root.children.each_slice(2).filter_map { |key, _| key.value if key.is_a?(Psych::Nodes::Scalar) }
+      repeated = keys.tally.select { |_, count| count > 1 }.keys
+      raise Error, "#{path}: key #{repeated.map(&:inspect).join(', ')} appears more than once" unless repeated.empty?
+    end
+
+    # A path is UTF-8 text on one line: a NUL byte cannot reach a program, a line break splits the
+    # line of info/exclude in two, and other bytes cannot be compared with the paths that Git prints.
+    def self.path?(value)
+      value.is_a?(String) && !value.empty? && value.encoding == Encoding::UTF_8 && value.valid_encoding? &&
+        !value.match?(/[\0\r\n]/)
     end
 
     # "memory/", "./memory" and "memory//" become "memory". A ".." segment and a leading "/" stay,
@@ -56,6 +79,6 @@ module Wt
       relative.empty? ? "." : relative
     end
 
-    private_class_method :read, :normalize
+    private_class_method :read, :check_structure, :path?, :normalize
   end
 end

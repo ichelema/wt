@@ -81,6 +81,37 @@ class ConfigTest < Minitest::Test
     end
   end
 
+  # A line break would split the line of info/exclude in two; binary data is not a file name wt can compare.
+  def test_paths_with_a_line_break_or_binary_data_are_rejected
+    ["paths: [\"new\\nline\"]\n", "paths: [\"trailing\\r\"]\n", "paths: [memory, \"a\\r\\nb\"]\n",
+     "paths: [!!binary \"Y2Fm6Q==\"]\n"].each do |paths|
+      assert_rejected "version: 1\n#{paths}", "paths must be a non-empty list of non-empty strings: UTF-8 text"
+    end
+  end
+
+  def test_repeated_key_and_second_document_are_rejected
+    assert_rejected "version: 1\npaths: [memory]\npaths: [notes]\n", 'key "paths" appears more than once'
+    assert_rejected "version: 1\nversion: 1\npaths: [a]\nmax_passes: 2\nmax_passes: 3\n",
+                    'key "version", "max_passes" appears more than once'
+    assert_rejected "version: 1\npaths: [memory]\n---\nversion: 1\npaths: [notes]\n", "must contain one YAML document"
+  end
+
+  # The byte order mark tells the encoding. Without it the file is read as UTF-8, and UTF-16 is not.
+  def test_file_encoding_follows_the_byte_order_mark_and_other_bytes_are_rejected
+    assert_equal ["memory"], load_yaml("﻿version: 1\r\npaths: [memory]\r\n").paths
+
+    File.binwrite(@path, "﻿version: 1\npaths: [nötes.md]\n".encode("UTF-16LE"))
+    paths = Wt::Config.load(@path).paths
+
+    assert_equal [["nötes.md"], Encoding::UTF_8], [paths, paths.first.encoding]
+
+    File.binwrite(@path, "version: 1\npaths: [a]\n".encode("UTF-16LE"))
+    error = assert_raises(Wt::Error) { Wt::Config.load(@path) }
+
+    assert_equal 20, error.exit_code
+    assert_includes error.message, "#{@path}: invalid configuration"
+  end
+
   def test_max_passes_must_be_an_integer_from_1
     ["0", "-1", "1.5", "'5'", "true", "~", "[5]"].each do |value|
       assert_rejected "#{MINIMAL}max_passes: #{value}\n", "max_passes must be an integer"
