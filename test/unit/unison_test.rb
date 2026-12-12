@@ -125,10 +125,10 @@ class UnisonUnitTest < Minitest::Test
     refute result.success?
   end
 
-  def test_a_killed_unison_is_neither_finished_nor_a_success
+  def test_a_killed_unison_is_never_a_success
     result, = run_unison(status: nil, stderr: "Propagating updates\n")
 
-    refute result.finished?
+    assert_nil result.status
     refute result.success?
     assert_equal "Propagating updates", result.diagnostic
   end

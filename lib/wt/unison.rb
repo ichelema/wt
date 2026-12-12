@@ -12,10 +12,6 @@ module Wt
     # output does not say which paths were skipped or failed.
     Result = Data.define(:status, :complete, :aborted, :skipped, :failed, :indeterminate, :diagnostic) do
       def success? = status == 0 && complete && !indeterminate && skipped.empty? && failed.empty?
-
-      # Unison went through the whole run: 0, 1 (skipped paths) or 2 (failed paths). An interrupted
-      # run (3, "Terminated!") saves its archives too (section 14, E25).
-      def finished? = [0, 1, 2].include?(status)
     end
 
     # The preferences of section 4, without merge: the merge helper comes in phase 5. Never prefer,

@@ -163,7 +163,6 @@ class UnisonTest < Minitest::Test
     result = sync
 
     assert_equal [3, true], [result.status, result.aborted]
-    refute result.finished?
     assert_includes result.diagnostic, "Aborting"
     assert_path_exists File.join(@hub, "memory/a.md")
   end
