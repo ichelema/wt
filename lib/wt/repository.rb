@@ -61,6 +61,11 @@ module Wt
 
     def config_path = File.join(state_dir, "config.yml")
 
+    def lock_path = File.join(state_dir, "sync.lock")
+
+    # One exclude file for every worktree of the repository.
+    def exclude_path = File.join(git_common_dir, "info", "exclude")
+
     def git(*args, chdir: main_worktree) = runner.run("git", *args, chdir:)
   end
 end

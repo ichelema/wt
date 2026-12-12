@@ -9,6 +9,7 @@ module Wt
 
     # Public commands only: internal commands (merge-helper, hook) never appear here.
     COMMANDS = [
+      Command.new("init", "", "Set up wt in this repository"),
       Command.new("help", "[command]", "Show help for wt or for a command"),
       Command.new("version", "[--json]", "Show the version of wt")
     ].to_h { [it.name, it] }.freeze
@@ -53,9 +54,16 @@ module Wt
       show(parser(find_command(args.first)).help)
     end
 
-    def run_version(args, options)
-      raise UsageError, "unexpected argument '#{args.first}'" unless args.empty?
+    def run_init(args, _options)
+      no_arguments!(args)
+      result = Init.new.run
+      @output.text("#{result.created ? 'Initialized wt in' : 'wt is already initialized in'} #{result.state_dir}")
+      @output.text("Shared paths: #{result.paths.join(', ')}")
+      EXIT_OK
+    end
 
+    def run_version(args, options)
+      no_arguments!(args)
       if options[:json]
         @output.json(version: VERSION)
       else
@@ -85,8 +93,12 @@ module Wt
       COMMANDS.fetch(name) { raise UsageError, "unknown command '#{name}'" }
     end
 
+    def no_arguments!(args)
+      raise UsageError, "unexpected argument '#{args.first}'" unless args.empty?
+    end
+
     def main_help
-      entries = COMMANDS.each_value.map { ["#{it.name} #{it.arguments}", it.summary] }
+      entries = COMMANDS.each_value.map { ["#{it.name} #{it.arguments}".rstrip, it.summary] }
       width = entries.map { |synopsis, _| synopsis.length }.max
       lines = entries.map { |synopsis, summary| "  #{synopsis.ljust(width)}  #{summary}" }
       ["Usage: #{MAIN_USAGE}", "", "Commands:", *lines, "",
@@ -94,7 +106,7 @@ module Wt
     end
 
     def usage(command)
-      command ? "wt #{command.name} #{command.arguments}" : MAIN_USAGE
+      command ? "wt #{command.name} #{command.arguments}".rstrip : MAIN_USAGE
     end
 
     def show(text)

@@ -39,6 +39,7 @@ class CLITest < Minitest::Test
 
       assert_equal 0, code, argv.inspect
       assert_equal "", err
+      assert_match(/^  init +Set up wt/, out)
       assert_match(/^  help \[command\] +Show help/, out)
       assert_match(/^  version \[--json\] +Show the version/, out)
       refute_match(/merge-helper|\bhook\b/, out)
@@ -53,6 +54,10 @@ class CLITest < Minitest::Test
     assert_includes out, "Usage: wt version [--json]"
     assert_includes out, "--json"
     assert_equal [0, out, ""], wt("version", "--help")
+  end
+
+  def test_help_for_init_shows_its_usage
+    assert_includes wt("help", "init")[1], "Usage: wt init\n"
   end
 
   def test_missing_command_prints_the_usage_on_stderr
@@ -119,6 +124,8 @@ class CLITest < Minitest::Test
 
   def test_extra_arguments_are_a_usage_error
     assert_usage_error %w[version extra], "unexpected argument 'extra'"
+    assert_usage_error %w[init extra], "unexpected argument 'extra'"
+    assert_usage_error %w[init --json], "invalid option: --json"
     assert_usage_error %w[help nope], "unknown command 'nope'"
     assert_usage_error %w[help version extra], "too many arguments"
   end
