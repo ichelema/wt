@@ -1,0 +1,125 @@
+# frozen_string_literal: true
+
+require "test_helper"
+require "json"
+require "stringio"
+
+class CLITest < Minitest::Test
+  def wt(*argv)
+    stdout = StringIO.new
+    stderr = StringIO.new
+    code = Wt::CLI.run(argv, stdout:, stderr:)
+    [code, stdout.string, stderr.string]
+  end
+
+  def assert_usage_error(argv, message)
+    code, out, err = wt(*argv)
+
+    assert_equal 64, code
+    assert_equal "", out
+    assert_includes err, "wt: #{message}\n"
+    assert_includes err, "Run 'wt help' for more information."
+  end
+
+  def test_version_prints_the_gem_version
+    assert_equal [0, "wt #{Wt::VERSION}\n", ""], wt("version")
+  end
+
+  def test_version_json_prints_a_json_object_with_the_version
+    code, out, err = wt("version", "--json")
+
+    assert_equal 0, code
+    assert_equal({ "version" => Wt::VERSION }, JSON.parse(out))
+    assert_equal "", err
+  end
+
+  def test_help_and_help_option_list_the_public_commands
+    [%w[help], %w[--help], %w[-h]].each do |argv|
+      code, out, err = wt(*argv)
+
+      assert_equal 0, code, argv.inspect
+      assert_equal "", err
+      assert_match(/^  help \[command\] +Show help/, out)
+      assert_match(/^  version \[--json\] +Show the version/, out)
+      refute_match(/merge-helper|\bhook\b/, out)
+    end
+  end
+
+  def test_help_for_a_command_shows_its_usage_and_options
+    code, out, err = wt("help", "version")
+
+    assert_equal 0, code
+    assert_equal "", err
+    assert_includes out, "Usage: wt version [--json]"
+    assert_includes out, "--json"
+    assert_equal [0, out, ""], wt("version", "--help")
+  end
+
+  def test_missing_command_prints_the_usage_on_stderr
+    assert_usage_error [], "missing command"
+    assert_includes wt.last, "Usage: wt <command> [options]"
+  end
+
+  def test_unknown_command_is_a_usage_error
+    assert_usage_error %w[sync], "unknown command 'sync'"
+    assert_usage_error %w[merge-helper], "unknown command 'merge-helper'"
+  end
+
+  def test_unknown_option_is_a_usage_error
+    assert_usage_error %w[version --bogus], "invalid option: --bogus"
+    assert_includes wt("version", "--bogus").last, "Usage: wt version [--json]"
+    assert_usage_error %w[--bogus], "invalid option: --bogus"
+    assert_usage_error %w[help --json], "invalid option: --json"
+  end
+
+  def test_abbreviated_options_are_rejected
+    assert_usage_error %w[version -j], "invalid option: -j"
+    assert_usage_error %w[version --js], "invalid option: --js"
+    assert_usage_error %w[version -json], "invalid option: -json"
+    assert_usage_error %w[--he], "invalid option: --he"
+  end
+
+  def test_option_parser_builtin_switches_do_not_exit
+    assert_usage_error %w[--version], "invalid option: --version"
+    assert_usage_error %w[version --version], "invalid option: --version"
+  end
+
+  def test_arguments_with_invalid_utf8_bytes_are_a_usage_error
+    { ["\xff"] => "unknown command", ["--\xff"] => "invalid option",
+      ["version", "\xff"] => "unexpected argument", ["help", "\xff"] => "unknown command" }.each do |argv, message|
+      code, out, err = wt(*argv)
+
+      assert_equal 64, code, argv.inspect
+      assert_equal "", out
+      assert err.b.start_with?("wt: #{message}"), err.inspect
+    end
+  end
+
+  # Like a buffered stdout on a full disk: writes succeed, the flush fails.
+  class FullDiskStdout < StringIO
+    def flush = raise(Errno::ENOSPC)
+  end
+
+  # Like an unwritable stderr, which is unbuffered: the write itself fails.
+  class BrokenStderr
+    def puts(*) = raise(Errno::EPIPE)
+  end
+
+  def test_stdout_write_error_exits_with_20
+    stderr = StringIO.new
+
+    assert_equal 20, Wt::CLI.run(%w[version], stdout: FullDiskStdout.new, stderr:)
+    assert_match(/\Awt: cannot write to stdout: No space left on device/, stderr.string)
+    assert_equal 20, Wt::CLI.run(%w[help], stdout: FullDiskStdout.new, stderr: StringIO.new)
+  end
+
+  def test_stderr_write_error_keeps_the_exit_code_of_the_error
+    assert_equal 64, Wt::CLI.run(%w[bogus], stdout: StringIO.new, stderr: BrokenStderr.new)
+  end
+
+  def test_extra_arguments_are_a_usage_error
+    assert_usage_error %w[version extra], "unexpected argument 'extra'"
+    assert_usage_error %w[help nope], "unknown command 'nope'"
+    assert_usage_error %w[help version extra], "too many arguments"
+  end
+end

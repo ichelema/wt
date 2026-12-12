@@ -17,7 +17,7 @@ sono in [memory/indice.md](memory/indice.md). Le issue sono nel progetto Linear 
 | `hindsight.config.json` | Missioni, mental model e pagine del bank Hindsight del progetto |
 | `.mcp.json` | Server MCP del progetto: Context7 |
 | `.claude/rules/context7.md` | Quando usare Context7: solo per Ruby |
-| `.claude/skills/` | Skill del progetto: `context7-mcp` (documentazione di Ruby), `hindsight-wt` (retain e reflect) |
+| `.claude/skills/` | Skill del progetto: `context7-mcp` (documentazione di Ruby), `hindsight-wt` (retain e reflect), `verify` (ricetta del passo `2_work-verify`) |
 | `.claude/settings.json` | Hook di avvio: ricorda la sezione «Come riprendere il lavoro» |
 | `.claude/worktrees/` | Worktree del workflow: dei lotti, creati da `1_create-worktree`, e delle review (`review+…`, temporanei e senza branch) |
 | `exe/`, `lib/`, `test/` | Codice della gem. Nascono nella fase 1: la struttura è in `WT_PLAN.md`, sezione 10 |

@@ -1,0 +1,116 @@
+# frozen_string_literal: true
+
+require "optparse"
+
+module Wt
+  # Parses the command line, runs the command and returns the exit code. It never calls exit.
+  class CLI
+    Command = Data.define(:name, :arguments, :summary)
+
+    # Public commands only: internal commands (merge-helper, hook) never appear here.
+    COMMANDS = [
+      Command.new("help", "[command]", "Show help for wt or for a command"),
+      Command.new("version", "[--json]", "Show the version of wt")
+    ].to_h { [it.name, it] }.freeze
+
+    MAIN_USAGE = "wt <command> [options]"
+
+    def self.run(argv, stdout: $stdout, stderr: $stderr)
+      new(Output.new(stdout:, stderr:)).run(argv)
+    end
+
+    def initialize(output)
+      @output = output
+    end
+
+    def run(argv)
+      # OptionParser matches arguments with UTF-8 regexps and raises ArgumentError on invalid bytes.
+      # Binary strings keep the bytes, which are legal in Linux file names.
+      args = argv.map { it.valid_encoding? ? it : it.b }
+      options = {}
+      parser(nil, options).order!(args)
+      return show(main_help) if options[:help]
+      raise UsageError, "missing command" if args.empty?
+
+      @command = find_command(args.shift)
+      command_parser = parser(@command, options)
+      command_parser.parse!(args)
+      return show(command_parser.help) if options[:help]
+
+      send(:"run_#{@command.name}", args, options)
+    rescue OptionParser::ParseError => e
+      report(UsageError.new(e.message))
+    rescue Error => e
+      report(e)
+    end
+
+    private
+
+    def run_help(args, _options)
+      raise UsageError, "too many arguments" if args.size > 1
+      return show(main_help) if args.empty?
+
+      show(parser(find_command(args.first)).help)
+    end
+
+    def run_version(args, options)
+      raise UsageError, "unexpected argument '#{args.first}'" unless args.empty?
+
+      if options[:json]
+        @output.json(version: VERSION)
+      else
+        @output.text("wt #{VERSION}")
+      end
+      EXIT_OK
+    end
+
+    def parser(command, options = {})
+      OptionParser.new do |p|
+        p.banner = "Usage: #{usage(command)}"
+        p.require_exact = true
+        if command
+          p.separator ""
+          p.separator "#{command.summary}."
+          p.separator ""
+          p.separator "Options:"
+        end
+        p.on("--json", "Print the version as JSON") { options[:json] = true } if command&.name == "version"
+        p.on("-h", "--help", "Show this help") { options[:help] = true }
+        # OptionParser adds its own --help, --version and completion switches, which call exit.
+        p.base.long.clear
+      end
+    end
+
+    def find_command(name)
+      COMMANDS.fetch(name) { raise UsageError, "unknown command '#{name}'" }
+    end
+
+    def main_help
+      entries = COMMANDS.each_value.map { ["#{it.name} #{it.arguments}", it.summary] }
+      width = entries.map { |synopsis, _| synopsis.length }.max
+      lines = entries.map { |synopsis, summary| "  #{synopsis.ljust(width)}  #{summary}" }
+      ["Usage: #{MAIN_USAGE}", "", "Commands:", *lines, "",
+       "Run 'wt help <command>' for more information on a command."].join("\n")
+    end
+
+    def usage(command)
+      command ? "wt #{command.name} #{command.arguments}" : MAIN_USAGE
+    end
+
+    def show(text)
+      @output.text(text)
+      EXIT_OK
+    end
+
+    def report(error)
+      details = []
+      details << "Usage: #{usage(@command)}" << "Run 'wt help' for more information." if error.is_a?(UsageError)
+      begin
+        @output.error(error.message, *details)
+      rescue IOError, SystemCallError
+        # stderr is not writable: the exit code is the only report left.
+      end
+      error.exit_code
+    end
+  end
+end
