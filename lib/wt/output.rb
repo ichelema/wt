@@ -11,15 +11,25 @@ module Wt
     end
 
     def text(message)
-      @stdout.puts(message)
+      write_stdout(message)
     end
 
     def json(data)
-      @stdout.puts(JSON.generate(data))
+      write_stdout(JSON.generate(data))
     end
 
     def error(message, *details)
       @stderr.puts("wt: #{message}", *details)
+    end
+
+    private
+
+    # Ruby ignores write errors when it flushes stdout at exit: flushing here turns them into exit code 20.
+    def write_stdout(line)
+      @stdout.puts(line)
+      @stdout.flush
+    rescue IOError, SystemCallError => e
+      raise Error, "cannot write to stdout: #{e.message}"
     end
   end
 end

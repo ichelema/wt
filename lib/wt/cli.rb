@@ -104,7 +104,11 @@ module Wt
     def report(error)
       details = []
       details << "Usage: #{usage(@command)}" << "Run 'wt help' for more information." if error.is_a?(UsageError)
-      @output.error(error.message, *details)
+      begin
+        @output.error(error.message, *details)
+      rescue IOError, SystemCallError
+        # stderr is not writable: the exit code is the only report left.
+      end
       error.exit_code
     end
   end

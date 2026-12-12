@@ -88,6 +88,28 @@ class CLITest < Minitest::Test
     end
   end
 
+  # Like a buffered stdout on a full disk: writes succeed, the flush fails.
+  class FullDiskStdout < StringIO
+    def flush = raise(Errno::ENOSPC)
+  end
+
+  # Like an unwritable stderr, which is unbuffered: the write itself fails.
+  class BrokenStderr
+    def puts(*) = raise(Errno::EPIPE)
+  end
+
+  def test_stdout_write_error_exits_with_20
+    stderr = StringIO.new
+
+    assert_equal 20, Wt::CLI.run(%w[version], stdout: FullDiskStdout.new, stderr:)
+    assert_match(/\Awt: cannot write to stdout: No space left on device/, stderr.string)
+    assert_equal 20, Wt::CLI.run(%w[help], stdout: FullDiskStdout.new, stderr: StringIO.new)
+  end
+
+  def test_stderr_write_error_keeps_the_exit_code_of_the_error
+    assert_equal 64, Wt::CLI.run(%w[bogus], stdout: StringIO.new, stderr: BrokenStderr.new)
+  end
+
   def test_extra_arguments_are_a_usage_error
     assert_usage_error %w[version extra], "unexpected argument 'extra'"
     assert_usage_error %w[help nope], "unknown command 'nope'"
