@@ -3,4 +3,12 @@
 
 require "wt"
 
+# File names and the output of Git and Unison are UTF-8 bytes whatever the locale is. Without this,
+# under LC_ALL=C or an empty environment Ruby tags them with different encodings and cannot compare them.
+# Ruby warns about this assignment in verbose mode: the warning would reach stderr on every run.
+verbose = $VERBOSE
+$VERBOSE = nil
+Encoding.default_external = Encoding::UTF_8
+$VERBOSE = verbose
+
 exit Wt::CLI.run(ARGV)

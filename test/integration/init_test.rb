@@ -104,6 +104,33 @@ class InitTest < Minitest::Test
     refute_path_exists File.join(bare, "unison")
   end
 
+  # A hook or a cron job can start wt without a UTF-8 locale: file names are still UTF-8 bytes.
+  def test_init_and_doctor_work_with_non_ascii_paths_without_a_utf8_locale
+    main = create_repo("repo ünï")
+    linked = add_worktree(main, File.join(sandbox, "wörk tree"), "--detach")
+    FileUtils.rm_rf(add_worktree(main, File.join(main, "trees/göne"), "--detach"))
+    state = File.join(main, ".git", "unison")
+    env = { "LC_ALL" => "C" }
+
+    assert_equal [0, "Initialized wt in #{state}\n#{DEFAULT_PATHS}", ""], wt("init", dir: linked, env:)
+
+    File.write(File.join(state, "config.yml"), "version: 1\npaths:\n  - nötes.md\n  - trees\n")
+
+    assert_equal [20, "", "wt: invalid paths in the allowlist:\n  trees: contains the worktree trees/göne\n"],
+                 wt("init", dir: main, env:)
+
+    File.write(File.join(state, "config.yml"), "version: 1\npaths:\n  - nötes.md\n")
+
+    assert_equal [0, "wt is already initialized in #{state}\nShared paths: nötes.md\n", ""], wt("init", dir: main, env:)
+    assert_equal "/nötes.md\n", File.readlines(File.join(main, ".git", "info", "exclude")).last
+
+    code, out, err = wt("doctor", dir: linked, env:)
+
+    assert_equal [0, ""], [code, err]
+    assert_includes out, "ok       repository: main worktree #{main}, Git directory #{File.join(main, '.git')}\n"
+    assert_includes out, "ok       config: shared paths: nötes.md\n"
+  end
+
   def test_init_fails_with_20_when_unison_or_git_is_not_in_the_path
     only_git = path_with_only(Dir.mktmpdir("bin", sandbox), "git")
     empty = Dir.mktmpdir("empty", sandbox)
