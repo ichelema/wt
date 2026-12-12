@@ -73,15 +73,14 @@ module Wt
     def synchronize(pair, paths:, simulate: false)
       check_archives(pair)
       # Unison saves its archives also when a signal makes it stop with 3 (E25), and a Ctrl-C stops
-      # wt with it. Only a process killed by a signal, without an exit status, may have left them
-      # half written.
+      # wt with it.
       begin
         result = @unison.sync(pair_dir: pair.dir, roots: [@repository.main_worktree, pair.worktree], paths:, simulate:)
       rescue Runner::Interrupted => e
-        record_archives(pair) unless e.result.status.nil?
+        settle(pair, e.result.status)
         raise
       end
-      record_archives(pair) unless result.status.nil?
+      settle(pair, result.status)
       result
     end
 
@@ -112,16 +111,27 @@ module Wt
     def check_archives(pair)
       entry = read.find { it["id"] == pair.id } || {}
       moved = entry.key?("hub") && entry["hub"] != encode(@repository.main_worktree)
-      return if !moved && archives(pair) == (entry["archives"] || {})
+      return if !moved && !entry["unverified"] && archives(pair) == (entry["archives"] || {})
 
-      reason = moved ? "the main worktree moved" : "the Unison archives changed or disappeared"
-      raise Error, "pair #{pair.id} (#{pair.worktree}): #{reason} since the last synchronization; " \
-                   "recovery needed, nothing was synchronized"
+      reason = if entry["unverified"] then "the last run of Unison was killed without an exit status"
+               elsif moved then "the main worktree moved since the last synchronization"
+               else "the Unison archives changed or disappeared since the last synchronization"
+               end
+      raise Error, "pair #{pair.id} (#{pair.worktree}): #{reason}; recovery needed, nothing was synchronized"
     end
 
-    def record_archives(pair)
+    # After a run with an exit status the archives are the ones Unison saved: their fingerprint is
+    # the new reference. A process killed by a signal, without one, may have written the archives
+    # halfway or the replicas without the archives: the pair stays to recovery, whatever the
+    # fingerprint says.
+    def settle(pair, status)
       entries = read
-      entries.find { it["id"] == pair.id }&.update("archives" => archives(pair), "hub" => encode(@repository.main_worktree))
+      entry = entries.find { it["id"] == pair.id } or return
+      if status.nil?
+        entry["unverified"] = true
+      else
+        entry.update("archives" => archives(pair), "hub" => encode(@repository.main_worktree)).delete("unverified")
+      end
       write(entries)
     end
 
@@ -186,7 +196,7 @@ module Wt
     def entry?(entry)
       entry.is_a?(Hash) && entry["id"].is_a?(String) && entry["worktree"].is_a?(String) &&
         (entry["archives"].nil? || (entry["archives"].is_a?(Hash) && entry["archives"].values.all?(String))) &&
-        (!entry.key?("hub") || entry["hub"].is_a?(String))
+        (!entry.key?("hub") || entry["hub"].is_a?(String)) && (!entry.key?("unverified") || entry["unverified"] == true)
     end
 
     def write(entries)

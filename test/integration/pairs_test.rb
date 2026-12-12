@@ -333,6 +333,30 @@ class PairsTest < Minitest::Test
     assert_includes assert_raises(Wt::Error) { pairs.synchronize(pair, paths: ["memory"]) }.message, "recovery needed"
   end
 
+  # Killed before it touched the archives: the fingerprint still matches, but what Unison did to
+  # the replicas is unknown. The pair stays to recovery whatever the archives look like.
+  def test_a_unison_killed_before_it_saved_anything_leaves_the_pair_to_recovery
+    write_file(@main, "memory/a.md", "a\n")
+    pair = pairs.register(@tree)
+    pairs.synchronize(pair, paths: ["memory"])
+    killed = Wt::Pairs.new(Wt::Repository.discover(@main), unison: KilledEarly.new)
+
+    assert_nil killed.synchronize(pair, paths: ["memory"]).status
+    log = File.join(pair.dir, "unison.log")
+    before = File.read(log)
+    error = assert_raises(Wt::Error) { pairs.synchronize(pair, paths: ["memory"]) }
+
+    assert_equal 20, error.exit_code
+    assert_includes error.message, "recovery needed"
+    assert_equal before, File.read(log), "Unison ran"
+  end
+
+  # A Unison that a signal killed before it wrote anything.
+  class KilledEarly
+    def sync(**) = Wt::Unison::Result.new(status: nil, complete: false, aborted: false, skipped: [], failed: [],
+                                           indeterminate: false, diagnostic: "")
+  end
+
   # E22: confirmbigdel does not change the archives, so the pair is not blocked afterwards.
   def test_an_aborted_run_does_not_block_the_next_one
     write_file(@main, "memory/a.md", "a\n")
