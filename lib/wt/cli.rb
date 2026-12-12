@@ -24,7 +24,9 @@ module Wt
     end
 
     def run(argv)
-      args = argv.dup
+      # OptionParser matches arguments with UTF-8 regexps and raises ArgumentError on invalid bytes.
+      # Binary strings keep the bytes, which are legal in Linux file names.
+      args = argv.map { it.valid_encoding? ? it : it.b }
       options = {}
       parser(nil, options).order!(args)
       return show(main_help) if options[:help]

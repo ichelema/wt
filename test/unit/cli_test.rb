@@ -77,6 +77,17 @@ class CLITest < Minitest::Test
     assert_usage_error %w[version --version], "invalid option: --version"
   end
 
+  def test_arguments_with_invalid_utf8_bytes_are_a_usage_error
+    { ["\xff"] => "unknown command", ["--\xff"] => "invalid option",
+      ["version", "\xff"] => "unexpected argument", ["help", "\xff"] => "unknown command" }.each do |argv, message|
+      code, out, err = wt(*argv)
+
+      assert_equal 64, code, argv.inspect
+      assert_equal "", out
+      assert err.b.start_with?("wt: #{message}"), err.inspect
+    end
+  end
+
   def test_extra_arguments_are_a_usage_error
     assert_usage_error %w[version extra], "unexpected argument 'extra'"
     assert_usage_error %w[help nope], "unknown command 'nope'"
