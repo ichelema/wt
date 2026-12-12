@@ -25,6 +25,12 @@ class GemInstallTest < Minitest::Test
       assert_equal "", stderr
       assert_equal "wt #{Wt::VERSION}\n", stdout
       assert_equal 0, status.exitstatus
+
+      stdout, stderr, status = unbundled { Open3.capture3(env, File.join(bin_dir, "wt"), "bogus", chdir: tmp) }
+
+      assert_equal "", stdout
+      assert_includes stderr, "wt: unknown command 'bogus'"
+      assert_equal 64, status.exitstatus
     end
   end
 
