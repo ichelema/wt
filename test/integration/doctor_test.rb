@@ -65,6 +65,21 @@ class DoctorTest < Minitest::Test
                  report["checks"].last)
   end
 
+  # Linux file names are bytes: a JSON document cannot carry the ones that are not UTF-8.
+  def test_json_output_is_valid_when_a_path_has_bytes_that_are_not_utf8
+    main = create_repo("caf\xE9 repo")
+    wt("init", dir: main, env: @env)
+
+    code, out, err = wt("doctor", "--json", dir: main, env: @env)
+
+    assert_equal [0, ""], [code, err]
+    assert_predicate out, :valid_encoding?
+    assert_equal "main worktree #{sandbox}/caf� repo, Git directory #{sandbox}/caf� repo/.git",
+                 JSON.parse(out)["checks"].find { it["name"] == "repository" }["message"]
+    # The text output keeps the bytes of the name as they are.
+    assert_includes wt("doctor", dir: main, env: @env)[1].b, "main worktree #{sandbox}/caf\xE9 repo,".b
+  end
+
   def test_repository_without_init_fails_and_names_the_command
     code, out, err = wt("doctor", dir: @main, env: @env)
 
