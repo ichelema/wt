@@ -5,6 +5,8 @@ require_relative "wt/errors"
 require_relative "wt/output"
 require_relative "wt/runner"
 require_relative "wt/repository"
+require_relative "wt/config"
+require_relative "wt/allowlist"
 require_relative "wt/cli"
 
 module Wt

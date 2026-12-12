@@ -1,0 +1,140 @@
+# frozen_string_literal: true
+
+require "test_helper"
+require "fileutils"
+require "tmpdir"
+
+class ConfigTest < Minitest::Test
+  MINIMAL = "version: 1\npaths: [CLAUDE.md]\n"
+
+  def setup
+    @dir = Dir.mktmpdir("wt-config")
+    @path = File.join(@dir, "config.yml")
+  end
+
+  def teardown
+    FileUtils.rm_rf(@dir)
+  end
+
+  def load_yaml(text)
+    File.write(@path, text)
+    Wt::Config.load(@path)
+  end
+
+  def assert_rejected(text, detail)
+    error = assert_raises(Wt::Error, text) { load_yaml(text) }
+
+    assert_equal 20, error.exit_code, text
+    assert_includes error.message, @path, text
+    assert_includes error.message, detail, text
+  end
+
+  def test_default_has_the_default_paths_and_values
+    config = Wt::Config.default
+
+    assert_equal 1, config.version
+    assert_equal %w[CLAUDE.md handoff.md memory], config.paths
+    assert_equal 5, config.max_passes
+    assert_equal 30, config.lock_timeout_seconds
+    assert_equal true, config.auto_merge_text
+  end
+
+  def test_load_reads_every_key
+    config = load_yaml(<<~YAML)
+      version: 1
+      paths:
+        - CLAUDE.md
+        - .claude/skills
+      max_passes: 3
+      lock_timeout_seconds: 1.5
+      auto_merge_text: false
+    YAML
+
+    assert_equal Wt::Config.new(version: 1, paths: ["CLAUDE.md", ".claude/skills"], max_passes: 3,
+                                lock_timeout_seconds: 1.5, auto_merge_text: false), config
+  end
+
+  def test_load_fills_the_optional_keys_with_the_defaults
+    assert_equal Wt::Config.default, load_yaml("version: 1\npaths: [CLAUDE.md, handoff.md, memory]\n")
+  end
+
+  def test_lock_timeout_can_be_zero
+    assert_equal 0, load_yaml("#{MINIMAL}lock_timeout_seconds: 0\n").lock_timeout_seconds
+  end
+
+  def test_unknown_key_is_rejected
+    assert_rejected "#{MINIMAL}max_pases: 3\n", 'unknown key "max_pases"'
+    assert_rejected "#{MINIMAL}1: x\n", "unknown key 1"
+  end
+
+  def test_version_is_required_and_must_be_1
+    ["paths: [CLAUDE.md]\n", "version: 2\npaths: [a]\n", "version: '1'\npaths: [a]\n", "version: 1.0\npaths: [a]\n",
+     "version: ~\npaths: [a]\n"].each do |text|
+      assert_rejected text, "version must be 1"
+    end
+  end
+
+  def test_paths_is_required_and_must_be_a_non_empty_list_of_non_empty_strings
+    ["", "paths: []\n", "paths: memory\n", "paths: [memory, 1]\n", "paths: [memory, '']\n", "paths: [~]\n",
+     "paths: {memory: true}\n", "paths: ~\n", "paths: [[memory]]\n", "paths: [\"a\\0b\"]\n"].each do |paths|
+      assert_rejected "version: 1\n#{paths}", "paths must be a non-empty list of non-empty strings"
+    end
+  end
+
+  def test_max_passes_must_be_an_integer_from_1
+    ["0", "-1", "1.5", "'5'", "true", "~", "[5]"].each do |value|
+      assert_rejected "#{MINIMAL}max_passes: #{value}\n", "max_passes must be an integer"
+    end
+  end
+
+  def test_lock_timeout_seconds_must_be_a_number_from_0
+    ["-1", "-0.5", "'30'", "true", "~", ".inf", ".nan"].each do |value|
+      assert_rejected "#{MINIMAL}lock_timeout_seconds: #{value}\n", "lock_timeout_seconds must be a number"
+    end
+  end
+
+  def test_auto_merge_text_must_be_a_boolean
+    ["'yes'", "1", "0", "~", "[true]"].each do |value|
+      assert_rejected "#{MINIMAL}auto_merge_text: #{value}\n", "auto_merge_text must be true or false"
+    end
+  end
+
+  def test_invalid_yaml_is_rejected
+    assert_rejected "version: 1\npaths: [CLAUDE.md\n", "invalid configuration"
+  end
+
+  def test_yaml_types_that_are_not_basic_are_rejected
+    { "version: 2026-12-12\npaths: [a]\n" => "Date",
+      "version: 1\npaths:\n  - :a\n" => "Symbol",
+      ":version: 1\n" => "Symbol",
+      "--- !ruby/object:Object {}\n" => "Object",
+      "version: 1\npaths: &list [a]\nmax_passes: *list\n" => "Alias" }.each do |text, detail|
+      assert_rejected text, "invalid configuration"
+      assert_rejected text, detail
+    end
+  end
+
+  def test_document_that_is_not_a_mapping_is_rejected
+    ["", "# only a comment\n", "- CLAUDE.md\n", "CLAUDE.md\n"].each do |text|
+      assert_rejected text, "must be a YAML mapping"
+    end
+  end
+
+  def test_unreadable_file_is_rejected
+    [File.join(@dir, "missing.yml"), @dir].each do |path|
+      error = assert_raises(Wt::Error) { Wt::Config.load(path) }
+
+      assert_equal 20, error.exit_code
+      assert_match(/\Acannot read #{Regexp.escape(path)}: /, error.message)
+    end
+  end
+
+  def test_paths_are_normalized_without_resolving_parent_segments
+    config = load_yaml(<<~YAML)
+      version: 1
+      paths: [memory/, ./memory, memory, .//docs//notes/, ./CLAUDE.md, a/./b, /abs//path/, ., ./, ../up, a/../b, ..]
+    YAML
+
+    assert_equal ["memory", "docs/notes", "CLAUDE.md", "a/b", "/abs/path", ".", "../up", "a/../b", ".."], config.paths
+  end
+end
