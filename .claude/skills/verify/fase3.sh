@@ -32,7 +32,6 @@ drive() { local label=$1 want=$2 needle=$3; shift 3; run "$label" "$want" "$need
 expect() { local label=$1; shift; N=$((N + 1)); if "$@" >/dev/null 2>&1; then OKN=$((OKN + 1)); echo "ok  $label"; else echo "KO  $label"; fi; }
 newrepo() { git init -q -b master "$1"; git -C "$1" -c user.name=v -c user.email=v@e commit -q --allow-empty -m init; }
 section() { echo; echo "=== $*"; }
-names() { LC_ALL=C ls -A "$1" | tr '\n' ' '; }
 archives() { find "$1" -maxdepth 1 -name 'ar*' -type f | wc -l; }
 
 # The program that wt sync will be: the encoding of exe/wt, the lock, the registry, Unison, the
