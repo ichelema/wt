@@ -41,6 +41,16 @@ class WtCommandTest < Minitest::Test
     refute_includes env, "LC_ALL"
   end
 
+  # Git reads $HOME/.config/git/ignore even with GIT_CONFIG_GLOBAL: the git of the test process uses
+  # the HOME of the sandbox, so an ignore list of the user cannot change a test.
+  def test_git_of_the_test_process_reads_the_home_of_the_sandbox
+    write_file(home, ".config/git/ignore", "only-in-the-sandbox.md\n")
+    repo = create_repo
+
+    assert_equal [home, File.join(home, ".config")], ENV.values_at("HOME", "XDG_CONFIG_HOME")
+    assert_equal "only-in-the-sandbox.md\n", git(repo, "check-ignore", "only-in-the-sandbox.md")
+  end
+
   private
 
   # env, not Ruby: RubyGems adds PKG_CONFIG_PATH to the environment of the Ruby it starts.

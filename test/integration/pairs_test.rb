@@ -15,8 +15,6 @@ class PairsTest < Minitest::Test
   ARCHIVE = /\Aar\h{32}\z/
 
   def setup
-    @user_home = ENV.fetch("HOME", nil)
-    ENV["HOME"] = home
     @main = create_repo("repo")
     assert_equal 0, wt("init", dir: @main).first
     @tree = add_worktree(@main, File.join(sandbox, "tree"), "--detach")
@@ -25,7 +23,7 @@ class PairsTest < Minitest::Test
 
   def teardown
     assert_empty Dir.children(home), "a command wrote in HOME"
-    ENV["HOME"] = @user_home
+  ensure
     super
   end
 

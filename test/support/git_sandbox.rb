@@ -23,10 +23,15 @@ module GitSandbox
 
   # The canonical root of the temporary files of one test. Git does not look for a repository
   # above it: a directory without a repository stays without one wherever TMPDIR is.
+  # Git reads $HOME/.config/git/ignore even with GIT_CONFIG_GLOBAL, and Unison looks for ~/.unison:
+  # while a test runs, the test process and the commands it starts use the HOME of the sandbox.
   def sandbox
     @sandbox ||= File.realpath(Dir.mktmpdir("wt-test")).tap do
       ENV["GIT_CEILING_DIRECTORIES"] = it
       Dir.mkdir(File.join(it, "home"))
+      @user_home = ENV.values_at("HOME", "XDG_CONFIG_HOME")
+      ENV["HOME"] = File.join(it, "home")
+      ENV["XDG_CONFIG_HOME"] = File.join(it, "home", ".config")
     end
   end
 
@@ -34,7 +39,11 @@ module GitSandbox
   def home = File.join(sandbox, "home")
 
   def teardown
-    FileUtils.rm_rf(@sandbox) if @sandbox
+    if @sandbox
+      ENV["HOME"], ENV["XDG_CONFIG_HOME"] = @user_home
+      FileUtils.rm_rf(@sandbox)
+    end
+  ensure
     super
   end
 

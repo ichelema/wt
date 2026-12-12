@@ -11,8 +11,6 @@ class UnisonTest < Minitest::Test
   HOSTILE_NAMES = ["with space.md", "caffè ñ.md", "caf\xE9.md", "line\nbreak.md"].freeze
 
   def setup
-    @user_home = ENV.fetch("HOME", nil)
-    ENV["HOME"] = home
     @hub = File.join(sandbox, "hub")
     @tree = File.join(sandbox, "tree")
     @pair = File.join(sandbox, "pair")
@@ -22,7 +20,7 @@ class UnisonTest < Minitest::Test
 
   def teardown
     assert_empty Dir.children(home), "Unison wrote in HOME"
-    ENV["HOME"] = @user_home
+  ensure
     super
   end
 
