@@ -62,6 +62,19 @@ class UnisonTest < Minitest::Test
     assert_equal [[], []], [result.skipped, result.failed]
   end
 
+  # E24: the same change on both sides is "Nothing to do" with another sentence.
+  def test_identical_changes_on_both_sides_are_a_success
+    write_file(@hub, "memory/a.md", "a\n")
+    sync
+    write_file(@hub, "memory/a.md", "same\n")
+    write_file(@tree, "memory/a.md", "same\n")
+
+    result = sync
+
+    assert result.success?
+    assert_equal [0, true, false], [result.status, result.complete, result.indeterminate]
+  end
+
   # T29: a rewrite in place with the same size and the old modification time is still a change.
   def test_t29_a_rewrite_with_the_same_size_and_time_is_propagated
     path = write_file(@hub, "memory/a.md", "aaaa\n")

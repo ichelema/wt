@@ -70,6 +70,16 @@ class UnisonUnitTest < Minitest::Test
     assert result.indeterminate
   end
 
+  def test_every_nothing_to_do_sentence_is_a_complete_run
+    ["Nothing to do: replicas have not changed since last sync.",
+     "Nothing to do: replicas have been changed only in identical ways since last sync."].each do |line|
+      result, = run_unison(stderr: "Reconciling changes\n#{line}\n")
+
+      assert result.success?, line
+      refute result.indeterminate, line
+    end
+  end
+
   def test_status_0_without_a_summary_is_indeterminate_and_never_a_success
     result, = run_unison(status: 0, stderr: "Looking for changes\n")
 

@@ -22,7 +22,9 @@ module Wt
     PREFERENCES = ["-ui", "text", "-auto", "-batch", "-dumbtty", "-fastcheck", "false",
                    "-backuplocation", "central", "-backupcurrent", "Name *", "-backup", "Name *"].freeze
 
-    NOTHING_TO_DO = "Nothing to do: replicas have not changed since last sync."
+    # Unison says why with more than one sentence: "replicas have not changed since last sync",
+    # "replicas have been changed only in identical ways since last sync" (section 14, E24).
+    NOTHING_TO_DO = /^Nothing to do: /
     SUMMARY = /^Synchronization (complete|incomplete) at [^\n]*\((\d+) items? transferred, (\d+) skipped, (\d+) failed\)\n/
     RECORD = /\A {2}(skipped|failed): /
 
@@ -57,7 +59,7 @@ module Wt
       out = run.stdout.b
       summary = SUMMARY.match(err)
       skipped, failed, unread = summary ? records(summary.post_match) : [[], [], false]
-      nothing = err.include?(NOTHING_TO_DO)
+      nothing = err.match?(NOTHING_TO_DO)
       # A finished run says what it did: nothing to do, or a summary whose counts match the lines
       # that follow it. Otherwise wt cannot tell which paths were synchronized.
       indeterminate = if nothing then false
