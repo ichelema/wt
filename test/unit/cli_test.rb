@@ -72,6 +72,13 @@ class CLITest < Minitest::Test
     assert_usage_error %w[help --json], "invalid option: --json"
   end
 
+  def test_abbreviated_options_are_rejected
+    assert_usage_error %w[version -j], "invalid option: -j"
+    assert_usage_error %w[version --js], "invalid option: --js"
+    assert_usage_error %w[version -json], "invalid option: -json"
+    assert_usage_error %w[--he], "invalid option: --he"
+  end
+
   def test_option_parser_builtin_switches_do_not_exit
     assert_usage_error %w[--version], "invalid option: --version"
     assert_usage_error %w[version --version], "invalid option: --version"

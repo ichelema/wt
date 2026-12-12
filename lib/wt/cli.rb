@@ -67,6 +67,7 @@ module Wt
     def parser(command, options = {})
       OptionParser.new do |p|
         p.banner = "Usage: #{usage(command)}"
+        p.require_exact = true
         if command
           p.separator ""
           p.separator "#{command.summary}."
