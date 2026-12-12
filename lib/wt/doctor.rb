@@ -56,8 +56,9 @@ module Wt
     # Returns true when config.yml exists, so that the configuration can be checked.
     def check_state(repository)
       state_dir = repository.state_dir
+      config = File.file?(repository.config_path)
       missing = Init::STATE_DIRS.reject { File.directory?(File.join(state_dir, it)) }
-      missing.unshift("config.yml") unless File.file?(repository.config_path)
+      missing.unshift("config.yml") unless config
       if !File.directory?(state_dir)
         add("state", "failed", "#{state_dir} does not exist: run 'wt init'")
       elsif missing.any?
@@ -65,7 +66,7 @@ module Wt
       else
         add("state", "ok", state_dir)
       end
-      File.file?(repository.config_path)
+      config
     end
 
     def check_config(repository)
