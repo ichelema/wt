@@ -5,7 +5,9 @@ require "optparse"
 module Wt
   # Parses the command line, runs the command and returns the exit code. It never calls exit.
   class CLI
-    Command = Data.define(:name, :arguments, :summary)
+    Command = Data.define(:name, :arguments, :summary) do
+      def synopsis = "#{name} #{arguments}".rstrip
+    end
 
     # Public commands only: internal commands (merge-helper, hook) never appear here.
     COMMANDS = [
@@ -113,7 +115,7 @@ module Wt
     end
 
     def main_help
-      entries = COMMANDS.each_value.map { ["#{it.name} #{it.arguments}".rstrip, it.summary] }
+      entries = COMMANDS.each_value.map { [it.synopsis, it.summary] }
       width = entries.map { |synopsis, _| synopsis.length }.max
       lines = entries.map { |synopsis, summary| "  #{synopsis.ljust(width)}  #{summary}" }
       ["Usage: #{MAIN_USAGE}", "", "Commands:", *lines, "",
@@ -121,7 +123,7 @@ module Wt
     end
 
     def usage(command)
-      command ? "wt #{command.name} #{command.arguments}".rstrip : MAIN_USAGE
+      command ? "wt #{command.synopsis}" : MAIN_USAGE
     end
 
     def show(text)
