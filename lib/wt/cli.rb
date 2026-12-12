@@ -10,9 +10,12 @@ module Wt
     # Public commands only: internal commands (merge-helper, hook) never appear here.
     COMMANDS = [
       Command.new("init", "", "Set up wt in this repository"),
+      Command.new("doctor", "[--json]", "Check the dependencies, the configuration and the state"),
       Command.new("help", "[command]", "Show help for wt or for a command"),
       Command.new("version", "[--json]", "Show the version of wt")
     ].to_h { [it.name, it] }.freeze
+
+    JSON_HELP = { "doctor" => "Print the checks as JSON", "version" => "Print the version as JSON" }.freeze
 
     MAIN_USAGE = "wt <command> [options]"
 
@@ -62,6 +65,18 @@ module Wt
       EXIT_OK
     end
 
+    def run_doctor(args, options)
+      no_arguments!(args)
+      checks = Doctor.new.run
+      failed = checks.any?(&:failed?)
+      if options[:json]
+        @output.json(ok: !failed, checks: checks.map(&:to_h))
+      else
+        checks.each { @output.text("#{it.status.ljust(8)} #{it.name}: #{it.message}") }
+      end
+      failed ? EXIT_ERROR : EXIT_OK
+    end
+
     def run_version(args, options)
       no_arguments!(args)
       if options[:json]
@@ -82,7 +97,7 @@ module Wt
           p.separator ""
           p.separator "Options:"
         end
-        p.on("--json", "Print the version as JSON") { options[:json] = true } if command&.name == "version"
+        p.on("--json", JSON_HELP[command.name]) { options[:json] = true } if JSON_HELP.key?(command&.name)
         p.on("-h", "--help", "Show this help") { options[:help] = true }
         # OptionParser adds its own --help, --version and completion switches, which call exit.
         p.base.long.clear

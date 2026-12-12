@@ -11,6 +11,7 @@ require_relative "wt/lock"
 require_relative "wt/excludes"
 require_relative "wt/dependencies"
 require_relative "wt/init"
+require_relative "wt/doctor"
 require_relative "wt/cli"
 
 module Wt
