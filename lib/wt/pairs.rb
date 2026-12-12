@@ -1,0 +1,148 @@
+# frozen_string_literal: true
+
+require "digest"
+require "fileutils"
+require "json"
+require "securerandom"
+
+module Wt
+  # The registry of the pair generations, in <state>/state/pairs.json (WT_PLAN.md, sections 2 and 8).
+  #
+  # A registration creates a new generation: a new id, a new directory pairs/<id>/ and the marker
+  # wt-pair-id in the private Git directory of the worktree. A worktree is the registered instance
+  # only when its marker holds the id that the registry gives to its path: a worktree created again
+  # on the same path has no marker, so it never reuses the archives of the old one (section 14, E6c).
+  #
+  # Every method assumes that the caller holds the lock of the repository.
+  class Pairs
+    Pair = Data.define(:id, :worktree, :dir)
+
+    MARKER = "wt-pair-id"
+    ARCHIVE = /\Aar\h{32}\z/
+
+    def initialize(repository, unison: Unison.new(runner: repository.runner))
+      @repository = repository
+      @unison = unison
+    end
+
+    def registry_path = File.join(@repository.state_dir, "state", "pairs.json")
+
+    def pairs_dir = File.join(@repository.state_dir, "pairs")
+
+    # The pair of +worktree+, or nil when the worktree is not the registered instance.
+    def find(worktree)
+      entry = read.find { it["worktree"] == encode(worktree) }
+      pair(entry) if entry && marker(worktree) == "#{entry['id']}\n"
+    end
+
+    # Registers a new generation for +worktree+ and returns its pair. The writes go in this order:
+    # the directory, the registry, the marker. An interruption leaves at most a directory that no
+    # entry names, never a generation that a new instance reuses.
+    def register(worktree)
+      raise Error, "the main worktree has no pair: #{worktree}" if worktree == @repository.main_worktree
+      raise Error, "wt is not initialized in this repository: run 'wt init'" unless File.directory?(pairs_dir)
+
+      id = SecureRandom.hex(8)
+      dir = File.join(pairs_dir, id)
+      Dir.mkdir(dir, 0o700)
+      Dir.mkdir(File.join(dir, "backup"), 0o700)
+      entries = read.reject { it["worktree"] == encode(worktree) }
+      write(entries << { "id" => id, "worktree" => encode(worktree), "archives" => nil })
+      write_file(marker_path(worktree), "#{id}\n")
+      Pair.new(id:, worktree:, dir:)
+    rescue SystemCallError => e
+      raise Error, "cannot register the worktree #{worktree}: #{e.message}"
+    end
+
+    # Runs Unison for +pair+ and returns its result. Unison starts from scratch, without a word of
+    # warning and with exit status 0, when its archives are missing or unreadable: the deletions
+    # since the last synchronization would come back (section 14, E20 and E21). So the archives must
+    # be the ones the last run left, and their fingerprint is saved after every run that finished.
+    def synchronize(pair, paths:, simulate: false)
+      check_archives(pair)
+      result = @unison.sync(pair_dir: pair.dir, roots: [@repository.main_worktree, pair.worktree], paths:, simulate:)
+      record_archives(pair) if result.finished?
+      result
+    end
+
+    private
+
+    def pair(entry)
+      Pair.new(id: entry["id"], worktree: decode(entry["worktree"]), dir: File.join(pairs_dir, entry["id"]))
+    end
+
+    def check_archives(pair)
+      recorded = read.find { it["id"] == pair.id }&.fetch("archives")
+      return if archives(pair) == (recorded || {})
+
+      raise Error, "pair #{pair.id} (#{pair.worktree}): the Unison archives changed or disappeared since the " \
+                   "last synchronization; recovery needed, nothing was synchronized"
+    end
+
+    def record_archives(pair)
+      entries = read
+      entries.find { it["id"] == pair.id }&.store("archives", archives(pair))
+      write(entries)
+    end
+
+    # The SHA-256 of every archive of the pair, by file name.
+    def archives(pair)
+      Dir.children(pair.dir).grep(ARCHIVE).sort.to_h { [it, Digest::SHA256.file(File.join(pair.dir, it)).hexdigest] }
+    rescue SystemCallError => e
+      raise Error, "pair #{pair.id} (#{pair.worktree}): cannot read the state directory: #{e.message}; recovery needed"
+    end
+
+    # The private Git directory of a linked worktree: .git/worktrees/<name>.
+    def marker_path(worktree)
+      result = @repository.git("rev-parse", "--absolute-git-dir", chdir: worktree)
+      raise Error, result.failure("cannot find the Git directory of #{worktree}") unless result.success?
+
+      File.join(result.stdout.delete_suffix("\n"), MARKER)
+    end
+
+    # The content of the marker, or nil when the worktree has none.
+    def marker(worktree)
+      File.read(marker_path(worktree))
+    rescue Errno::ENOENT
+      nil
+    rescue SystemCallError => e
+      raise Error, "cannot read the marker of #{worktree}: #{e.message}"
+    end
+
+    def read
+      return [] unless File.exist?(registry_path)
+
+      data = JSON.parse(File.read(registry_path))
+      raise Error, "#{registry_path}: invalid registry; recovery needed" unless data.is_a?(Hash) && data["version"] == 1
+
+      data.fetch("pairs")
+    rescue JSON::ParserError, KeyError => e
+      raise Error, "#{registry_path}: invalid registry (#{e.message}); recovery needed"
+    rescue SystemCallError => e
+      raise Error, "cannot read #{registry_path}: #{e.message}"
+    end
+
+    def write(entries)
+      write_file(registry_path, "#{JSON.pretty_generate('version' => 1, 'pairs' => entries)}\n")
+    end
+
+    # The rename makes the file appear complete or not at all.
+    def write_file(path, content)
+      temporary = "#{path}.tmp"
+      File.open(temporary, File::WRONLY | File::CREAT | File::TRUNC, 0o600) do |file|
+        file.chmod(0o600)
+        file.write(content)
+        file.flush
+        file.fsync
+      end
+      File.rename(temporary, path)
+    rescue SystemCallError => e
+      raise Error, "cannot write #{path}: #{e.message}"
+    end
+
+    # JSON text is UTF-8, and a Linux path is bytes: the registry keeps the path in Base64.
+    def encode(path) = [path.b].pack("m0")
+
+    def decode(text) = text.unpack1("m0").force_encoding(Encoding::UTF_8)
+  end
+end

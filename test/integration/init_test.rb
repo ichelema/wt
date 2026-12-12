@@ -66,6 +66,15 @@ class InitTest < Minitest::Test
     refute_path_exists "#{@config}.tmp"
   end
 
+  def test_init_keeps_only_the_outer_path_of_two_overlapping_paths
+    FileUtils.mkdir_p(@state)
+    File.write(@config, "version: 1\npaths:\n  - memory/sub\n  - memory\n")
+
+    assert_equal [0, "wt is already initialized in #{@state}\nShared paths: memory\n", ""], wt("init", dir: @main)
+    assert_equal "/memory\n", File.read(@exclude).lines.last
+    assert_includes wt("doctor", dir: @main)[1], "ok       config: shared paths: memory\n"
+  end
+
   def test_init_adds_the_shared_paths_to_info_exclude_once_and_keeps_the_other_lines
     linked = add_worktree(@main, File.join(sandbox, "linked"), "--detach")
     File.write(@exclude, "# mine\n*.log\n")
