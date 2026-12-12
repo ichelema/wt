@@ -33,6 +33,7 @@ anche in [WT_PLAN.md](../WT_PLAN.md).
 | 2026-12-12 | Nessuna CI nella v1: la suite completa passa in locale prima di ogni PR | Il piano è provato solo con Unison 2.54.0, e su GitHub Actions la versione può essere diversa. La CI diventa una issue dopo la v1 | `WT_PLAN.md`, sezioni 10 e 16 (D17) |
 | 2026-12-12 | Su Linear una milestone per fase (9). Una issue per comando o componente, circa 20 per la v1. Le issue si creano una fase per volta: subito le fasi 1 e 2 | Ogni fase ha già criterio di completamento e test. Le fasi lontane possono cambiare con quello che si impara nelle prime | `WT_PLAN.md`, sezione 16 (D18–D20) |
 | 2026-12-12 | I file di Claude di questo progetto sono tracciati in Git finché `wt` non funziona; `.claude/settings.local.json` resta fuori. Il repository `ichelema/wt` su GitHub è privato | I worktree dei lotti e i reviewer leggono `CLAUDE.md` e `memory/` solo se Git li traccia. Il repository privato non mostra i file di Claude | `WT_PLAN.md`, sezione 16 (D21, D22) |
+| 2026-12-12 | `wt` non dipende da mise né da un altro gestore di versioni. L'installazione è quella classica di RubyGems, una per ogni versione di Ruby in cui serve `wt`; gli hook chiamano `wt` con il solo nome, dal `PATH` | Scelta dell'utente: «se un giorno la distribuisco gli altri non devono essere legati a mise». Scartati lo script di avvio in `~/.local/bin`, il backend `gem:` di mise e il percorso assoluto dentro gli hook | `WT_PLAN.md`, sezioni 9, 12 e 16 (D23) |
 
 ## Preferenze sul modo di lavorare
 

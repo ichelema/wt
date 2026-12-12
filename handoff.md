@@ -8,8 +8,8 @@ progetto in [memory/indice.md](memory/indice.md).
 
 - Il progetto contiene solo documenti. Non c'è ancora codice: nessun lotto è iniziato, nessun
   worktree, nessuna PR, nessun merge. Nessuna suite di test esiste.
-- `WT_PLAN.md` è alla revisione 4 del 12 dicembre 2026: l'utente ha confermato le 22 decisioni e
-  le 9 scelte tecniche della sezione 16. Le stesse decisioni sono in
+- `WT_PLAN.md` è alla revisione 4 del 12 dicembre 2026: l'utente ha confermato le 23 decisioni e
+  le 9 scelte tecniche della sezione 16. L'ultima, D23, dice che `wt` non dipende da mise. Le stesse decisioni sono in
   [memory/decisioni.md](memory/decisioni.md).
 - Git: branch `master`, allineato a `origin/master`. Il repository `ichelema/wt` su GitHub è
   privato. I commit contengono solo documenti e file di Claude.
@@ -34,7 +34,10 @@ progetto in [memory/indice.md](memory/indice.md).
 1. Se non li hai già fatti, esegui i passi 1–6 di «Come riprendere il lavoro» in
    [CLAUDE.md](CLAUDE.md). Il primo lotto è nuovo: fai il recall in Hindsight su ICH-695 e ICH-696.
 2. Primo lotto: le due issue della fase 1, ICH-695 e ICH-696. Esegui il passo 0 del workflow
-   (spiega le due issue all'utente), poi proponi questo comando e fermati:
+   (spiega le due issue all'utente), poi proponi questo comando e fermati. Scelta aperta da
+   chiedere dentro `2_work-issue`: ICH-695 chiede di fissare Ruby 4.0.7 «con il file di
+   configurazione di mise»; dopo la decisione D23 chiedi all'utente se preferisce `.ruby-version`,
+   che leggono anche altri gestori di versioni.
 
    ```text
    /trinity:workflow:1_create-worktree master ICH-695 ICH-696

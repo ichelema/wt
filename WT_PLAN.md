@@ -1,6 +1,6 @@
 # WT — Piano di implementazione per la sincronizzazione dei worktree
 
-**Stato:** specifica tecnica da implementare e validare. Revisione 2 del 2026-12-12: sette correzioni dopo le prove preliminari (sezione 14). Revisione 3 del 2026-12-12: integrazione del piano di progetto Ruby, cioè comandi con priorità, struttura della gem e roadmap in 9 fasi (sezione 15). Revisione 4 del 2026-12-12: rifinitura del piano con l'utente, 22 decisioni e 9 scelte tecniche (sezione 16).  
+**Stato:** specifica tecnica da implementare e validare. Revisione 2 del 2026-12-12: sette correzioni dopo le prove preliminari (sezione 14). Revisione 3 del 2026-12-12: integrazione del piano di progetto Ruby, cioè comandi con priorità, struttura della gem e roadmap in 9 fasi (sezione 15). Revisione 4 del 2026-12-12: rifinitura del piano con l'utente, 23 decisioni e 9 scelte tecniche (sezione 16).  
 **Destinatario:** agente AI incaricato dello sviluppo (Claude Code, Codex o equivalente).
 
 ## 1. Obiettivo
@@ -454,7 +454,7 @@ Limite noto della v1: nei worktree creati da Claude Code l'hook `post-checkout` 
 
 Gli eventi e i formati JSON dipendono dalla versione di Claude Code. Leggere la documentazione della versione installata: `Stop` è fine risposta/turno, non fine sessione; i codici di uscita degli hook non coincidono con quelli di `wt`. Mappare esplicitamente gli esiti e testare ciò che viene effettivamente mostrato all'agente. Gli hook di lifecycle possono sostituire il comportamento nativo, non sono necessariamente notifiche post-evento.
 
-Gli hook devono stare in una configurazione disponibile prima della creazione dei worktree: per questo il default di `wt hooks install` è la configurazione utente. Non dipendere esclusivamente da un file non tracciato che non è ancora stato copiato. Verificare che gli hook eseguano il wrapper dal PATH corretto. Fatti provati: gli hook della sessione valgono anche nei subagenti, e `CLAUDE_PROJECT_DIR` resta la directory di avvio della sessione. Una rimozione fatta a mano fuori da Claude Code (`git worktree remove` in un terminale) non passa da nessun hook, e Git cancella senza avvisi le copie ignorate anche se modificate: lì si usa `wt remove` (limite noto).
+Gli hook devono stare in una configurazione disponibile prima della creazione dei worktree: per questo il default di `wt hooks install` è la configurazione utente. Non dipendere esclusivamente da un file non tracciato che non è ancora stato copiato. Gli hook chiamano `wt` con il solo nome, dal `PATH` (decisione dell'utente del 2026-12-12, D23 nella sezione 16): `wt` è installato con `gem install` nel Ruby attivo, e `wt init` e `wt hooks install` non scrivono percorsi assoluti né riferimenti a un gestore di versioni. Se `wt` non è nel `PATH`, l'hook Git `post-checkout` stampa su stderr una diagnostica chiara, con il comando di installazione. Il percorso assoluto dell'helper di merge (sezione 5) non è persistente: `wt` lo ricava dal proprio eseguibile a ogni sincronizzazione. Fatti provati: gli hook della sessione valgono anche nei subagenti, e `CLAUDE_PROJECT_DIR` resta la directory di avvio della sessione. Una rimozione fatta a mano fuori da Claude Code (`git worktree remove` in un terminale) non passa da nessun hook, e Git cancella senza avvisi le copie ignorate anche se modificate: lì si usa `wt remove` (limite noto).
 
 ### Sezione da aggiungere a `CLAUDE.md`
 
@@ -606,7 +606,7 @@ I test sono scritti con Minitest. I test di accettazione di questa sezione stann
 
 ## 12. Deliverable e definizione di completamento
 
-Consegnare la gem installabile `wt-sync`, che installa il comando `wt` (codice sorgente, `wt-sync.gemspec`, `Gemfile`, `Rakefile`), il merge helper, gli adattatori hook, la suite di test, un README in inglese con istruzioni di installazione/configurazione e la sezione da integrare in `CLAUDE.md`. La v1 si installa dalla cartella del progetto (`gem build`, poi `gem install`); la pubblicazione su RubyGems.org è un passo separato, che decide l'utente. Documentare la versione minima effettivamente testata di Ruby, Git, Unison e Claude Code, e dichiarare che macOS non è provato. Includere il risultato dei test e le limitazioni residue.
+Consegnare la gem installabile `wt-sync`, che installa il comando `wt` (codice sorgente, `wt-sync.gemspec`, `Gemfile`, `Rakefile`), il merge helper, gli adattatori hook, la suite di test, un README in inglese con istruzioni di installazione/configurazione e la sezione da integrare in `CLAUDE.md`. La v1 si installa dalla cartella del progetto (`gem build`, poi `gem install`); la pubblicazione su RubyGems.org è un passo separato, che decide l'utente. L'installazione è quella classica di RubyGems, una per ogni versione di Ruby in cui serve `wt` (decisione D23, sezione 16): `wt` non dipende da mise né da un altro gestore di versioni, e il README non li richiede. mise resta solo lo strumento della macchina di sviluppo. Documentare la versione minima effettivamente testata di Ruby, Git, Unison e Claude Code, e dichiarare che macOS non è provato. Includere il risultato dei test e le limitazioni residue.
 
 La v1 coincide con la fine della fase 6 della roadmap: tutti i comandi P0. La v1 è completata solo quando sincronizzazione bidirezionale, gestione delle cancellazioni, convergenza multi-worktree, rilevamento e risoluzione dei conflitti e blocco della rimozione non sicura sono dimostrati con test reali. Non dichiarare una sincronizzazione realtime o una garanzia transazionale contro scritture esterne: non sono obiettivi della v1.
 
@@ -683,7 +683,7 @@ Confermate dall'utente il 2026-12-12: le tre scelte su `wt resolve`, cioè l'arg
 
 ## 16. Revisione 4: rifinitura del piano con l'utente (2026-12-12)
 
-Questa revisione registra l'intervista di rifinitura del piano: 22 decisioni dell'utente e 9 scelte tecniche, che l'utente ha confermato insieme. Due prove nuove le sostengono: E12 ed E13 (sezione 14).
+Questa revisione registra l'intervista di rifinitura del piano: 23 decisioni dell'utente e 9 scelte tecniche. L'utente ha confermato insieme le prime 22 decisioni e le scelte tecniche; la decisione D23 è arrivata dopo, lo stesso giorno. Due prove nuove le sostengono: E12 ed E13 (sezione 14).
 
 Fatti controllati il 2026-12-12 per le decisioni sul nome: su RubyGems.org la gem `wt` esiste dal 2018 («A simple gem for web tracking»); il pacchetto Arch `extra/worktrunk` 0.81.0 installa `/usr/bin/wt`, un altro strumento per i worktree Git; sulla macchina di sviluppo non c'è nessun comando `wt`; il nome `wt-sync` è libero su RubyGems.org.
 
@@ -713,6 +713,7 @@ Fatti controllati il 2026-12-12 per le decisioni sul nome: su RubyGems.org la ge
 | D20 | Creazione delle issue | Una fase per volta: subito le issue delle fasi 1 e 2; le issue di ogni fase successiva quando la fase precedente è chiusa. | — |
 | D21 | File di Claude di questo progetto | Tracciati in Git finché `wt` non funziona. | — |
 | D22 | Repository su GitHub | `ichelema/wt` privato, creato dopo la conferma del piano. | — |
+| D23 | Installazione e `PATH` | `wt` non dipende da mise né da un altro gestore di versioni: chi riceve la gem non deve usarli. L'installazione è quella classica di RubyGems, una per ogni versione di Ruby in cui serve `wt`. Gli hook chiamano `wt` con il solo nome. Alternative scartate: uno script di avvio in `~/.local/bin`; il backend `gem:` di mise; il percorso assoluto dentro gli hook. | 9, 12 |
 
 ### Scelte tecniche confermate dall'utente
 

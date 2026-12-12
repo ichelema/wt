@@ -34,6 +34,19 @@ controllale di nuovo prima di usarle in una decisione.
   `find_all_by_name(nome).first` può restituire una copia più nuova installata a parte (per esempio
   `json` 3.2.0 o `psych` 5.5.0) e far sembrare «non di default» una default gem.
 
+- Eseguibili delle gem (controllato il 2026-12-12): `gem install` con Ruby 4.0.7 di mise li mette
+  in `~/.local/share/mise/installs/ruby/4.0.7/bin/`, la stessa cartella di `ruby`. Una shell li
+  trova solo se il Ruby attivo è 4.0.7. Una shell interattiva cambia il `PATH` quando entra in un
+  progetto con un altro Ruby; il tool Bash di Claude Code tiene il `PATH` della cartella di avvio
+  della sessione. Il 2026-12-12 fissavano un altro Ruby `smith_CLI` e `smith_TUI` (4.0.1),
+  `RatatuiRuby` (4.0.0) e i due `charming` (4.0.6); notcursesruby usa 4.0.7.
+- L'eseguibile che RubyGems genera cerca `ruby` nella cartella da cui parte: un collegamento
+  simbolico verso l'eseguibile fallisce con `exec: ruby: not found`; uno script che lo chiama con
+  il percorso assoluto funziona. `wt` non usa nessuno dei due (decisione D23): l'utente installa la
+  gem in ogni Ruby in cui serve.
+- Non esiste un Ruby di sistema: `/usr/bin/ruby` manca. mise ha `gem:rubocop` e `gem:ruby-lsp`
+  nella configurazione globale, installati in cartelle isolate con uno script di avvio.
+
 ## Unison
 
 - `/usr/bin/unison`, versione 2.54.0 (ocaml 5.4.1), pacchetto Arch `extra/unison` 2.54.0-1.
