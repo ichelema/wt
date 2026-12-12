@@ -75,6 +75,14 @@ class InitTest < Minitest::Test
     assert_includes wt("doctor", dir: @main)[1], "ok       config: shared paths: memory\n"
   end
 
+  def test_init_rejects_a_traversal_below_another_shared_path
+    FileUtils.mkdir_p(@state)
+    File.write(@config, "version: 1\npaths:\n  - memory\n  - memory/../src\n")
+
+    assert_equal [20, "", "wt: invalid paths in the allowlist:\n  memory/../src: has a '..' segment\n"],
+                 wt("init", dir: @main)
+  end
+
   def test_init_adds_the_shared_paths_to_info_exclude_once_and_keeps_the_other_lines
     linked = add_worktree(@main, File.join(sandbox, "linked"), "--detach")
     File.write(@exclude, "# mine\n*.log\n")

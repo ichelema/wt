@@ -39,10 +39,11 @@ module Wt
 
     # "memory/sub" next to "memory" is the same synchronization: only "memory" stays
     # (WT_PLAN.md, section 4), so that no comparison of wt sees a file twice. A path that the
-    # allowlist rejects keeps the ones below it, so that the error lists them all.
+    # allowlist rejects by its shape (absolute, "..", ".git") neither absorbs nor is absorbed:
+    # "memory/../src" is not inside "memory", and the error lists every rejected path.
     def self.outermost(paths)
-      outer = paths.reject { it.start_with?("/") || it.split("/").include?("..") }
-      paths.reject { |path| outer.any? { path.start_with?("#{it}/") } }
+      plain = paths.reject { it.start_with?("/") || it.split("/").any? { |part| part == ".." || part.casecmp?(".git") } }
+      paths.reject { |path| plain.include?(path) && plain.any? { path.start_with?("#{it}/") } }
     end
 
     # The safe loader accepts only basic types: no aliases, no symbols, no objects. The file is read
