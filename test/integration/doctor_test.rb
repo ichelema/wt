@@ -80,6 +80,35 @@ class DoctorTest < Minitest::Test
     assert_includes wt("doctor", dir: main, env: @env)[1].b, "main worktree #{sandbox}/caf\xE9 repo,".b
   end
 
+  # File.realpath labels a name that is not valid UTF-8 as binary text, and Ruby refuses to join or
+  # compare binary text with a UTF-8 name that is not ASCII.
+  def test_name_that_is_not_utf8_next_to_a_non_ascii_name_is_not_a_crash
+    not_utf8_main = create_repo("caf\xE9 repo")
+    non_ascii_main = create_repo("repo ünï")
+    add_worktree(non_ascii_main, File.join(sandbox, "b\xFCro"), "--detach")
+    add_worktree(@main, File.join(@main, "wts/b\xFCro"), "--detach")
+
+    [not_utf8_main, non_ascii_main, @main].each do |main|
+      config = File.join(main, ".git", "unison", "config.yml")
+
+      assert_equal [0, ""], wt("init", dir: main, env: @env).values_at(0, 2)
+      File.write(config, "version: 1\npaths:\n  - nötes.md\n")
+
+      assert_equal [0, ""], wt("init", dir: main, env: @env).values_at(0, 2)
+      assert_equal [0, ""], wt("doctor", dir: main, env: @env).values_at(0, 2)
+      code, out, err = wt("doctor", "--json", dir: main, env: @env)
+
+      assert_equal [0, ""], [code, err]
+      assert JSON.parse(out)["ok"]
+    end
+
+    File.write(File.join(@main, ".git", "unison", "config.yml"), "version: 1\npaths:\n  - nötes.md\n  - wts\n")
+    code, out, err = wt("init", dir: @main, env: @env)
+
+    assert_equal [20, ""], [code, out]
+    assert_equal "wt: invalid paths in the allowlist:\n  wts: contains the worktree wts/b\xFCro\n".b, err.b
+  end
+
   def test_repository_without_init_fails_and_names_the_command
     code, out, err = wt("doctor", dir: @main, env: @env)
 

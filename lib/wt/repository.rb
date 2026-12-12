@@ -21,11 +21,16 @@ module Wt
       records = parse_worktree_list(git.call("cannot list the Git worktrees", "worktree", "list", "--porcelain", "-z"))
       raise Error, "bare Git repositories are not supported: #{dir}" if records.first.key?("bare")
 
-      toplevel = File.realpath(git.call("not inside a Git worktree", "rev-parse", "--show-toplevel").delete_suffix("\n"))
+      toplevel = realpath(git.call("not inside a Git worktree", "rev-parse", "--show-toplevel").delete_suffix("\n"))
       worktrees = records.map { worktree(it) }
       check_layout(worktrees, toplevel, runner)
-      new(toplevel:, git_common_dir: File.realpath(git_common_dir.delete_suffix("\n")), worktrees:, runner:)
+      new(toplevel:, git_common_dir: realpath(git_common_dir.delete_suffix("\n")), worktrees:, runner:)
     end
+
+    # File.realpath labels a name that is not valid UTF-8 as binary text, and Ruby refuses to join or
+    # compare binary text with a UTF-8 name that is not ASCII. Every path keeps one encoding: the
+    # one of the path that Git printed.
+    def self.realpath(path) = File.realpath(path).force_encoding(path.encoding)
 
     # Git derives the first entry of the list from the common Git directory. In a submodule and with
     # a separate Git directory that entry is the Git directory itself; with a .git that is a symbolic
@@ -37,7 +42,7 @@ module Wt
 
       main = worktrees.first.path
       top = runner.run("git", "rev-parse", "--show-toplevel", chdir: main)
-      return if top.success? && File.realpath(top.stdout.delete_suffix("\n")) == main
+      return if top.success? && realpath(top.stdout.delete_suffix("\n")) == main
 
       raise Error, "unsupported repository layout: #{main} is a Git directory, not the main worktree " \
                    "(submodule or separate Git directory)"
@@ -53,12 +58,12 @@ module Wt
 
     def self.worktree(record)
       path = record.fetch("worktree")
-      Worktree.new(path: File.directory?(path) ? File.realpath(path) : path,
+      Worktree.new(path: File.directory?(path) ? realpath(path) : path,
                    head: record["HEAD"], branch: record["branch"], detached: record.key?("detached"),
                    locked: record.key?("locked"), prunable: record.key?("prunable"))
     end
 
-    private_class_method :check_layout, :parse_worktree_list, :worktree
+    private_class_method :realpath, :check_layout, :parse_worktree_list, :worktree
 
     def initialize(toplevel:, git_common_dir:, worktrees:, runner:)
       @toplevel = toplevel
