@@ -125,6 +125,18 @@ class CLITest < Minitest::Test
     assert_equal 64, Wt::CLI.run(%w[bogus], stdout: StringIO.new, stderr: BrokenStderr.new)
   end
 
+  # Like Ctrl-C while a command runs: Ruby raises Interrupt in the main thread.
+  class InterruptedStdout < StringIO
+    def puts(*) = raise(Interrupt)
+  end
+
+  def test_interrupt_prints_one_line_instead_of_a_backtrace_and_exits_with_130
+    stderr = StringIO.new
+
+    assert_equal 130, Wt::CLI.run(%w[version], stdout: InterruptedStdout.new, stderr:)
+    assert_equal "wt: interrupted\n", stderr.string
+  end
+
   def test_extra_arguments_are_a_usage_error
     assert_usage_error %w[version extra], "unexpected argument 'extra'"
     assert_usage_error %w[init extra], "unexpected argument 'extra'"

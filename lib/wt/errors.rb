@@ -7,6 +7,8 @@ module Wt
   EXIT_NOT_CONVERGED = 11
   EXIT_ERROR = 20
   EXIT_USAGE = 64
+  # 128 + SIGINT: the status a shell reports for a command that Ctrl-C ended.
+  EXIT_INTERRUPTED = 130
 
   # I/O, transfer, dependency or invalid state error.
   class Error < StandardError
@@ -26,5 +28,10 @@ module Wt
   # Invalid command line.
   class UsageError < Error
     def exit_code = EXIT_USAGE
+  end
+
+  # The user interrupted the command with Ctrl-C.
+  class InterruptedError < Error
+    def exit_code = EXIT_INTERRUPTED
   end
 end

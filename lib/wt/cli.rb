@@ -48,6 +48,9 @@ module Wt
       report(UsageError.new(e.message))
     rescue Error => e
       report(e)
+    rescue Interrupt
+      # One line instead of a Ruby backtrace. The ensure blocks of the command have already run.
+      report(InterruptedError.new("interrupted"))
     end
 
     private
