@@ -1,0 +1,231 @@
+# frozen_string_literal: true
+
+require "digest"
+require "fileutils"
+require "json"
+require "securerandom"
+
+module Wt
+  # The registry of the pair generations, in <state>/state/pairs.json (WT_PLAN.md, sections 2 and 8).
+  #
+  # A registration creates a new generation: a new id, a new directory pairs/<id>/ and the marker
+  # wt-pair-id in the private Git directory of the worktree. A worktree is the registered instance
+  # only when its marker holds the id that the registry gives to its path: a worktree created again
+  # on the same path has no marker, so it never reuses the archives of the old one (section 14, E6c).
+  #
+  # Every method assumes that the caller holds the lock of the repository.
+  class Pairs
+    Pair = Data.define(:id, :worktree, :dir)
+
+    MARKER = "wt-pair-id"
+    ARCHIVE = /\Aar\h{32}\z/
+
+    def initialize(repository, unison: Unison.new(runner: repository.runner))
+      @repository = repository
+      @unison = unison
+    end
+
+    def registry_path = File.join(@repository.state_dir, "state", "pairs.json")
+
+    def pairs_dir = File.join(@repository.state_dir, "pairs")
+
+    # The pair of +worktree+, or nil when the worktree is not the registered instance.
+    def find(worktree)
+      worktree = linked_worktree(worktree)
+      entry = read.find { it["worktree"] == encode(worktree) }
+      pair(entry) if entry && marker(worktree) == "#{entry['id']}\n"
+    end
+
+    # Registers a new generation for +worktree+ and returns its pair. The writes go in this order:
+    # the directory, the registry, the marker. A failed write takes back the directory and the
+    # entry; an interruption leaves at most a directory that no entry names, never a generation
+    # that a new instance reuses.
+    def register(worktree)
+      worktree = linked_worktree(worktree)
+      raise Error, "wt is not initialized in this repository: run 'wt init'" unless File.directory?(pairs_dir)
+
+      marker = marker_path(worktree)
+      previous = read
+      id = SecureRandom.hex(8)
+      dir = File.join(pairs_dir, id)
+      Dir.mkdir(dir, 0o700)
+      done = false
+      begin
+        Dir.mkdir(File.join(dir, "backup"), 0o700)
+        entries = previous.reject { it["worktree"] == encode(worktree) }
+        write(entries << { "id" => id, "worktree" => encode(worktree), "archives" => nil })
+        written = true
+        write_file(marker, "#{id}\n")
+        done = true
+      ensure
+        # Any failure, a Ctrl-C included: the previous generation stays the registered one.
+        unless done
+          FileUtils.rm_rf(dir)
+          write(previous) if written
+        end
+      end
+      Pair.new(id:, worktree:, dir:)
+    rescue SystemCallError => e
+      raise Error, "cannot register the worktree #{worktree}: #{e.message}"
+    end
+
+    # Runs Unison for +pair+ and returns its result. Unison starts from scratch, without a word of
+    # warning and with exit status 0, when its archives are missing or unreadable: the deletions
+    # since the last synchronization would come back (section 14, E20 and E21). So the archives must
+    # be the ones the last run left, and their fingerprint is saved after every run that ended with
+    # an exit status.
+    def synchronize(pair, paths:, simulate: false)
+      check_archives(pair)
+      # Unison saves its archives also when a signal makes it stop with 3 (E25): a signal to wt waits
+      # for the end of Unison and for the fingerprint of the archives it saved.
+      log = File.join(pair.dir, "unison.log")
+      Runner.holding_signals do
+        size = File.size?(log).to_i
+        result = @unison.sync(pair_dir: pair.dir, roots: [@repository.main_worktree, pair.worktree], paths:, simulate:)
+        settle(pair, result.status, started: File.size?(log).to_i > size)
+        result
+      end
+    end
+
+    private
+
+    # The path that Git lists for the linked worktree at +dir+. A symbolic link or a final slash is
+    # another spelling of the same worktree: compared as written, the main worktree would get a pair
+    # and one worktree two entries. Compared as bytes: a name may not be valid UTF-8. A prunable
+    # worktree is refused: if its directory was created again, Git answers there for the main worktree.
+    def linked_worktree(dir)
+      # Git paths are UTF-8 text; an argument may be binary, and the two do not mix in a message.
+      dir = dir.dup.force_encoding(Encoding::UTF_8)
+      real = File.realpath(dir).b
+      raise Error, "the main worktree has no pair: #{dir}" if real == @repository.main_worktree.b
+
+      @repository.linked_worktrees.find { it.usable? && it.path.b == real }&.path or
+        raise Error, "not a usable linked worktree of #{@repository.main_worktree}: #{dir}"
+    rescue SystemCallError => e
+      raise Error, "not a usable linked worktree of #{@repository.main_worktree}: #{e.message}"
+    end
+
+    def pair(entry)
+      Pair.new(id: entry["id"], worktree: decode(entry["worktree"]), dir: File.join(pairs_dir, entry["id"]))
+    end
+
+    # Unison names its archives after the two roots and the host name: for another main worktree it
+    # finds none and starts from scratch (E26). So the hub must be the one of the saved fingerprint.
+    def check_archives(pair)
+      entry = read.find { it["id"] == pair.id } || {}
+      moved = entry.key?("hub") && entry["hub"] != encode(@repository.main_worktree)
+      return if !moved && !entry["unverified"] && archives(pair) == (entry["archives"] || {})
+
+      reason = if entry["unverified"] then "the last run of Unison was killed without an exit status"
+               elsif moved then "the main worktree moved since the last synchronization"
+               else "the Unison archives changed or disappeared since the last synchronization"
+               end
+      raise Error, "pair #{pair.id} (#{pair.worktree}): #{reason}; recovery needed, nothing was synchronized"
+    end
+
+    # After a run with an exit status the archives are the ones Unison saved: their fingerprint is
+    # the new reference. A process killed by a signal, without one, may have written the archives
+    # halfway or the replicas without the archives: the pair stays to recovery, whatever the
+    # fingerprint says. Only a Unison killed before the first line of its log, which it writes before
+    # it reads the replicas, left everything as it was (section 14, E28).
+    def settle(pair, status, started:)
+      entries = read
+      entry = entries.find { it["id"] == pair.id } or return
+      if status
+        entry.update("archives" => archives(pair), "hub" => encode(@repository.main_worktree)).delete("unverified")
+      elsif started || archives(pair) != (entry["archives"] || {})
+        entry["unverified"] = true
+      else
+        return
+      end
+      write(entries)
+    end
+
+    # The SHA-256 of every archive of the pair, by file name.
+    def archives(pair)
+      Dir.children(pair.dir).grep(ARCHIVE).sort.to_h { [it, Digest::SHA256.file(File.join(pair.dir, it)).hexdigest] }
+    rescue SystemCallError => e
+      raise Error, "pair #{pair.id} (#{pair.worktree}): cannot read the state directory: #{e.message}; recovery needed"
+    end
+
+    # The private Git directory of a linked worktree: .git/worktrees/<name>. In a plain directory
+    # inside another worktree Git answers for the outer one (a locked worktree whose directory was
+    # created again, E17): the directory must be the top of the worktree that Git finds there.
+    def marker_path(worktree)
+      top = git_path(worktree, "--show-toplevel")
+      raise Error, "#{worktree} is not the top of a worktree: Git finds #{top} there" unless top.b == worktree.b
+
+      # The only file of wt outside .git/unison belongs in .git/worktrees/<name> (decision D4).
+      git_dir = git_path(worktree, "--absolute-git-dir")
+      unless git_dir.b.start_with?(File.join(@repository.git_common_dir, "worktrees", "").b)
+        raise Error, "the Git directory of #{worktree} is not one of a linked worktree: #{git_dir}"
+      end
+
+      File.join(git_dir, MARKER)
+    end
+
+    # The canonical path that `git rev-parse <option>` prints in +worktree+.
+    def git_path(worktree, option)
+      result = @repository.git("rev-parse", option, chdir: worktree)
+      raise Error, result.failure("cannot ask Git about #{worktree}") unless result.success?
+
+      File.realpath(result.stdout.delete_suffix("\n")).force_encoding(Encoding::UTF_8)
+    end
+
+    # The content of the marker, or nil when the worktree has none.
+    def marker(worktree)
+      File.read(marker_path(worktree))
+    rescue Errno::ENOENT
+      nil
+    rescue SystemCallError => e
+      raise Error, "cannot read the marker of #{worktree}: #{e.message}"
+    end
+
+    def read
+      return [] unless File.exist?(registry_path)
+
+      data = JSON.parse(File.read(registry_path))
+      entries = data["pairs"] if data.is_a?(Hash) && data["version"] == 1
+      unless entries.is_a?(Array) && entries.all? { entry?(it) }
+        raise Error, "#{registry_path}: invalid registry; recovery needed"
+      end
+
+      entries
+    rescue JSON::ParserError => e
+      raise Error, "#{registry_path}: invalid registry (#{e.message}); recovery needed"
+    rescue SystemCallError => e
+      raise Error, "cannot read #{registry_path}: #{e.message}"
+    end
+
+    # An entry as write leaves it: a String id and Base64 worktree, archives null or file names with
+    # their SHA-256, and the Base64 hub once a run saved its fingerprint.
+    def entry?(entry)
+      entry.is_a?(Hash) && entry["id"].is_a?(String) && entry["worktree"].is_a?(String) &&
+        (entry["archives"].nil? || (entry["archives"].is_a?(Hash) && entry["archives"].values.all?(String))) &&
+        (!entry.key?("hub") || entry["hub"].is_a?(String)) && (!entry.key?("unverified") || entry["unverified"] == true)
+    end
+
+    def write(entries)
+      write_file(registry_path, "#{JSON.pretty_generate('version' => 1, 'pairs' => entries)}\n")
+    end
+
+    # The rename makes the file appear complete or not at all.
+    def write_file(path, content)
+      temporary = "#{path}.tmp"
+      File.open(temporary, File::WRONLY | File::CREAT | File::TRUNC, 0o600) do |file|
+        file.chmod(0o600)
+        file.write(content)
+        file.flush
+        file.fsync
+      end
+      File.rename(temporary, path)
+    rescue SystemCallError => e
+      raise Error, "cannot write #{path}: #{e.message}"
+    end
+
+    # JSON text is UTF-8, and a Linux path is bytes: the registry keeps the path in Base64.
+    def encode(path) = [path.b].pack("m0")
+
+    def decode(text) = text.unpack1("m0").force_encoding(Encoding::UTF_8)
+  end
+end

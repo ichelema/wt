@@ -71,4 +71,37 @@ class RunnerTest < Minitest::Test
     assert_nil result.status
     refute_predicate result, :success?
   end
+
+  # A process that runs a slow program with Runner#run, and prints the exception that the signals
+  # raised and whether the program reached its end.
+  SIGNAL_DRIVER = <<~'RUBY'
+    require "wt"
+    ready, done = ARGV
+    begin
+      Wt::Runner.new.run("sh", "-c", 'touch "$1"; sleep 0.6; touch "$2"', "sh", ready, done)
+      puts "returned"
+    rescue SignalException => e
+      puts "#{e.class} #{e.signo} ended=#{File.exist?(done)}"
+    end
+  RUBY
+
+  # Only wt receives these signals, as from the timeout of a hook: the program goes on, and wt
+  # waits for it, then raises the first signal once, without the backtrace of the reading threads.
+  { %w[INT INT] => "Interrupt 2", %w[TERM] => "SignalException 15", %w[HUP INT] => "SignalException 1" }.each do |signals, raised|
+    define_method(:"test_#{signals.join('_').downcase}_wait_for_the_program_and_raise_once") do
+      Dir.mktmpdir("wt-runner") do |dir|
+        ready, done, err = %w[ready done err].map { File.join(dir, it) }
+        lib = File.expand_path("../../lib", __dir__)
+        pid = Process.spawn(RbConfig.ruby, "-I", lib, "-e", SIGNAL_DRIVER, ready, done, out: File.join(dir, "out"), err:)
+        sleep 0.01 until File.exist?(ready)
+        signals.each do
+          Process.kill(it, pid)
+          sleep 0.1
+        end
+        Process.wait(pid)
+
+        assert_equal ["#{raised} ended=true\n", ""], [File.read(File.join(dir, "out")), File.read(err)]
+      end
+    end
+  end
 end

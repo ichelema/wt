@@ -27,8 +27,9 @@ controllale di nuovo prima di usarle in una decisione.
   ```
 - Default gem di Ruby 4.0.7, cioè librerie consegnate dentro Ruby, da non dichiarare: `optparse`
   0.8.1, `yaml` 0.4.0, `psych` 5.3.1, `json` 2.18.0, `open3` 0.2.1, `fileutils` 1.8.0, `digest`
-  3.2.1, `tempfile` 0.3.1, `shellwords` 0.2.2, `time` 0.4.2. `require "optparse"` riesce anche con
-  `ruby --disable-gems`.
+  3.2.1, `tempfile` 0.3.1, `shellwords` 0.2.2, `time` 0.4.2, `securerandom` 0.4.1 (controllata il
+  2026-12-12: c'è anche una copia normale della stessa versione). `require "optparse"` riesce anche
+  con `ruby --disable-gems`.
 - Non sono default gem in Ruby 4.0.7: `minitest` (6.1.0), `rake` (13.4.2) e `logger` (1.7.0). Vanno
   dichiarate nel `Gemfile` o nel gemspec.
 - Per controllare una libreria guarda tutte le copie, non solo la prima:
@@ -94,6 +95,11 @@ controllale di nuovo prima di usarle in una decisione.
     file nascono: su una cartella o un file già presenti serve `File.chmod`.
   - `Dir.pwd` solleva `Errno::ENOENT` quando la directory corrente è stata cancellata.
   - `Interrupt` non è uno `StandardError`: esce da un `rescue` senza classe e ferma anche Minitest.
+  - `Thread.handle_interrupt(Object => :never)` rimanda le eccezioni di SIGINT (`Interrupt`), SIGTERM
+    e SIGHUP (`SignalException`) alla fine del blocco, anche durante `sleep` e `Process::Waiter#value`.
+    Due segnali restano in coda come due eccezioni: la seconda esce più tardi, fuori dal `rescue`.
+    `Thread.handle_interrupt(Object => :immediate) { Thread.pass }` ne solleva una alla volta, e
+    un ciclo su `Thread.pending_interrupt?` svuota la coda (`Wt::Runner.holding_signals`).
 
 ## Unison
 

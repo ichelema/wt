@@ -176,4 +176,22 @@ class ConfigTest < Minitest::Test
 
     assert_equal ["memory", "docs/notes", "CLAUDE.md", "a/b", "/abs/path", ".", "../up", "a/../b", ".."], config.paths
   end
+
+  def test_a_path_inside_another_path_of_the_list_is_dropped
+    config = load_yaml("version: 1\npaths: [memory/sub, memory, memory2, docs/a/b/, docs/a, .claude/skills, CLAUDE.md]\n")
+
+    assert_equal %w[memory memory2 docs/a .claude/skills CLAUDE.md], config.paths
+  end
+
+  def test_a_path_that_the_allowlist_rejects_by_its_shape_is_never_absorbed
+    config = load_yaml("version: 1\npaths: [memory, memory/../src, memory/.git, memory/x/../../etc, memory/sub]\n")
+
+    assert_equal %w[memory memory/../src memory/.git memory/x/../../etc], config.paths
+  end
+
+  def test_a_rejected_path_keeps_the_paths_below_it_for_the_allowlist
+    config = load_yaml("version: 1\npaths: [/abs, /abs/x, .., ../up, a/../b, a/../b/c]\n")
+
+    assert_equal ["/abs", "/abs/x", "..", "../up", "a/../b", "a/../b/c"], config.paths
+  end
 end

@@ -66,6 +66,23 @@ class InitTest < Minitest::Test
     refute_path_exists "#{@config}.tmp"
   end
 
+  def test_init_keeps_only_the_outer_path_of_two_overlapping_paths
+    FileUtils.mkdir_p(@state)
+    File.write(@config, "version: 1\npaths:\n  - memory/sub\n  - memory\n")
+
+    assert_equal [0, "wt is already initialized in #{@state}\nShared paths: memory\n", ""], wt("init", dir: @main)
+    assert_equal "/memory\n", File.read(@exclude).lines.last
+    assert_includes wt("doctor", dir: @main)[1], "ok       config: shared paths: memory\n"
+  end
+
+  def test_init_rejects_a_traversal_below_another_shared_path
+    FileUtils.mkdir_p(@state)
+    File.write(@config, "version: 1\npaths:\n  - memory\n  - memory/../src\n")
+
+    assert_equal [20, "", "wt: invalid paths in the allowlist:\n  memory/../src: has a '..' segment\n"],
+                 wt("init", dir: @main)
+  end
+
   def test_init_adds_the_shared_paths_to_info_exclude_once_and_keeps_the_other_lines
     linked = add_worktree(@main, File.join(sandbox, "linked"), "--detach")
     File.write(@exclude, "# mine\n*.log\n")
@@ -122,27 +139,27 @@ class InitTest < Minitest::Test
     refute_path_exists File.join(bare, "unison")
   end
 
-  # A hook or a cron job can start wt without a UTF-8 locale: file names are still UTF-8 bytes.
+  # A hook or a cron job can start wt without a UTF-8 locale, like WtCommand does: file names are
+  # still UTF-8 bytes.
   def test_init_and_doctor_work_with_non_ascii_paths_without_a_utf8_locale
     main = create_repo("repo ünï")
     linked = add_worktree(main, File.join(sandbox, "wörk tree"), "--detach")
     FileUtils.rm_rf(add_worktree(main, File.join(main, "trees/göne"), "--detach"))
     state = File.join(main, ".git", "unison")
-    env = { "LC_ALL" => "C" }
 
-    assert_equal [0, "Initialized wt in #{state}\n#{DEFAULT_PATHS}", ""], wt("init", dir: linked, env:)
+    assert_equal [0, "Initialized wt in #{state}\n#{DEFAULT_PATHS}", ""], wt("init", dir: linked)
 
     File.write(File.join(state, "config.yml"), "version: 1\npaths:\n  - nötes.md\n  - trees\n")
 
     assert_equal [20, "", "wt: invalid paths in the allowlist:\n  trees: contains the worktree trees/göne\n"],
-                 wt("init", dir: main, env:)
+                 wt("init", dir: main)
 
     File.write(File.join(state, "config.yml"), "version: 1\npaths:\n  - nötes.md\n")
 
-    assert_equal [0, "wt is already initialized in #{state}\nShared paths: nötes.md\n", ""], wt("init", dir: main, env:)
+    assert_equal [0, "wt is already initialized in #{state}\nShared paths: nötes.md\n", ""], wt("init", dir: main)
     assert_equal "/nötes.md\n", File.readlines(File.join(main, ".git", "info", "exclude")).last
 
-    code, out, err = wt("doctor", dir: linked, env:)
+    code, out, err = wt("doctor", dir: linked)
 
     assert_equal [0, ""], [code, err]
     assert_includes out, "ok       repository: main worktree #{main}, Git directory #{File.join(main, '.git')}\n"

@@ -1,0 +1,156 @@
+# frozen_string_literal: true
+
+require "test_helper"
+require "tmpdir"
+
+# The command line and the reading of the output, with a runner that returns a canned result.
+class UnisonUnitTest < Minitest::Test
+  FakeRunner = Struct.new(:result, :calls) do
+    def run(*command, env: {}, **)
+      calls << [command, env]
+      result
+    end
+  end
+
+  def setup
+    @pair = Dir.mktmpdir("wt-pair")
+  end
+
+  def teardown
+    FileUtils.rm_rf(@pair)
+  end
+
+  def run_unison(stderr: "", stdout: "", status: 0, simulate: false)
+    runner = FakeRunner.new(Wt::Runner::Result.new(stdout:, stderr:, status:), [])
+    result = Wt::Unison.new(runner:).sync(pair_dir: @pair, roots: %w[/hub /tree], paths: %w[memory CLAUDE.md], simulate:)
+    [result, runner.calls]
+  end
+
+  def test_every_run_has_the_state_of_the_pair_and_the_preferences_of_section_4
+    _, calls = run_unison(stderr: "Nothing to do: replicas have not changed since last sync.\n")
+    command, env = calls.first
+
+    assert_equal({ "UNISON" => @pair, "UNISONBACKUPDIR" => File.join(@pair, "backup"), "UNISONLOCALHOSTNAME" => "wt" }, env)
+    assert_equal ["unison", "/hub/", "/tree/", "-ui", "text", "-auto", "-batch", "-dumbtty", "-fastcheck", "false",
+                  "-backuplocation", "central", "-backupcurrent", "Name *", "-backup", "Name *",
+                  "-logfile", File.join(@pair, "unison.log"), "-path", "memory", "-path", "CLAUDE.md"], command
+    refute(command.any? { %w[-prefer -force -ignorearchives -ignorelocks -confirmbigdel].include?(it) })
+  end
+
+  def test_simulation_adds_nocreation_nodeletion_and_noupdate_on_both_roots
+    _, calls = run_unison(simulate: true)
+
+    assert_equal %w[-nocreation /hub/ -nodeletion /hub/ -noupdate /hub/ -nocreation /tree/ -nodeletion /tree/ -noupdate /tree/],
+                 calls.first.first.last(12)
+  end
+
+  # Without -path Unison synchronizes the whole roots: sources and .git included.
+  def test_an_empty_list_of_paths_is_refused_before_unison
+    runner = FakeRunner.new(nil, [])
+    error = assert_raises(Wt::Error) do
+      Wt::Unison.new(runner:).sync(pair_dir: @pair, roots: %w[/hub /tree], paths: [])
+    end
+
+    assert_includes error.message, "no shared paths"
+    assert_empty runner.calls
+  end
+
+  def test_a_relative_pair_directory_is_refused
+    assert_raises(Wt::Error) do
+      Wt::Unison.new(runner: FakeRunner.new(nil, [])).sync(pair_dir: "pair", roots: %w[/hub /tree], paths: ["memory"])
+    end
+  end
+
+  def test_a_summary_whose_counts_do_not_match_the_lines_is_indeterminate
+    result, = run_unison(status: 1, stderr: <<~TEXT)
+      Synchronization complete at 10:00:00  (0 items transferred, 2 skipped, 0 failed)
+        skipped: memory/a.md (contents changed on both sides)
+    TEXT
+
+    assert result.indeterminate
+    refute result.success?
+  end
+
+  def test_a_line_before_the_first_record_is_indeterminate
+    result, = run_unison(status: 1, stderr: <<~TEXT)
+      Synchronization complete at 10:00:00  (0 items transferred, 1 skipped, 0 failed)
+      something else
+        skipped: memory/a.md (contents changed on both sides)
+    TEXT
+
+    assert result.indeterminate
+  end
+
+  def test_every_nothing_to_do_sentence_is_a_complete_run
+    ["Nothing to do: replicas have not changed since last sync.",
+     "Nothing to do: replicas have been changed only in identical ways since last sync."].each do |line|
+      result, = run_unison(stderr: "Reconciling changes\n#{line}\n")
+
+      assert result.success?, line
+      refute result.indeterminate, line
+    end
+  end
+
+  def test_a_reason_with_nested_parentheses_is_read_whole
+    result, = run_unison(status: 1, stderr: <<~TEXT)
+      Synchronization complete at 10:00:00  (0 items transferred, 2 skipped, 0 failed)
+        skipped: memory/a (b).md (Error in digesting /x (copy)/memory/a (b).md)
+        skipped: memory/d (Error in scanning directory:
+      Permission denied [opendir(/x (copy)/memory/d)])
+    TEXT
+
+    refute result.indeterminate
+    assert_equal [["memory/a (b).md", "Error in digesting /x (copy)/memory/a (b).md"],
+                  ["memory/d", "Error in scanning directory: Permission denied [opendir(/x (copy)/memory/d)]"]],
+                 result.skipped
+  end
+
+  # Only the sentences proved with Unison 2.54.0 (E22, E24): another version may say something else.
+  def test_an_unknown_nothing_to_do_sentence_is_indeterminate
+    result, = run_unison(stderr: "Reconciling changes\nNothing to do: unexpected output\n")
+
+    assert result.indeterminate
+    refute result.success?
+  end
+
+  # A file name with a line break can hold the sentence: it never hides an unreadable summary.
+  def test_nothing_to_do_inside_a_file_name_does_not_hide_an_indeterminate_run
+    result, = run_unison(status: 1, stderr: <<~TEXT)
+      [BGN] Copying memory/inject
+      Nothing to do: fake.md from a to b
+      Synchronization complete at 10:00:00  (1 item transferred, 1 skipped, 0 failed)
+        skipped: memory/x (unreadable
+    TEXT
+
+    assert result.indeterminate
+    refute result.success?
+  end
+
+  def test_status_0_without_a_summary_is_indeterminate_and_never_a_success
+    result, = run_unison(status: 0, stderr: "Looking for changes\n")
+
+    assert result.indeterminate
+    refute result.success?
+  end
+
+  def test_a_killed_unison_is_never_a_success
+    result, = run_unison(status: nil, stderr: "Propagating updates\n")
+
+    assert_nil result.status
+    refute result.success?
+    assert_equal "Propagating updates", result.diagnostic
+  end
+
+  def test_a_name_with_a_line_break_and_parentheses_is_read_whole
+    result, = run_unison(status: 2, stderr: <<~TEXT, stdout: "Failed [memory/x (1).md]: Error in copying locally:\nPermission denied [open]\n")
+      Synchronization incomplete at 10:00:00  (0 items transferred, 1 skipped, 1 failed)
+        skipped: memory/a
+      b (2).md (contents changed on both sides)
+        failed: memory/x (1).md
+    TEXT
+
+    refute result.indeterminate
+    assert_equal [["memory/a\nb (2).md", "contents changed on both sides"]], result.skipped
+    assert_equal [["memory/x (1).md", "Error in copying locally: Permission denied [open]"]], result.failed
+  end
+end

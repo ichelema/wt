@@ -34,7 +34,16 @@ module Wt
       RULES.each do |key, (requirement, valid)|
         raise Error, "#{path}: #{key} #{requirement}" unless valid.call(values[key])
       end
-      new(**values, paths: values[:paths].map { normalize(it) }.uniq.freeze)
+      new(**values, paths: outermost(values[:paths].map { normalize(it) }.uniq).freeze)
+    end
+
+    # "memory/sub" next to "memory" is the same synchronization: only "memory" stays
+    # (WT_PLAN.md, section 4), so that no comparison of wt sees a file twice. A path that the
+    # allowlist rejects by its shape (absolute, "..", ".git") neither absorbs nor is absorbed:
+    # "memory/../src" is not inside "memory", and the error lists every rejected path.
+    def self.outermost(paths)
+      plain = paths.reject { it.start_with?("/") || it.split("/").any? { |part| part == ".." || part.casecmp?(".git") } }
+      paths.reject { |path| plain.include?(path) && plain.any? { path.start_with?("#{it}/") } }
     end
 
     # The safe loader accepts only basic types: no aliases, no symbols, no objects. The file is read
@@ -82,6 +91,6 @@ module Wt
       relative.empty? ? "." : relative
     end
 
-    private_class_method :read, :check_structure, :path?
+    private_class_method :read, :check_structure, :path?, :outermost
   end
 end

@@ -1,0 +1,143 @@
+# frozen_string_literal: true
+
+module Wt
+  # Runs Unison for one pair: the main worktree and one linked worktree (WT_PLAN.md, sections 3 and 4).
+  #
+  # Every run has UNISON, UNISONBACKUPDIR and the log in the directory of the pair: ~/.unison may hold
+  # the archives of other synchronizations of the user, and an archive shared by two generations of
+  # a worktree deletes files in the hub (section 14, E6c).
+  class Unison
+    # status is the exit status of Unison, or nil when a signal killed it. skipped and failed hold
+    # [path, reason] pairs; reason is nil when Unison printed none. indeterminate means that the
+    # output does not say which paths were skipped or failed.
+    Result = Data.define(:status, :complete, :aborted, :skipped, :failed, :indeterminate, :diagnostic) do
+      def success? = status == 0 && complete && !indeterminate && skipped.empty? && failed.empty?
+    end
+
+    # The preferences of section 4, without merge: the merge helper comes in phase 5. Never prefer,
+    # force, ignorearchives or ignorelocks; confirmbigdel keeps its default.
+    PREFERENCES = ["-ui", "text", "-auto", "-batch", "-dumbtty", "-fastcheck", "false",
+                   "-backuplocation", "central", "-backupcurrent", "Name *", "-backup", "Name *"].freeze
+
+    # The sentences that end a run with nothing to propagate, as proved with Unison 2.54.0 (section
+    # 14, E22 and E24). Another sentence, from another version, is not taken as a success.
+    NOTHING_TO_DO = ["Nothing to do: replicas have not changed since last sync.",
+                     "Nothing to do: replicas have been changed only in identical ways since last sync."].freeze
+    SUMMARY = /^Synchronization (complete|incomplete) at [^\n]*\((\d+) items? transferred, (\d+) skipped, (\d+) failed\)\n/
+    RECORD = /\A {2}(skipped|failed): /
+
+    def initialize(runner: Runner.new)
+      @runner = runner
+    end
+
+    # Synchronizes +paths+ (relative to the roots) between the two +roots+. With +simulate+ nothing
+    # is created, deleted or updated on either side (section 14, E11): the pending changes come back
+    # as skipped paths. Unison still rewrites its archives.
+    def sync(pair_dir:, roots:, paths:, simulate: false)
+      unless pair_dir.start_with?("/") && File.directory?(pair_dir)
+        raise Error, "the state directory of the pair is missing: #{pair_dir}"
+      end
+      # Without a -path Unison synchronizes the whole roots (WT_PLAN.md, section 4).
+      raise Error, "no shared paths to synchronize" if paths.empty?
+
+      # Unison drops the white space at the end of a root, and would synchronize another directory
+      # (section 14, E23): the final slash keeps the name whole.
+      roots = roots.map { "#{it.delete_suffix('/')}/" }
+      command = ["unison", *roots, *PREFERENCES, "-logfile", File.join(pair_dir, "unison.log"),
+                 *paths.flat_map { ["-path", it] }]
+      command.concat(roots.flat_map { ["-nocreation", it, "-nodeletion", it, "-noupdate", it] }) if simulate
+      # The archive names depend on the host name too (E26): a fixed one survives a renamed host.
+      env = { "UNISON" => pair_dir, "UNISONBACKUPDIR" => File.join(pair_dir, "backup"), "UNISONLOCALHOSTNAME" => "wt" }
+      # Unison reads the current directory at start, and stops with 3 when it is gone.
+      parse(@runner.run(*command, chdir: pair_dir, env:))
+    end
+
+    private
+
+    # Unison prints file names as raw bytes, so the output is read as bytes. The summary and the
+    # skipped and failed lines go to stderr; the reason of a failure goes to stdout.
+    def parse(run)
+      err = run.stderr.b
+      out = run.stdout.b
+      summary = SUMMARY.match(err)
+      skipped, failed, unread = summary ? records(summary.post_match) : [[], [], false]
+      # The sentence ends a run without a summary. Anywhere else it may be part of a file name.
+      last = err.lines.reject { it.strip.empty? }.last.to_s.chomp
+      nothing = !summary && run.status == 0 && NOTHING_TO_DO.include?(last)
+      # A finished run says what it did: nothing to do, or a summary whose counts match the lines
+      # that follow it. Otherwise wt cannot tell which paths were synchronized.
+      indeterminate = if nothing then false
+                      elsif summary then unread || [skipped.size, failed.size] != [summary[3].to_i, summary[4].to_i]
+                      else [0, 1, 2].include?(run.status)
+                      end
+      Result.new(
+        status: run.status,
+        complete: nothing || summary&.[](1) == "complete",
+        aborted: err.include?("Aborting...") || out.include?("Aborting..."),
+        skipped:,
+        failed: failed.map { [it, failure_reason(out, it)] },
+        indeterminate:,
+        diagnostic: diagnostic(err, out)
+      )
+    end
+
+    # A line that does not start a record continues the name of the previous one: a file name may
+    # contain a line break. Returns the skipped records, the failed paths and whether a line was unreadable.
+    def records(text)
+      entries = []
+      unread = false
+      text.each_line(chomp: true) do |line|
+        if (start = RECORD.match(line))
+          entries << [start[1], start.post_match]
+        elsif entries.empty?
+          unread = true
+        else
+          entries.last[1] = "#{entries.last[1]}\n#{line}"
+        end
+      end
+      skipped = entries.select { it[0] == "skipped" }.map { skipped_entry(it[1]) }
+      failed = entries.select { it[0] == "failed" }.map { utf8(it[1]) }
+      unread ||= skipped.any?(&:nil?)
+      [skipped.compact, failed, unread]
+    end
+
+    # "memory/a (b).md (contents changed on both sides)": the reason is the parenthesis that closes
+    # at the end. It can hold parentheses and a line break of its own: "(Error in scanning
+    # directory:\nPermission denied [opendir(/x (copy)/memory/d)])". Returns nil when it does not open.
+    def skipped_entry(text)
+      return unless text.end_with?(")")
+
+      depth = 0
+      (text.size - 1).downto(1) do |index|
+        depth += { ")" => 1, "(" => -1 }.fetch(text[index], 0)
+        next unless depth.zero?
+        return unless text[index - 1] == " "
+
+        return [utf8(text[0...(index - 1)]), utf8(text[(index + 1)...-1].tr("\n", " "))]
+      end
+      nil
+    end
+
+    # "Failed [memory/a.md]: Error in copying locally:\nPermission denied [...]"
+    def failure_reason(out, path)
+      marker = "Failed [#{path.b}]: "
+      start = out.index(marker) or return nil
+      lines = out[(start + marker.size)..].lines(chomp: true)
+      reason = lines.first.to_s
+      reason = "#{reason} #{lines[1]}" if reason.end_with?(":") && lines[1]
+      utf8(reason.strip)
+    end
+
+    # The lines that say why Unison stopped, with the line that follows one ending in ":" (the
+    # cause). Never the content of a file: Unison does not print it.
+    def diagnostic(err, out)
+      all = (err + out).split(/[\r\n]+/)
+      lines = all.each_index.select { all[it].match?(/\A(Fatal error|Error|Aborting)/) }
+                 .map { all[it].end_with?(":") && all[it + 1] ? "#{all[it]} #{all[it + 1]}" : all[it] }
+      lines = err.lines.last(1) if lines.empty?
+      utf8(lines.map(&:strip).join("\n"))
+    end
+
+    def utf8(bytes) = bytes.dup.force_encoding(Encoding::UTF_8)
+  end
+end

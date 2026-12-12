@@ -120,7 +120,7 @@ contenuto di `.git/unison/`. I fatti già provati su Unison, Git e gli hook sono
 
 ## 5. Prove della fase 2: lo script `fase2.sh`
 
-`fase2.sh`, in questa cartella, contiene le 108 prove del lotto della fase 2 (PR #2) su `wt init`,
+`fase2.sh`, in questa cartella, contiene le 110 prove del lotto della fase 2 (PR #2, due aggiunte nella fase 3) su `wt init`,
 `wt doctor` e sulla CLI comune. Ogni prova ha l'esito atteso: lo script stampa una riga `ok` per
 prova, la cattura intera solo quando l'esito è diverso, e alla fine la riga `TOTALE`. Rieseguilo a
 ogni verify, dopo il passo 1: mostra le regressioni sui comandi già consegnati.
@@ -128,7 +128,7 @@ ogni verify, dopo il passo 1: mostra le regressioni sui comandi già consegnati.
 ```bash
 RB=$(dirname "$(mise which ruby)")
 bash .claude/skills/verify/fase2.sh "$V" "$RB" > "$V/fase2.log" 2>&1
-ugrep -a -v '^ok  ' "$V/fase2.log"   # atteso: i titoli dei gruppi e «TOTALE: 108 prove, 108 ok»
+ugrep -a -v '^ok  ' "$V/fase2.log"   # atteso: i titoli dei gruppi e «TOTALE: 110 prove, 110 ok, 0 con problemi»
 ```
 
 | Gruppo | Che cosa prova |
@@ -150,7 +150,35 @@ con le stesse funzioni `check` ed `expect`. Scrivi lo script nel worktree del lo
 prima prova: dopo un fix le prove si ripetono tutte, e uno script nella cartella temporanea si
 perde.
 
+## 6. Prove della fase 3: lo script `fase3.sh`
+
+`fase3.sh` prova il motore di sincronizzazione sulla gem installata. Nel lotto 3a (PR #3) il motore
+non ha ancora un comando: lo script scrive in `$V/driver.rb` un programma che carica la gem con
+`require "wt"`, come farà `wt sync`, e guida `Wt::Pairs` con l'ambiente di `env -i`. Si esegue dopo
+`fase2.sh`, sulla stessa installazione:
+
+```bash
+bash .claude/skills/verify/fase3.sh "$V" "$RB" > "$V/fase3.log" 2>&1
+ugrep -a -v '^ok  ' "$V/fase3.log"   # atteso: i titoli dei gruppi e la riga TOTALE senza problemi
+```
+
+| Gruppo | Che cosa prova |
+|---|---|
+| A, B | La gem contiene il motore; percorsi sovrapposti ridotti da `wt init` e `wt doctor` (E19) |
+| C, D | Registrazione, marcatore, permessi, prima sincronizzazione, propagazione nei due sensi |
+| E | Conflitto (codice Unison 1), modifiche identiche, simulazione senza scritture |
+| F, G | T19: archivi spariti, corrotti o vuoti fermano con 20 prima di Unison; `confirmbigdel` non blocca la coppia |
+| H | Worktree ricreato sullo stesso percorso: generazione nuova, unione senza cancellazioni (E6c) |
+| I | Nomi di worktree con spazio, tabulazione o a capo finale, a capo nel nome, non UTF-8 (E23) |
+| J, K | Errori di stato con 20; `HOME` di prova vuota e `~/.unison` invariato |
+
+Quando arriva `wt sync` (ICH-707), le prove passano dal programma al comando.
+
 ## Trappole
+
+- Ogni script di fase lavora in una sua sottocartella di `$V` (`fase3.sh` usa `$V/f3`): gli script
+  girano sulla stessa installazione, e un repository lasciato da `fase2.sh` in `$V/repo` falsa le
+  prove successive.
 
 - Prova ogni comando anche senza locale (`env -i`, come fa `run`) e in un percorso con caratteri
   non ASCII e con un nome che non è UTF-8 (`$'caf\xE9 repo'`): la suite gira con il locale UTF-8

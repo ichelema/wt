@@ -111,8 +111,12 @@ check "version diversa da 1" 20 "version must be 1" "$R" init
 printf 'version: 1\npaths: [../x, /etc, .git/hooks, .]\n' > "$U/config.yml"
 check "quattro percorsi vietati, tutti elencati" 20 ".: is the whole repository" "$R" init
 expect "elenco completo dei rifiuti" test "$(grep -c -E "segment|absolute|whole" "$V/err")" = 4
+# Since the phase 3 (E19) link/x next to link is the same path as link: only link is checked.
 ln -s memory "$R/link"; printf 'version: 1\npaths: [link, link/x]\n' > "$U/config.yml"
-check "symlink nella allowlist" 20 "link/x: is inside the symbolic link link" "$R" init
+check "symlink nella allowlist" 20 "link: is a symbolic link" "$R" init
+expect "link/x assorbito da link" bash -c "! grep -q 'link/x' '$V/err'"
+printf 'version: 1\npaths: [link/x]\n' > "$U/config.yml"
+check "percorso dentro un symlink" 20 "link/x: is inside the symbolic link link" "$R" init
 cp "$V/config.saved" "$U/config.yml"
 grep -v '^/memory$' "$X" > "$V/exclude.new"; cp "$V/exclude.new" "$X"
 check "doctor segnala la riga mancante" 20 "has no /memory: run 'wt init'" "$R" doctor

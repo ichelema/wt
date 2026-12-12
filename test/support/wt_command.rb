@@ -1,25 +1,66 @@
 # frozen_string_literal: true
 
+require "fileutils"
 require "open3"
 require "rbconfig"
+require_relative "git_sandbox"
 
 # Runs the real exe/wt of this checkout as a separate process, like a user or a hook does.
+# Include it with GitSandbox, which provides the sandbox and its HOME.
 module WtCommand
   ROOT = File.expand_path("../..", __dir__)
 
   # Returns [exit status, stdout, stderr].
   def wt(*args, dir:, env: {})
-    stdout, stderr, status = Open3.capture3(env, RbConfig.ruby, "-I", File.join(ROOT, "lib"),
-                                            File.join(ROOT, "exe", "wt"), *args, chdir: dir)
+    run_clean(*wt_command(*args), dir:, env:)
+  end
+
+  # Runs +command+ with the variables of clean_env and +env+ alone, like a hook or a cron job that
+  # starts wt: nothing of the test process (locale, HOME, PATH, Bundler) reaches it. A nil value in
+  # +env+ removes the variable. Returns [exit status, stdout, stderr].
+  def run_clean(*command, dir:, env: {})
+    stdout, stderr, status = Open3.capture3(clean_env.merge(env), *command, chdir: dir, unsetenv_others: true)
     [status.exitstatus, stdout, stderr]
+  end
+
+  def clean_env
+    GitSandbox::GIT_ENV.merge(
+      "LC_ALL" => "C",
+      "HOME" => home,
+      "PATH" => clean_path,
+      "GIT_CEILING_DIRECTORIES" => sandbox,
+      # Dir.mktmpdir reads it.
+      "TMPDIR" => ENV.fetch("TMPDIR", nil)
+    )
+  end
+
+  # The shell enters +dir+, removes it, then becomes wt.
+  def wt_in_a_removed_directory(dir, *args, env: {}) = in_a_removed_directory(dir, *wt_command(*args), env:)
+
+  # The shell enters +dir+, removes it, then becomes +command+.
+  def in_a_removed_directory(dir, *command, env: {})
+    FileUtils.mkdir_p(dir)
+    run_clean("/bin/sh", "-c", 'cd "$1" && rmdir "$1" && shift && exec "$@"', "sh", dir, *command, dir: sandbox, env:)
   end
 
   # A PATH that contains only the given programs, to simulate a missing dependency.
   def path_with_only(dir, *programs)
-    programs.each do |program|
-      source = ENV.fetch("PATH").split(File::PATH_SEPARATOR).map { File.join(it, program) }.find { File.executable?(it) }
-      File.symlink(source, File.join(dir, program))
-    end
+    programs.each { File.symlink(find_program(it), File.join(dir, it)) }
     dir
+  end
+
+  private
+
+  # The directories of Ruby, Git and Unison: no other program of the user is found.
+  def clean_path
+    dirs = [RbConfig.ruby, *%w[git unison].filter_map { find_program(it) }].map { File.dirname(it) }
+    dirs.uniq.join(File::PATH_SEPARATOR)
+  end
+
+  def wt_command(*args) = [RbConfig.ruby, "-I", File.join(ROOT, "lib"), File.join(ROOT, "exe", "wt"), *args]
+
+  # The first executable +program+ in the PATH of the test process, or nil.
+  def find_program(program)
+    ENV.fetch("PATH").split(File::PATH_SEPARATOR).map { File.join(it, program) }.find { File.executable?(it) }
   end
 end
