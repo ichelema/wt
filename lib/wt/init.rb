@@ -11,15 +11,10 @@ module Wt
 
     Result = Data.define(:state_dir, :created, :paths)
 
-    def initialize(dir: nil, runner: Runner.new)
-      @dir = dir
-      @runner = runner
-    end
-
     def run
       # Dir.pwd raises when the current directory was removed: it is read here, where the error is reported.
-      repository = Repository.discover(@dir || Dir.pwd, runner: @runner)
-      Dependencies.unison_version(@runner)
+      repository = Repository.discover(Dir.pwd)
+      Dependencies.unison_version(repository.runner)
       # Everything is checked once before the first write, so a rejected path leaves no state behind,
       # and once more under the lock, which is the check the writes rely on.
       config = checked_config(repository)

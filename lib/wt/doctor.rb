@@ -9,14 +9,10 @@ module Wt
       def failed? = status == "failed"
     end
 
-    def initialize(dir: nil, runner: Runner.new)
-      @dir = dir
-      @runner = runner
-    end
-
     # Returns the checks in the order they ran.
     def run
       @checks = []
+      @runner = Runner.new
       add("ruby", "ok", RUBY_VERSION)
       git = guard("git") { add("git", "ok", Dependencies.git_version(@runner)) }
       guard("unison") { check_unison }
@@ -49,7 +45,7 @@ module Wt
 
     def check_repository
       # Dir.pwd raises when the current directory was removed: here the error becomes a failed check.
-      repository = Repository.discover(@dir || Dir.pwd, runner: @runner)
+      repository = Repository.discover(Dir.pwd, runner: @runner)
       add("repository", "ok", "main worktree #{repository.main_worktree}, Git directory #{repository.git_common_dir}")
       repository
     end
