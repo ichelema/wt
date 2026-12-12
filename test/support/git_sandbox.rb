@@ -1,0 +1,66 @@
+# frozen_string_literal: true
+
+require "fileutils"
+require "open3"
+require "tmpdir"
+
+# Real Git repositories in a temporary directory. Include it in a test class.
+module GitSandbox
+  # The code under test inherits the environment of the test process. Without these variables Git
+  # would read the configuration of the user and, when the suite runs inside a Git hook or
+  # `git rebase --exec`, GIT_DIR would point every command at the repository of the user.
+  `git rev-parse --local-env-vars`.split.each { ENV.delete(it) }
+  ENV.update(
+    "GIT_CONFIG_GLOBAL" => File::NULL,
+    "GIT_CONFIG_NOSYSTEM" => "1",
+    "GIT_AUTHOR_NAME" => "wt test",
+    "GIT_AUTHOR_EMAIL" => "wt@example.com",
+    "GIT_COMMITTER_NAME" => "wt test",
+    "GIT_COMMITTER_EMAIL" => "wt@example.com"
+  )
+
+  # The canonical root of the temporary files of one test. Git does not look for a repository
+  # above it: a directory without a repository stays without one wherever TMPDIR is.
+  def sandbox
+    @sandbox ||= File.realpath(Dir.mktmpdir("wt-test")).tap { ENV["GIT_CEILING_DIRECTORIES"] = it }
+  end
+
+  def teardown
+    FileUtils.rm_rf(@sandbox) if @sandbox
+    super
+  end
+
+  def git(dir, *args)
+    stdout, stderr, status = Open3.capture3("git", *args, chdir: dir)
+    raise "git #{args.join(' ')} failed in #{dir}: #{stderr}" unless status.success?
+
+    stdout
+  end
+
+  # A repository on the branch main with one empty commit, so that worktrees can be added.
+  def create_repo(name = "main")
+    path = File.join(sandbox, name)
+    git(sandbox, "init", "-q", "-b", "main", path)
+    git(path, "commit", "-q", "--allow-empty", "-m", "initial commit")
+    path
+  end
+
+  def write_file(dir, relative, content = "")
+    path = File.join(dir, relative)
+    FileUtils.mkdir_p(File.dirname(path))
+    File.write(path, content)
+    path
+  end
+
+  def commit_file(repo, relative, content = "")
+    write_file(repo, relative, content)
+    git(repo, "add", "--", relative)
+    git(repo, "commit", "-q", "-m", "add #{relative}")
+  end
+
+  # options go before the path: "--detach", or "-b" and a branch name.
+  def add_worktree(repo, path, *options)
+    git(repo, "worktree", "add", "-q", *options, path)
+    path
+  end
+end
