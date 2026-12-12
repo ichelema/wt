@@ -44,11 +44,15 @@ progetto in [memory/indice.md](memory/indice.md).
      (T17);
    - due percorsi condivisi sovrapposti (`memory` e `memory/sub`): prova come Unison tratta due
      `-path` sovrapposti e scrivi l'esito nella sezione 14.
-4. Poi esegui il passo 0 del workflow per il terzo lotto: spiega le issue all'utente e chiedi come
-   comporre il lotto. Proponi il comando del passo 1 e fermati.
+4. Poi esegui il passo 0 del workflow per il terzo lotto: spiega le issue all'utente e proponi due
+   lotti da due issue (regola «Dimensione del lotto» di `CLAUDE.md`): prima le issue 1 e 2, poi le
+   issue 3 e 4. Proponi il comando del passo 1 e fermati.
 5. Il verify del lotto usa la skill del progetto `.claude/skills/verify/`: riesegui `fase2.sh` per
-   le regressioni e aggiungi uno script per i comandi della fase 3. Dalla fase 3 ogni `unison`
-   lanciato a mano ha la variabile `UNISON` puntata nella cartella temporanea.
+   le regressioni e scrivi `fase3.sh` nel worktree del lotto, dentro la PR. Dalla fase 3 ogni
+   `unison` lanciato a mano ha la variabile `UNISON` puntata nella cartella temporanea.
+6. Regole nuove di `CLAUDE.md` dal 2026-12-12, da applicare dal terzo lotto: «Ambiente ostile»,
+   «Causa prima del fix», «Prove e decisioni subito», «Verify», lo script
+   `.claude/scripts/red-green.sh` nella regola «Test» e la regola di arresto nella regola «Review».
 
 ## Decisioni che servono all'utente
 

@@ -1,3 +1,5 @@
 .claude/settings.local.json
 .claude/worktrees/
+# Temporary files of a review worktree: ignored, so that `git worktree remove` deletes them.
+.review-tmp/
 *.gem

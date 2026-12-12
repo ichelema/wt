@@ -17,7 +17,8 @@ sono in [memory/indice.md](memory/indice.md). Le issue sono nel progetto Linear 
 | `hindsight.config.json` | Missioni, mental model e pagine del bank Hindsight del progetto |
 | `.mcp.json` | Server MCP del progetto: Context7 |
 | `.claude/rules/context7.md` | Quando usare Context7: solo per Ruby |
-| `.claude/skills/` | Skill del progetto: `context7-mcp` (documentazione di Ruby), `hindsight-wt` (retain e reflect), `verify` (ricetta del passo `2_work-verify`) |
+| `.claude/skills/` | Skill del progetto: `context7-mcp` (documentazione di Ruby), `hindsight-wt` (retain e reflect), `verify` (ricetta del passo `2_work-verify`, con lo script delle prove di ogni fase) |
+| `.claude/scripts/red-green.sh` | Prova che un fix parte da un test che fallisce: esegue i test sul codice di partenza e sul checkout (regola «Test») |
 | `.claude/settings.json` | Hook di avvio: ricorda la sezione «Come riprendere il lavoro» |
 | `.claude/worktrees/` | Worktree del workflow: dei lotti, creati da `1_create-worktree`, e delle review (`review+…`, temporanei e senza branch) |
 | `exe/`, `lib/`, `test/` | Codice della gem. Nascono nella fase 1: la struttura è in `WT_PLAN.md`, sezione 10 |
@@ -68,7 +69,7 @@ il nome del worktree (`<prefisso>+<ID-numeri>`).
 | 2 | `/trinity:workflow:2_work-issue <ID...>` | Porta le issue a In Progress, scrive il piano, implementa e apre la PR, senza merge |
 | 3 | `/trinity:workflow:2_work-simplify <ID...>` | Semplifica il codice della PR |
 | 4 | `/trinity:workflow:2_work-verify <ID...>` | Prova la PR sulla superficie: i comandi di `wt` in un repository temporaneo, con Git e Unison reali |
-| 5 | `/trinity:workflow:3_independent-review <ID...> [hard\|soft]` | Review avversaria in sola lettura: reviewer e modelli sono quelli che indica il comando. Con dei finding, correggi quelli che sceglie l'utente, poi chiedi all'utente di rilanciare lo stesso comando per la review mirata |
+| 5 | `/trinity:workflow:3_independent-review <ID...> [hard\|soft]` | Review avversaria in sola lettura: reviewer e modelli sono quelli che indica il comando. Con dei finding, correggi quelli che sceglie l'utente; la regola «Review» dice quando serve rilanciare lo stesso comando per la review mirata |
 | 6 | `/trinity:workflow:4_review-fix-loop <ID...>` | Al posto della review mirata, se l'utente lo sceglie: due review in parallelo e fix in al massimo 3 round |
 | 7 | Merge della PR | Lo fa l'utente, alle condizioni della regola «Merge» |
 | 8 | `/trinity:workflow:5_remove-worktree <prefisso>+<ID-numeri>` | Rimuove worktree e branch; poi esegui «Chiusura dopo il merge» |
@@ -85,6 +86,10 @@ il nome del worktree (`<prefisso>+<ID-numeri>`).
   bank lette, di solito «Decisions» e «Conventions». Copia questi fatti nel prompt dei subagenti.
 - **Un lotto alla volta**: ogni lotto parte da `master` aggiornato, dopo il merge del lotto
   precedente. Non passare alla fase successiva se i test della fase corrente falliscono.
+- **Dimensione del lotto**: al passo 0 proponi lotti di al massimo due issue. Un lotto più grande
+  richiede una scelta esplicita dell'utente: una PR grande allunga ogni review e lascia più fix
+  senza una nuova review (il lotto della fase 2 aveva quattro issue, oltre 2100 righe e 17 finding
+  in due review).
 - **Requisiti**: non cambiare i requisiti di `WT_PLAN.md` e non aggiungere funzioni non richieste.
   Un lotto tocca solo il codice delle sue issue. Se un requisito o un acceptance criterion si
   rivela sbagliato o impossibile, fermati e proponi all'utente il testo nuovo; dopo la conferma
@@ -95,7 +100,27 @@ il nome del worktree (`<prefisso>+<ID-numeri>`).
   una riga, con la fonte.
 - **Test**: Minitest. Ogni lotto esegue i test di accettazione della sua fase (`T01`–`T38`) in
   `test/integration/`, con Git e Unison reali, in cartelle temporanee. Un test non tocca mai un
-  progetto dell'utente né `~/.unison`. Un fix parte da un test che fallisce sul codice attuale.
+  progetto dell'utente né `~/.unison`. Un fix parte da un test che fallisce sul codice attuale:
+  prima del commit del fix esegui dalla radice del worktree
+  `bash .claude/scripts/red-green.sh <ref di partenza> <file di test...>`, e crea il commit solo
+  con `PASS`. Il ref di partenza è lo SHA recensito, oppure l'ultimo commit prima del fix.
+- **Ambiente ostile**: un comando che legge percorsi ha un test per ognuno di questi casi, già nel
+  piano di `2_work-issue`: `exe/wt` avviato senza locale (`LC_ALL=C`), percorso non ASCII, nome
+  che non è UTF-8, directory corrente cancellata, variabili di Git ereditate (`GIT_DIR`), worktree
+  annidato in un altro worktree, submodule. La suite gira nel locale UTF-8 dell'utente: senza
+  questi test i difetti compaiono solo nel verify o in review.
+- **Causa prima del fix**: prima di correggere un problema del verify o un finding della review
+  scrivi in una riga il meccanismo, cioè quale codice produce il difetto e perché. Correggi nel
+  punto in cui il difetto nasce, per tutta la classe degli input, non nel punto in cui il sintomo
+  appare. Se un fix precedente ha già toccato lo stesso difetto, il punto della causa è quel fix.
+- **Prove e decisioni subito**: non aspettare la chiusura del lotto. Una prova nuova su Unison, su
+  Git o sugli hook entra nella sezione 14 di `WT_PLAN.md` nel worktree del lotto, nello stesso
+  commit del codice o del fix che la usa. Un comportamento provato di Ruby entra in
+  `memory/ambiente.md` allo stesso modo. Una decisione dell'utente entra in `memory/decisioni.md`
+  e in un commento sulla issue nel turno in cui l'utente la prende.
+- **Verify**: lo script delle prove di una fase nasce in `.claude/skills/verify/fase<N>.sh`, nel
+  worktree del lotto, ed entra nella PR. Riesegui a ogni verify anche gli script delle fasi
+  precedenti.
 - **Prima della PR e dopo ogni round di fix della review**: la suite completa dei test passa. Il
   comando nasce con il `Rakefile` nella fase 1: scrivilo in [memory/ambiente.md](memory/ambiente.md)
   quando esiste. Il progetto non ha ancora una CI: quando una issue la aggiunge, aggiorna questa
@@ -115,7 +140,10 @@ il nome del worktree (`<prefisso>+<ID-numeri>`).
   aperto della review. Il merge lo esegue l'utente: `gh pr merge <n> --merge`.
 - **Review**: `4_review-fix-loop` crea le issue dei finding residui senza chiedere: in questo
   progetto chiedi prima la conferma all'utente. Un difetto nuovo trovato in review diventa una
-  issue nuova in Backlog, con la conferma dell'utente.
+  issue nuova in Backlog, con la conferma dell'utente. Dopo i fix di una review con almeno un
+  finding MEDIUM, HIGH o BLOCKER proponi la review mirata. Dopo i fix di una review con soli
+  finding LOW non proporre un'altra review: se valgono le condizioni della regola «Merge», chiedi
+  il merge, e scrivi nel commento sulla PR quali commit non hanno avuto una review.
 - **Azioni esterne**: creare un repository su GitHub, fare il merge di una PR, pubblicare la gem,
   cambiare le impostazioni dell'utente o scrivere in un bank Hindsight che non è quello del progetto
   richiedono la conferma esplicita dell'utente. Il push dei branch dei lotti e l'apertura delle PR
@@ -135,10 +163,11 @@ che l'utente li chieda. Prima controlla che il checkout principale sia su `maste
 
 1. Esegui su `master` la suite completa. Controlla in Linear che le issue del lotto siano a Done,
    oppure nello stato scelto con l'utente.
-2. Scrivi le decisioni dell'utente del lotto in un commento sulla issue Linear e in
-   [memory/decisioni.md](memory/decisioni.md). Scrivi l'esito di review e verify in un commento
-   sulla PR. Scrivi le lezioni durevoli nel file del tema in `memory/` e le prove nuove nella
-   sezione 14 di `WT_PLAN.md`.
+2. Controlla che le decisioni dell'utente del lotto siano in un commento sulla issue Linear e in
+   [memory/decisioni.md](memory/decisioni.md), e che le prove nuove siano nella sezione 14 di
+   `WT_PLAN.md` (regola «Prove e decisioni subito»): scrivi quelle che mancano. Scrivi l'esito di
+   review e verify in un commento sulla PR. Scrivi le lezioni durevoli nel file del tema in
+   `memory/`.
 3. Fai il retain in Hindsight, con il formato di `.claude/skills/hindsight-wt/SKILL.md`.
 4. Riscrivi `handoff.md` (sezione «Come scrivere handoff.md»).
 

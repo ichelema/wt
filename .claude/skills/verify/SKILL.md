@@ -22,7 +22,9 @@ repository, senza Bundler. Ricetta provata il 2026-12-12 con Ruby 4.0.7, RubyGem
 - Non toccare un progetto dell'utente, `~/.unison` o `~/.claude/`. Dalla fase 3, ogni `unison`
   lanciato a mano per controllare uno stato ha la variabile `UNISON` puntata dentro la cartella
   temporanea (`CLAUDE.md`, regola «Unison»).
-- Non modificare file nel worktree: catture e log vanno nella cartella temporanea.
+- Non modificare file nel worktree: catture e log vanno nella cartella temporanea. L'unica
+  eccezione è lo script delle prove della fase, `.claude/skills/verify/fase<N>.sh`: nasce nel
+  worktree ed entra nella PR (`CLAUDE.md`, regola «Verify»).
 - Il tool Bash non conserva variabili e funzioni da una chiamata all'altra. Esegui i passi 1–3 in
   una sola chiamata. Altrimenti annota il valore di `$V` dopo il primo blocco, e ripeti in testa a
   ogni chiamata successiva `V=<valore>` e il blocco di `RB` e `run` del passo 2. Senza `V` i
@@ -143,8 +145,10 @@ ugrep -a -v '^ok  ' "$V/fase2.log"   # atteso: i titoli dei gruppi e «TOTALE: 1
 Lo script non controlla `~/.unison`: confronta a mano la data di modifica prima e dopo
 (`stat -c %y ~/.unison`).
 
-Per un comando nuovo aggiungi le prove a uno script della sua fase con le stesse funzioni `check`
-ed `expect`. Tieni lo script fino al `PASS`: dopo un fix le prove si ripetono tutte.
+Per un comando nuovo scrivi le prove nello script della sua fase, `fase<N>.sh` in questa cartella,
+con le stesse funzioni `check` ed `expect`. Scrivi lo script nel worktree del lotto prima della
+prima prova: dopo un fix le prove si ripetono tutte, e uno script nella cartella temporanea si
+perde.
 
 ## Trappole
 
