@@ -83,6 +83,33 @@ class PairsTest < Minitest::Test
     assert_equal "other\n", File.read(File.join(@main, "memory/other.md"))
   end
 
+  # A symbolic link is another spelling of the same directory: the identity is the path that Git lists.
+  def test_a_worktree_is_known_by_its_path_in_git_whatever_the_spelling
+    link = File.join(sandbox, "link")
+    File.symlink(sandbox, link)
+    error = assert_raises(Wt::Error) { pairs.register(File.join(link, "repo")) }
+
+    assert_includes error.message, "the main worktree has no pair"
+    refute_path_exists File.join(@main, ".git", "wt-pair-id")
+    pair = pairs.register(File.join(link, "tree"))
+
+    assert_equal @tree, pair.worktree
+    assert_equal pair, pairs.find(@tree)
+    assert_equal pair, pairs.find(File.join(link, "tree/"))
+    assert_equal [[@tree].pack("m0")], registry["pairs"].map { it["worktree"] }
+  end
+
+  def test_a_directory_that_is_not_a_worktree_of_the_repository_is_refused
+    other = FileUtils.mkdir_p(File.join(sandbox, "plain")).first
+    [other, File.join(sandbox, "missing"), File.join(@main, "memory")].each do |dir|
+      error = assert_raises(Wt::Error, dir) { pairs.register(dir) }
+
+      assert_equal 20, error.exit_code
+      assert_raises(Wt::Error, dir) { pairs.find(dir) }
+    end
+    assert_empty Dir.children(File.join(@state, "pairs"))
+  end
+
   def test_the_main_worktree_has_no_pair_and_registration_needs_wt_init
     assert_raises(Wt::Error) { pairs.register(@main) }
 

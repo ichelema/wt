@@ -31,6 +31,7 @@ module Wt
 
     # The pair of +worktree+, or nil when the worktree is not the registered instance.
     def find(worktree)
+      worktree = linked_worktree(worktree)
       entry = read.find { it["worktree"] == encode(worktree) }
       pair(entry) if entry && marker(worktree) == "#{entry['id']}\n"
     end
@@ -39,7 +40,7 @@ module Wt
     # the directory, the registry, the marker. An interruption leaves at most a directory that no
     # entry names, never a generation that a new instance reuses.
     def register(worktree)
-      raise Error, "the main worktree has no pair: #{worktree}" if worktree == @repository.main_worktree
+      worktree = linked_worktree(worktree)
       raise Error, "wt is not initialized in this repository: run 'wt init'" unless File.directory?(pairs_dir)
 
       id = SecureRandom.hex(8)
@@ -66,6 +67,19 @@ module Wt
     end
 
     private
+
+    # The path that Git lists for the linked worktree at +dir+. A symbolic link or a final slash is
+    # another spelling of the same worktree: compared as written, the main worktree would get a pair
+    # and one worktree two entries. Compared as bytes: a name may not be valid UTF-8.
+    def linked_worktree(dir)
+      real = File.realpath(dir).b
+      raise Error, "the main worktree has no pair: #{dir}" if real == @repository.main_worktree.b
+
+      @repository.linked_worktrees.find { it.path.b == real }&.path or
+        raise Error, "not a linked worktree of #{@repository.main_worktree}: #{dir}"
+    rescue SystemCallError => e
+      raise Error, "not a linked worktree of #{@repository.main_worktree}: #{e.message}"
+    end
 
     def pair(entry)
       Pair.new(id: entry["id"], worktree: decode(entry["worktree"]), dir: File.join(pairs_dir, entry["id"]))
