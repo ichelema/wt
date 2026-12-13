@@ -159,7 +159,9 @@ module Wt
 
     def self.exists?(file) = File.exist?(file) || File.symlink?(file)
 
-    # The rename makes the file appear complete or not at all.
+    # Writes +content+ with +mode+ through <path>.tmp: the rename makes the file appear complete or
+    # not at all, and the mode is set again on a temporary file left by an earlier attempt. Init
+    # writes config.yml with it too.
     def self.write(path, content, mode)
       temporary = "#{path}.tmp"
       File.write(temporary, content, perm: mode)
@@ -167,7 +169,6 @@ module Wt
       File.rename(temporary, path)
     end
 
-    private_class_method :action, :writes_hook?, :own_hook?, :target, :hooks_path, :adapter_current?, :runs_line?, :exists?,
-      :write
+    private_class_method :action, :writes_hook?, :own_hook?, :target, :hooks_path, :adapter_current?, :runs_line?, :exists?
   end
 end

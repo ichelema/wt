@@ -42,14 +42,11 @@ module Wt
       Result.new(state_dir: repository.state_dir, created:, paths: config.paths, hook: Hook.install(repository))
     end
 
-    # Writes config.yml only when it is missing. The rename makes the file appear complete or not at all.
+    # Writes config.yml only when it is missing.
     def write_config(path, config)
       return false if File.exist?(path)
 
-      temporary = "#{path}.tmp"
-      File.write(temporary, YAML.dump(config.to_h.transform_keys(&:to_s)).delete_prefix("---\n"), perm: 0o600)
-      File.chmod(0o600, temporary)
-      File.rename(temporary, path)
+      Hook.write(path, YAML.dump(config.to_h.transform_keys(&:to_s)).delete_prefix("---\n"), 0o600)
       true
     end
 
