@@ -206,6 +206,26 @@ class SyncAllTest < Minitest::Test
     [@main, existing, fresh].each { assert_equal expected, files(it), it }
   end
 
+  # A worktree that wt cannot read is an error of its pair alone: the other pairs of the pass go on.
+  def test_an_unreadable_worktree_keeps_the_other_pairs_of_the_pass
+    broken, healthy = trees("broken", "healthy")
+    synchronized(broken, healthy)
+    private = File.join(broken, "memory/private")
+    Dir.mkdir(private)
+    File.chmod(0o000, private)
+    write_file(healthy, "memory/new.md", "new\n")
+
+    code, out, err = wt("sync", "--all", dir: @main)
+
+    assert_equal [20, "wt: synchronization failed\n"], [code, err], out
+    assert_match(/^\[ERROR\] #{Regexp.escape(broken)}: cannot read .*Permission denied/, out)
+    assert_includes out, "[OK] #{healthy}: synchronization complete\n"
+    assert_equal "new\n", File.read(File.join(@main, "memory/new.md"))
+    assert_equal "error", JSON.parse(File.read(File.join(@state, "state", "results.json")))["pairs"][pair_id(broken)]["outcome"]
+  ensure
+    File.chmod(0o700, private) if private && File.exist?(private)
+  end
+
   def test_the_passes_stop_at_max_passes_without_losing_data
     first, second = trees("first", "second")
     synchronized(first, second)

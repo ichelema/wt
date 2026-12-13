@@ -77,7 +77,7 @@ module Wt
     def paths = @config.paths
 
     def one_pair(worktree)
-      manifests = check([main, worktree])
+      manifests, = check([main, worktree])
       target = resolve(worktree, manifests)
       return finish(pairs: [], unregistered: [target], skipped: []) if target.is_a?(Unregistered)
 
@@ -91,8 +91,8 @@ module Wt
     def all_pairs
       usable, unusable = @repository.linked_worktrees.partition(&:usable?)
       worktrees = usable.map(&:path)
-      manifests = check([main, *worktrees])
-      resolved = worktrees.map { resolve(it, manifests) }
+      manifests, unreadable = check([main, *worktrees], isolate: true)
+      resolved = worktrees.map { unreadable.key?(it) ? unreadable_report(it, unreadable[it]) : resolve(it, manifests) }
       unregistered, resolved = resolved.partition { it.is_a?(Unregistered) }
       targets = resolved.grep(Array)
       totals = { unregistered:, skipped: unusable.map(&:path), all: true }
@@ -144,11 +144,20 @@ module Wt
 
     # The checks before any write (sections 4 and 8): the rules of the allowlist in every replica,
     # and no Git repository inside a shared path (decision of the user of 2026-12-13). Returns the
-    # manifests of the replicas, by root.
-    def check(replicas)
+    # manifests of the replicas by root, and the message of every linked worktree that wt could not
+    # read: with +isolate+ that is an error of its pair alone, the hub is always everybody's.
+    def check(replicas, isolate: false)
       Allowlist.validate!(paths, @repository, replicas:)
-      replicas.to_h do |root|
-        manifest = Manifest.of(root, paths)
+      unreadable = {}
+      manifests = replicas.filter_map do |root|
+        manifest = begin
+          Manifest.of(root, paths)
+        rescue Error => e
+          raise unless isolate && root != main
+
+          unreadable[root] = e.message
+          next
+        end
         nested = Manifest.git_entries(manifest).first
         if nested
           raise Error, "#{root}: #{utf8(nested)} is a Git repository inside a shared path; wt does not synchronize it"
@@ -156,6 +165,15 @@ module Wt
 
         [root, manifest]
       end
+      [manifests.to_h, unreadable]
+    end
+
+    # The report of a worktree whose shared files wt could not read: its pair, if any, is not run.
+    def unreadable_report(worktree, message)
+      pair = @pairs.find(worktree)
+      errors = [[nil, message]]
+      @pairs.record(pair, outcome: "error", code: EXIT_ERROR, conflicts: [], errors:) if pair && !@dry_run
+      PairReport.new(worktree:, id: pair&.id, registered: false, would_register: false, conflicts: [], errors:, pending: [])
     end
 
     # The pair of +worktree+, as [pair, registered]. A worktree without a pair is registered only
