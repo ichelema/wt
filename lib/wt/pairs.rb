@@ -45,13 +45,15 @@ module Wt
     # The last result of every pair by id. Raises Error when the file or one of its entries is not
     # what Pairs#record writes: `wt status` must not report as fine what it cannot read.
     def results
-      return {} unless File.exist?(results_path)
-
       data = JSON.parse(File.read(results_path))
       entries = data["pairs"] if data.is_a?(Hash) && data["version"] == 1
       raise ArgumentError unless entries.is_a?(Hash)
 
       entries.to_h { |id, entry| [id, result(entry)] }
+    rescue Errno::ENOENT
+      # Only a file that is not there is an empty state; File.exist? says false also when wt cannot
+      # enter state/, and an unreadable state would pass for a state without results.
+      {}
     rescue JSON::ParserError, ArgumentError, KeyError
       raise Error, "#{results_path}: invalid results; the next wt sync writes it again"
     rescue SystemCallError => e
@@ -309,8 +311,6 @@ module Wt
     end
 
     def read
-      return [] unless File.exist?(registry_path)
-
       data = JSON.parse(File.read(registry_path))
       entries = data["pairs"] if data.is_a?(Hash) && data["version"] == 1
       unless entries.is_a?(Array) && entries.all? { entry?(it) }
@@ -318,6 +318,9 @@ module Wt
       end
 
       entries
+    rescue Errno::ENOENT
+      # As for results: a registry that wt cannot read is an error, not a registry without pairs.
+      []
     rescue JSON::ParserError => e
       raise Error, "#{registry_path}: invalid registry (#{e.message}); recovery needed"
     rescue SystemCallError => e

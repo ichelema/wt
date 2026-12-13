@@ -608,6 +608,29 @@ class StatusTest < Minitest::Test
       "[OK] #{tree}: nothing to synchronize"], out.lines(chomp: true)
   end
 
+  # A state directory that wt cannot enter is not an empty state: the pair with a conflict in its
+  # last result must not look clean or unregistered (finding #1 of the review of PR #5).
+  def test_a_state_directory_that_cannot_be_entered_is_an_error
+    tree = trees("tree").first
+    synchronized
+    write_file(@main, "memory/a.md", "hub\n")
+    write_file(tree, "memory/a.md", "worktree\n")
+    assert_equal 10, wt("sync", dir: tree).first
+    write_file(tree, "memory/a.md", "hub\n")
+    state_dir = File.join(@state, "state")
+    File.chmod(0o000, state_dir)
+    runs = [status, status("--json"), wt("sync", dir: tree)]
+    File.chmod(0o700, state_dir)
+
+    message = "cannot read #{registry_path}: Permission denied @ rb_sysopen - #{registry_path}"
+    assert_equal [20, "", "wt: #{message}\n"], runs[0]
+    assert_equal [20, {"ok" => false, "code" => 20, "message" => message}, ""],
+      [runs[1][0], JSON.parse(runs[1][1]), runs[1][2]]
+    assert_equal [20, "wt: #{message}\n"], runs[2].values_at(0, 2)
+    assert_equal "hub\n", File.read(File.join(tree, "memory/a.md"))
+    assert_equal [pair_id(tree)], registry.map { it["id"] }
+  end
+
   # A copy that a killed simulation left behind is removed by the next command, under the lock.
   def test_a_copy_left_behind_is_removed_by_status_and_by_sync
     tree = trees("tree").first
