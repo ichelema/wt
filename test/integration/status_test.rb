@@ -270,6 +270,24 @@ class StatusTest < Minitest::Test
     refute_path_exists results_path
   end
 
+  # A directory with nothing below it is created by the registration too: the simulation lists it,
+  # and only it, not the directories above files (finding #10 of the review of PR #5).
+  def test_an_empty_directory_would_be_created_by_the_registration
+    tree = trees("tree").first
+    write_file(@main, "memory/a.md", "a\n")
+    FileUtils.mkdir_p(File.join(@main, "memory", "empty", "deeper"))
+    FileUtils.mkdir_p(File.join(@main, "memory", "full"))
+    write_file(@main, "memory/full/f.md", "f\n")
+    expected = ["create memory/a.md", "create memory/empty/deeper", "create memory/full/f.md"]
+
+    [status, wt("sync", "--dry-run", dir: tree)].each do |code, out, err|
+      assert_equal [0, ""], [code, err]
+      assert_equal expected, out.lines(chomp: true).grep(/: create /).map { it.split(": ", 2).last }.sort
+    end
+    assert_equal 0, wt("sync", dir: tree).first
+    assert_path_exists File.join(tree, "memory", "empty", "deeper")
+  end
+
   def test_only_pending_changes_exit_with_0
     tree = trees("tree").first
     synchronized("memory/keep.md" => "keep\n", "memory/b.md" => "b\n", "memory/c.md" => "c\n")

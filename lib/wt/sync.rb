@@ -276,11 +276,17 @@ module Wt
       false
     end
 
-    # The files the hub would copy into a worktree that a simulation found ready to register.
+    # The entries the hub would copy into a worktree that a simulation found ready to register. A
+    # directory is listed only when nothing is below it: the entries below one say it already.
     def would_register(worktree, manifests)
       hub = manifests.fetch(main)
       tree = manifests.fetch(worktree)
-      pending = hub.filter_map { |path, entry| [utf8(path), "create"] unless entry == ["directory"] || tree.key?(path) }
+      parents = hub.keys.to_h { [File.dirname(it), true] }
+      pending = hub.filter_map do |path, entry|
+        next if tree.key?(path) || (entry == ["directory"] && parents.key?(path))
+
+        [utf8(path), "create"]
+      end
       PairReport.new(worktree:, id: nil, registered: false, would_register: true, conflicts: [], errors: [], pending:)
     end
 
