@@ -148,6 +148,14 @@ class PostCheckoutTest < Minitest::Test
     assert_equal [[id], id], [registry.map { it["id"] }, pair_id(tree)]
     assert_equal 20, wt("sync", dir: tree).first
     assert_equal "#{tree} attach\n", log
+
+    # The same signals as git worktree add (null object id, flag 1, no GIT_DIR) in a worktree that
+    # has a pair: the marker stops the adapter before wt, so the hook never ends a recovery.
+    head = git(tree, "rev-parse", "HEAD").chomp
+
+    assert_equal [0, "", ""], run_clean("sh", @hook, "0" * head.size, head, "1", dir: tree, env: @env)
+    assert_equal [[id], id], [registry.map { it["id"] }, pair_id(tree)]
+    assert_equal "#{tree} attach\n", log
   end
 
   # D14: a worktree with a file of its own gets its pair from `wt attach` alone. The hook does not
