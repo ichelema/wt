@@ -40,8 +40,8 @@ progetto in [memory/indice.md](memory/indice.md).
      anche `wt init`.
    - `Pairs#register` (`lib/wt/pairs.rb`) toglie dal registro la voce vecchia dello stesso
      percorso, ma lascia `pairs/<id vecchio>/` sul disco: è una coppia ritirata da cancellare.
-   - Create il 2026-12-13: ICH-727 (`wt attach`) e ICH-728 (adattatore `post-checkout`, bloccata
-     da ICH-727). Le decisioni prese alla creazione sono in `memory/decisioni.md`; la prova E37
+   - Create il 2026-12-13: ICH-727 (`wt attach`), ICH-728 (adattatore `post-checkout`) e ICH-729
+     (coppie ritirate e orfane), le ultime due bloccate da ICH-727. Le decisioni prese alla creazione sono in `memory/decisioni.md`; la prova E37
      (sezione 14) dice che cosa riceve l'hook e con quale codice esce `git worktree add`.
    - `wt status` mostra una coppia orfana con `[MISSING]` e non la conta nel codice: la fase 4 la
      cancella alla prima operazione (sezione 8, «Rimozione», punto 6).

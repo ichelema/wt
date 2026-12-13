@@ -421,7 +421,8 @@ Un worktree segnalato in questo modo non rende fallita la sincronizzazione delle
 3. Bloccare la rimozione se ci sono conflitti, trasferimenti incompleti, stato instabile o modifiche Git che impediscono una normale rimozione.
 4. Delegare a `git worktree remove` senza aggiungere `--force` automaticamente. Verificare il trattamento dei file ignorati; se impediscono la rimozione, fornire una procedura sicura e non cancellarli implicitamente.
 5. Solo dopo successo, ritirare la registrazione della coppia e cancellare subito la sua directory `pairs/<pair-id>/`, con archivi e backup (decisione dell'utente del 2026-12-12, sezione 16): dopo una sincronizzazione riuscita l'hub contiene già tutti i dati. Mai eliminare le directory attive di altre coppie.
-6. Coppie orfane: se un worktree registrato non compare più in `git worktree list` (rimozione fatta direttamente con Git), il wrapper cancella la sua coppia alla prima operazione successiva e lo segnala. Le copie salvate dei conflitti aperti di quella coppia restano in `conflicts/`.
+6. Coppie orfane: se un worktree registrato non compare più in `git worktree list` (rimozione fatta direttamente con Git), il wrapper cancella la sua coppia alla prima operazione successiva e lo segnala. Le copie salvate dei conflitti aperti di quella coppia restano in `conflicts/`. «Operazione» è un comando che scrive: `wt sync`, `wt sync --all`, `wt attach` e `wt remove`. `wt status` e `wt sync --dry-run` non cancellano: mostrano la coppia con `[MISSING]` (decisione dell'utente del 2026-12-13). Un worktree che Git elenca ancora, anche `prunable` o `locked`, non è orfano.
+7. Coppie ritirate: quando una registrazione nuova sostituisce una generazione (worktree ricreato sullo stesso percorso, recovery con `wt attach`), il wrapper cancella subito la directory della generazione vecchia, come al punto 5 (decisione dell'utente del 2026-12-13).
 
 ## 9. Integrazione con Claude Code
 
