@@ -29,11 +29,21 @@ module Wt
 
     def pairs_dir = File.join(@repository.state_dir, "pairs")
 
+    # The last result of every pair, for `wt status` (WT_PLAN.md, section 3).
+    def results_path = File.join(@repository.state_dir, "state", "results.json")
+
     # The pair of +worktree+, or nil when the worktree is not the registered instance.
     def find(worktree)
       worktree = linked_worktree(worktree)
       entry = read.find { it["worktree"] == encode(worktree) }
       pair(entry) if entry && marker(worktree) == "#{entry['id']}\n"
+    end
+
+    # Whether a run of Unison with an exit status saved the archives of +pair+. Without them the
+    # next run is a first synchronization: a union with no base (section 14, E6d).
+    def synchronized?(pair)
+      entry = read.find { it["id"] == pair.id }
+      !entry.nil? && !(entry["archives"] || {}).empty?
     end
 
     # Registers a new generation for +worktree+ and returns its pair. The writes go in this order:
@@ -74,17 +84,39 @@ module Wt
     # since the last synchronization would come back (section 14, E20 and E21). So the archives must
     # be the ones the last run left, and their fingerprint is saved after every run that ended with
     # an exit status.
-    def synchronize(pair, paths:, simulate: false)
+    def synchronize(pair, paths:, simulate: false, confirmbigdel: true)
       check_archives(pair)
       # Unison saves its archives also when a signal makes it stop with 3 (E25): a signal to wt waits
       # for the end of Unison and for the fingerprint of the archives it saved.
       log = File.join(pair.dir, "unison.log")
       Runner.holding_signals do
         size = File.size?(log).to_i
-        result = @unison.sync(pair_dir: pair.dir, roots: [@repository.main_worktree, pair.worktree], paths:, simulate:)
+        result = @unison.sync(pair_dir: pair.dir, roots: [@repository.main_worktree, pair.worktree], paths:, simulate:,
+                              confirmbigdel:)
         settle(pair, result.status, started: File.size?(log).to_i > size)
         result
       end
+    end
+
+    # Saves the result of the last synchronization of +pair+: +outcome+ is "ok", "conflict" or
+    # "error", +conflicts+ and +errors+ hold [path, reason] pairs, with a nil path for an error of
+    # the whole pair. The paths are kept in Base64, like the worktrees of the registry. The file only
+    # reports: an unreadable one is written again from scratch, it never blocks a synchronization.
+    def record(pair, outcome:, code:, conflicts:, errors:)
+      results = begin
+        data = File.exist?(results_path) ? JSON.parse(File.read(results_path)) : {}
+        data.is_a?(Hash) && data["pairs"].is_a?(Hash) ? data["pairs"] : {}
+      rescue JSON::ParserError, SystemCallError
+        {}
+      end
+      results[pair.id] = {
+        "worktree" => encode(pair.worktree), "time" => Time.now.utc.strftime("%Y-%m-%dT%H:%M:%SZ"),
+        "outcome" => outcome, "code" => code,
+        # A reason may quote a file name that is not valid UTF-8, and JSON text is UTF-8.
+        "conflicts" => conflicts.map { |path, reason| { "path" => encode(path), "reason" => reason.scrub } },
+        "errors" => errors.map { |path, reason| { "path" => path && encode(path), "reason" => reason.scrub } }
+      }
+      write_file(results_path, "#{JSON.pretty_generate('version' => 1, 'pairs' => results)}\n")
     end
 
     private

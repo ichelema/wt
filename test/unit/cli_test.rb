@@ -69,7 +69,7 @@ class CLITest < Minitest::Test
   end
 
   def test_unknown_command_is_a_usage_error
-    assert_usage_error %w[sync], "unknown command 'sync'"
+    assert_usage_error %w[bogus], "unknown command 'bogus'"
     assert_usage_error %w[merge-helper], "unknown command 'merge-helper'"
   end
 

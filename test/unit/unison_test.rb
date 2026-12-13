@@ -153,4 +153,54 @@ class UnisonUnitTest < Minitest::Test
     assert_equal [["memory/a\nb (2).md", "contents changed on both sides"]], result.skipped
     assert_equal [["memory/x (1).md", "Error in copying locally: Permission denied [open]"]], result.failed
   end
+
+  # Section 14, E32: confirmbigdel lists every emptied path, one per line.
+  def test_the_paths_that_confirmbigdel_found_emptied_are_read
+    result, = run_unison(status: 3, stdout: "Aborting...\n", stderr: <<~TEXT)
+      The following paths have been completely emptied in one replica:
+        'memory'
+        'CLAUDE.md'
+      Unison may delete everything below these paths in the other replica.
+    TEXT
+
+    assert result.aborted
+    assert_equal %w[memory CLAUDE.md], result.emptied
+    assert_empty run_unison(status: 0, stderr: "Nothing to do: replicas have not changed since last sync.\n").first.emptied
+  end
+
+  # A boolean preference takes "=false": with a space, false would be a third root (E32).
+  def test_confirmbigdel_is_turned_off_only_on_request
+    runner = FakeRunner.new(Wt::Runner::Result.new(stdout: "", stderr: "", status: 0), [])
+    Wt::Unison.new(runner:).sync(pair_dir: @pair, roots: %w[/hub /tree], paths: ["memory"], confirmbigdel: false)
+
+    assert_equal "-confirmbigdel=false", runner.calls.first.first.last
+    refute_includes run_unison.last.first.first, "-confirmbigdel=false"
+  end
+
+  # Unison prints the names it copies: "Aborting..." inside a name is not the line of an abort.
+  def test_aborting_inside_a_file_name_is_not_an_abort
+    result, = run_unison(status: 0, stdout: "[BGN] Copying memory/Aborting... notes.md from /hub to /tree\n",
+                         stderr: "Synchronization complete at 10:00:00  (1 item transferred, 0 skipped, 0 failed)\n")
+
+    refute result.aborted
+    assert_predicate result, :success?
+    assert run_unison(status: 3, stdout: "Aborting...\n").first.aborted
+  end
+
+  # In -dumbtty mode the line follows the progress of Unison after a carriage return.
+  def test_aborting_after_the_progress_of_unison_is_an_abort
+    assert run_unison(status: 3, stdout: "\\ handoff.md\r            \rAborting...\n").first.aborted
+  end
+
+  # Section 14, E32: after a signal Unison ends stderr with "Terminated!", below the failed paths.
+  def test_terminated_after_a_signal_is_not_a_part_of_the_failed_name
+    result, = run_unison(status: 3, stderr: <<~TEXT, stdout: "Failed [memory/big.bin]: Aborted by user request\n")
+      Synchronization incomplete at 02:54:39  (0 items transferred, 0 skipped, 1 failed)
+        failed: memory/big.bin
+      Terminated!
+    TEXT
+
+    refute result.indeterminate
+    assert_equal [["memory/big.bin", "Aborted by user request"]], result.failed
+  end
 end

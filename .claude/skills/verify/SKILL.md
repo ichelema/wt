@@ -87,7 +87,7 @@ Prove della fase 1, da ripetere in ogni verify perché coprono la CLI comune:
 | `run help`, `run --help`, `run -h` | l'elenco dei comandi pubblici, senza `merge-helper` e `hook`, codice 0 |
 | `run help <comando>`, `run <comando> --help` | l'aiuto del comando, codice 0 |
 | `run` | `wt: missing command` su stderr, codice 64 |
-| `run sync` (comando non ancora realizzato), `run VERSION` | `wt: unknown command '…'`, codice 64 |
+| `run bogus`, `run VERSION` | `wt: unknown command '…'`, codice 64 |
 | `run version --bogus`, `run --bogus`, `run --version` | `wt: invalid option: …`, codice 64, nessuna uscita anticipata di `OptionParser` |
 | `run version extra`, `run help version extra` | errore d'uso, codice 64 |
 
@@ -152,10 +152,11 @@ perde.
 
 ## 6. Prove della fase 3: lo script `fase3.sh`
 
-`fase3.sh` prova il motore di sincronizzazione sulla gem installata. Nel lotto 3a (PR #3) il motore
-non ha ancora un comando: lo script scrive in `$V/driver.rb` un programma che carica la gem con
-`require "wt"`, come farà `wt sync`, e guida `Wt::Pairs` con l'ambiente di `env -i`. Si esegue dopo
-`fase2.sh`, sulla stessa installazione:
+`fase3.sh` prova il motore di sincronizzazione sulla gem installata. I gruppi A–J vengono dal lotto
+3a (PR #3), quando il motore non aveva un comando: lo script scrive in `$V/driver.rb` un programma
+che carica la gem con `require "wt"` e guida `Wt::Pairs` con l'ambiente di `env -i`. I gruppi L–S
+vengono dal lotto 3b (PR #4) e passano da `wt sync`. Si esegue dopo `fase2.sh`, sulla stessa
+installazione, in una cartella `$V` nuova (lo script non riparte su un `$V/f3` già usato):
 
 ```bash
 bash .claude/skills/verify/fase3.sh "$V" "$RB" > "$V/fase3.log" 2>&1
@@ -170,11 +171,25 @@ ugrep -a -v '^ok  ' "$V/fase3.log"   # atteso: i titoli dei gruppi e la riga TOT
 | F, G | T19: archivi spariti, corrotti o vuoti fermano con 20 prima di Unison; `confirmbigdel` non blocca la coppia |
 | H | Worktree ricreato sullo stesso percorso: generazione nuova, unione senza cancellazioni (E6c) |
 | I | Nomi di worktree con spazio, tabulazione o a capo finale, a capo nel nome, non UTF-8 (E23) |
-| J, K | Errori di stato con 20; `HOME` di prova vuota e `~/.unison` invariato |
-
-Quando arriva `wt sync` (ICH-707), le prove passano dal programma al comando.
+| J | Errori di stato con 20 |
+| L | `wt sync` di una coppia: help, registrazione automatica, T03, T04, T05, `results.json`, T24 |
+| M | `--dry-run`: create, update e delete (E30), repliche e `results.json` invariati, JSON |
+| N | T08, T09 (delete/modify), `confirmbigdel` con 20 e coppia non bloccata |
+| O | Worktree non registrati: 10 con `wt attach`, registrazione da `--all` (T34) |
+| P | `--all`: T11 in due passate, `max_passes` con 11, `--json`, `--quiet`, conflitto con `--all` |
+| Q | Rifiuti con 20: T17 nel branch di un worktree, repository annidato, link; lock (11, attesa, T12); errori d'uso |
+| R | Senza locale: nomi non UTF-8 e con a capo, JSON con U+FFFD, worktree prunable, `GIT_DIR` ereditata, directory corrente cancellata |
+| S | Ctrl-C in tmux a metà di `wt sync --all` con 6000 file: 130, poi la sincronizzazione converge |
+| K | `HOME` di prova vuota e `~/.unison` invariato |
 
 ## Trappole
+
+- Un worktree dentro l'hub (`.claude/worktrees/`) compare in `git status` dell'hub come `?? .claude/`
+  quando il repository di prova non lo esclude: per T24 confronta lo stato Git prima e dopo, non
+  con uno stato vuoto.
+- Per un Ctrl-C a metà di `wt sync --all` serve lavoro vero: 3000 file nuovi finiscono in meno di
+  1,2 s, 6000 file con tre worktree durano circa 5 s. Scrivi il codice di uscita in un file: la
+  sessione tmux può chiudersi prima della cattura del pannello.
 
 - Ogni script di fase lavora in una sua sottocartella di `$V` (`fase3.sh` usa `$V/f3`): gli script
   girano sulla stessa installazione, e un repository lasciato da `fase2.sh` in `$V/repo` falsa le

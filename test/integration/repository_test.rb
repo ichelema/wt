@@ -127,6 +127,8 @@ class RepositoryTest < Minitest::Test
       Wt::Runner::Result.new(stdout: command.include?("list") ? list : "#{dir}\n", stderr: "", status: 0)
     end
 
+    # A usable worktree has the .git that links it to Git.
+    Dir.mkdir(File.join(dir, ".git"))
     repository = Wt::Repository.discover(dir, runner:)
 
     assert_same runner, repository.runner

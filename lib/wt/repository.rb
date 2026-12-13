@@ -4,8 +4,9 @@ module Wt
   # The Git repository around a directory: the main worktree, the linked worktrees and the shared state directory.
   class Repository
     Worktree = Data.define(:path, :head, :branch, :detached, :locked, :prunable) do
-      # Git does not call prunable a locked worktree whose directory is gone.
-      def usable? = !prunable && File.directory?(path)
+      # Git does not call prunable a locked worktree whose directory is gone, nor one whose directory
+      # was made again as a plain directory: only the .git that links it to Git says it can be used.
+      def usable? = !prunable && File.directory?(path) && File.exist?(File.join(path, ".git"))
     end
 
     attr_reader :toplevel, :git_common_dir, :worktrees, :runner

@@ -2,22 +2,26 @@
 
 module Wt
   # Checks the synchronized paths against the main worktree. It only reads: no file and no Git index changes.
+  #
+  # The rules on disk and on the Git index hold in every replica of a synchronization: a branch of a
+  # linked worktree may track a path that the main worktree does not. +replicas+ are the worktrees
+  # to check; the main worktree comes first, and its problems keep the plain wording.
   module Allowlist
-    def self.problems(paths, repository)
+    def self.problems(paths, repository, replicas: [repository.main_worktree])
       paths.filter_map do |path|
-        reason = rejection(path, repository)
+        reason = rejection(path, repository, replicas)
         "#{path}: #{reason}" if reason
       end
     end
 
-    def self.validate!(paths, repository)
-      problems = problems(paths, repository)
+    def self.validate!(paths, repository, replicas: [repository.main_worktree])
+      problems = problems(paths, repository, replicas:)
       return paths if problems.empty?
 
       raise Error, ["invalid paths in the allowlist:", *problems].join("\n  ")
     end
 
-    def self.rejection(path, repository)
+    def self.rejection(path, repository, replicas)
       # The same reading of the path as the configuration: "link/" cannot get around the symlink rule.
       relative = Config.normalize(path)
       return "is an absolute path" if relative.start_with?("/")
@@ -29,9 +33,19 @@ module Wt
 
       # The directories above the path and the path itself: "a/b/c" gives "a", "a/b" and "a/b/c".
       prefixes = segments.each_index.map { segments[..it].join("/") }
-      on_disk_rejection(relative, prefixes, repository.main_worktree) ||
+      main = repository.main_worktree
+      on_disk_rejection(relative, prefixes, main) ||
         worktree_rejection(relative, repository) ||
-        tracked_rejection(relative, prefixes, repository)
+        tracked_rejection(relative, prefixes, repository, main) ||
+        replica_rejection(relative, prefixes, repository, replicas - [main])
+    end
+
+    def self.replica_rejection(relative, prefixes, repository, roots)
+      roots.each do |root|
+        reason = on_disk_rejection(relative, prefixes, root) || tracked_rejection(relative, prefixes, repository, root)
+        return "#{reason} in #{root}" if reason
+      end
+      nil
     end
 
     # A path that does not exist yet is valid. The content of a directory is not inspected.
@@ -69,12 +83,10 @@ module Wt
 
     # Git lists nothing below a submodule or below a tracked file, so it is asked also about the
     # directories above the path: one that is itself in the list is an entry of the index.
-    def self.tracked_rejection(relative, prefixes, repository)
-      result = repository.git("--literal-pathspecs", "ls-files", "-z", "--", *prefixes)
+    def self.tracked_rejection(relative, prefixes, repository, root)
+      result = repository.git("--literal-pathspecs", "ls-files", "-z", "--", *prefixes, chdir: root)
       # Without the list, a tracked path would pass as untracked.
-      unless result.success?
-        raise Error, result.failure("cannot list the files tracked by Git in #{repository.main_worktree}")
-      end
+      raise Error, result.failure("cannot list the files tracked by Git in #{root}") unless result.success?
 
       # Compared as bytes: a tracked name may not be valid UTF-8.
       tracked = result.stdout.b.split("\0")
@@ -84,6 +96,6 @@ module Wt
       "contains files tracked by Git" if tracked.any? { it.start_with?("#{relative}/".b) }
     end
 
-    private_class_method :rejection, :on_disk_rejection, :worktree_rejection, :tracked_rejection
+    private_class_method :rejection, :replica_rejection, :on_disk_rejection, :worktree_rejection, :tracked_rejection
   end
 end

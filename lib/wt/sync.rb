@@ -1,0 +1,380 @@
+# frozen_string_literal: true
+
+module Wt
+  # `wt sync`: one pair from a linked worktree, every pair from the main worktree or with --all
+  # (WT_PLAN.md, sections 3, 6, 7 and 8). Phase 3 has no merge: a conflict is found and reported.
+  #
+  # Everything runs under the lock, and everything is read again under it: the worktrees, the
+  # configuration and the pairs. The functions below assume the lock.
+  class Sync
+    # The reasons of a skipped path that mean a conflict, as Unison 2.54.0 prints them (section 14,
+    # E3, E30 and E32): changes on both sides, delete/modify and a change of type, permissions
+    # changed on both sides. Any other reason is an error: an unknown reason is never taken as a
+    # conflict or as a success (section 3).
+    CONFLICT_REASONS = ["contents changed on both sides", "conflicting updates", "properties changed on both sides"].freeze
+
+    # One pair after one run. +outcome+ is "ok", "pending" (simulation), "conflict" or "error".
+    # +conflicts+ and +errors+ hold [path, reason]; an error of the whole pair has a nil path.
+    # +pending+ holds [path, change] with change "create", "update" or "delete". +registered+ says
+    # that this run created the pair; +would_register+ that a simulation found a worktree to register.
+    PairReport = Data.define(:worktree, :id, :registered, :would_register, :conflicts, :errors, :pending) do
+      def outcome
+        if errors.any? then "error"
+        elsif conflicts.any? then "conflict"
+        elsif pending.any? then "pending"
+        else "ok"
+        end
+      end
+
+      # The exit code that the result of this pair alone gives (WT_PLAN.md, section 3).
+      def code = { "error" => EXIT_ERROR, "conflict" => EXIT_CONFLICT }.fetch(outcome, EXIT_OK)
+    end
+
+    # A worktree without a pair whose shared files differ from the hub: wt leaves it alone (D14).
+    # +paths+ differ in type, content or presence; +permissions+ differ only in their permissions.
+    Unregistered = Data.define(:worktree, :paths, :permissions)
+
+    # +passes+ and +converged+ are nil for one pair and for a simulation. +message+ explains a code
+    # other than 0.
+    Report = Data.define(:main, :all, :dry_run, :pairs, :unregistered, :skipped, :passes, :converged, :code, :message)
+
+    def initialize(all: false, dry_run: false)
+      @all = all
+      @dry_run = dry_run
+    end
+
+    def run
+      # Dir.pwd raises when the current directory was removed: it is read here, where the error is reported.
+      dir = Dir.pwd
+      repository = Repository.discover(dir)
+      config = load_config(repository)
+      Lock.hold(repository.lock_path, timeout: config.lock_timeout_seconds) do
+        repository = Repository.discover(dir, runner: repository.runner)
+        @repository = repository
+        @config = load_config(repository)
+        @pairs = Pairs.new(repository)
+        if @all || repository.toplevel == repository.main_worktree
+          all_pairs
+        else
+          one_pair(repository.toplevel)
+        end
+      end
+    rescue SystemCallError => e
+      raise Error, "cannot synchronize: #{e.message}"
+    end
+
+    private
+
+    def load_config(repository)
+      unless File.file?(repository.config_path)
+        raise Error, "wt is not initialized in this repository: run 'wt init'"
+      end
+
+      Config.load(repository.config_path)
+    end
+
+    def main = @repository.main_worktree
+
+    def paths = @config.paths
+
+    def one_pair(worktree)
+      manifests, = begin
+        check([main, worktree])
+      rescue Error => e
+        record_refusal(worktree, e)
+        raise
+      end
+      target = resolve(worktree, manifests)
+      return finish(pairs: [], unregistered: [target], skipped: []) if target.is_a?(Unregistered)
+
+      report = target.is_a?(PairReport) ? target : sync_pair(*target.first(2))
+      finish(pairs: [report], unregistered: [], skipped: [])
+    end
+
+    # Section 6: passes over every pair, in series, until the replicas hold the same files and stay
+    # so while wt compares them, or until max_passes. A conflict or an error ends the pass in course
+    # and stops the passes: the transfers already done stay. A simulation makes one pass.
+    def all_pairs
+      usable, unusable = @repository.linked_worktrees.partition(&:usable?)
+      worktrees = usable.map(&:path)
+      manifests, unreadable = begin
+        check([main, *worktrees], isolate: true)
+      rescue Error => e
+        # No pair ran: the refusal is the last result of every pair (decision of the user of 2026-12-13).
+        worktrees.each { record_refusal(it, e) }
+        raise
+      end
+      resolved = worktrees.map { unreadable.key?(it) ? unreadable_report(it, unreadable[it]) : resolve(it, manifests) }
+      unregistered, resolved = resolved.partition { it.is_a?(Unregistered) }
+      targets = resolved.grep(Array)
+      totals = { unregistered:, skipped: unusable.map(&:path), all: true }
+      # A pair without a base runs first: D14 compared its worktree with the hub as it is now, before
+      # another pair changes it. Its first run is a union with a worktree that has no file of its
+      # own, so the hub stays as it is; the next pass brings it the changes of the other pairs.
+      first = targets.select(&:last).to_h { |pair, registered, _| [pair.id, sync_pair(pair, registered)] }
+      # In the order of Git; a simulation keeps the reports of the worktrees it would register.
+      reports = resolved.map do |target|
+        next target if target.is_a?(PairReport)
+
+        first.fetch(target.first.id) { sync_pair(*target.first(2)) }
+      end
+      return finish(**totals, pairs: reports) if @dry_run
+
+      passes = 1
+      state = nil
+      until reports.any? { it.errors.any? || it.conflicts.any? }
+        state = compare(targets.map { it.first.worktree })
+        break unless state == :different
+        break if passes >= @config.max_passes
+
+        passes += 1
+        reports = targets.map { sync_pair(*it.first(2)) }
+      end
+      finish(**totals, pairs: reports, passes:, state:)
+    end
+
+    # :same when the hub and +worktrees+ hold the same files twice in a row; :changed when they were
+    # the same and a replica changed while wt read them again; :different otherwise. The paths
+    # that differ, or that changed, stay in @differences for the message of the exit code 11.
+    def compare(worktrees)
+      roots = [main, *worktrees]
+      first = roots.map { Manifest.of(it, paths) }
+      unless first.uniq.size == 1
+        @differences = differences(first)
+        return :different
+      end
+
+      second = roots.map { Manifest.of(it, paths) }
+      @differences = first.zip(second).flat_map { differences(it) }.uniq
+      @differences.empty? ? :same : :changed
+    end
+
+    # The paths whose entry is not the same in every manifest of +manifests+.
+    def differences(manifests)
+      manifests.flat_map(&:keys).uniq.reject { |path| manifests.map { it[path] }.uniq.size == 1 }.map { utf8(it) }
+    end
+
+    # The checks before any write (sections 4 and 8): the rules of the allowlist in every replica,
+    # and no Git repository inside a shared path (decision of the user of 2026-12-13). Returns the
+    # manifests of the replicas by root, and the message of every linked worktree that wt could not
+    # read: with +isolate+ that is an error of its pair alone, the hub is always everybody's.
+    def check(replicas, isolate: false)
+      Allowlist.validate!(paths, @repository, replicas:)
+      unreadable = {}
+      manifests = replicas.filter_map do |root|
+        manifest = begin
+          Manifest.of(root, paths)
+        rescue Error => e
+          raise unless isolate && root != main
+
+          unreadable[root] = e.message
+          next
+        end
+        nested = Manifest.git_entries(manifest).first
+        if nested
+          raise Error, "#{root}: #{utf8(nested)} is a Git repository inside a shared path; wt does not synchronize it"
+        end
+
+        [root, manifest]
+      end
+      [manifests.to_h, unreadable]
+    end
+
+    # A check stopped the pair of +worktree+ before Unison: when the pair exists, that is its last
+    # result, as for a worktree that --all could not read (decision of the user of 2026-12-13).
+    def record_refusal(worktree, error)
+      pair = begin
+        @pairs.find(worktree)
+      rescue Error
+        nil
+      end
+      return unless pair && !@dry_run
+
+      @pairs.record(pair, outcome: "error", code: error.exit_code, conflicts: [], errors: [[nil, error.message]])
+    end
+
+    # The report of a worktree whose shared files wt could not read: its pair, if any, is not run.
+    def unreadable_report(worktree, message)
+      pair = @pairs.find(worktree)
+      errors = [[nil, message]]
+      @pairs.record(pair, outcome: "error", code: EXIT_ERROR, conflicts: [], errors:) if pair && !@dry_run
+      PairReport.new(worktree:, id: pair&.id, registered: false, would_register: false, conflicts: [], errors:, pending: [])
+    end
+
+    # The pair of +worktree+, as [pair, registered, without a base]. A worktree without a pair is
+    # registered only when every shared file it holds is in the hub as it is (D14); otherwise it
+    # comes back as Unregistered and is not touched. A pair that never saved archives (registered,
+    # then stopped before its first run) has no base either: it gets the same check. A simulation
+    # registers nothing: it comes back as the PairReport of what the registration would copy.
+    def resolve(worktree, manifests)
+      pair = @pairs.find(worktree)
+      return [pair, false, false] if pair && @pairs.synchronized?(pair)
+
+      paths, permissions = divergences(worktree, manifests.fetch(main), manifests.fetch(worktree))
+      return Unregistered.new(worktree:, paths:, permissions:) if paths.any? || permissions.any?
+      return [pair, false, true] if pair
+      return would_register(worktree, manifests) if @dry_run
+
+      [@pairs.register(worktree), true, true]
+    end
+
+    # The shared entries of the worktree that are not in the hub as they are: the ones that differ
+    # in type, content or presence, and the ones that differ only in their permissions, which Unison
+    # compares too (section 14, E32; decision of the user of 2026-12-13). A directory that the hub
+    # does not have is not a difference: what it holds is checked on its own.
+    def divergences(worktree, hub, tree)
+      paths = []
+      permissions = []
+      tree.each do |path, entry|
+        next if entry == ["directory"] && !hub.key?(path)
+
+        if hub[path] != entry then paths << utf8(path)
+        elsif !same_permissions?(worktree, path) then permissions << utf8(path)
+        end
+      end
+      [paths, permissions]
+    end
+
+    def same_permissions?(worktree, path)
+      [main, worktree].map { File.lstat(File.join(it.b, path)).mode & 0o7777 }.uniq.size == 1
+    rescue SystemCallError
+      false
+    end
+
+    # The files the hub would copy into a worktree that a simulation found ready to register.
+    def would_register(worktree, manifests)
+      hub = manifests.fetch(main)
+      tree = manifests.fetch(worktree)
+      pending = hub.filter_map { |path, entry| [utf8(path), "create"] unless entry == ["directory"] || tree.key?(path) }
+      PairReport.new(worktree:, id: nil, registered: false, would_register: true, conflicts: [], errors: [], pending:)
+    end
+
+    # Runs Unison for +pair+ and records the result for `wt status`; a simulation records nothing.
+    # An error of wt about the pair (archives to recover, for one) is an error of that pair only.
+    def sync_pair(pair, registered)
+      report = begin
+        run_pair(pair, registered)
+      rescue Error => e
+        PairReport.new(worktree: pair.worktree, id: pair.id, registered:, would_register: false, conflicts: [],
+                       pending: [], errors: [[nil, e.message]])
+      end
+      unless @dry_run
+        @pairs.record(pair, outcome: report.outcome, code: report.code, conflicts: report.conflicts, errors: report.errors)
+      end
+      report
+    end
+
+    def run_pair(pair, registered)
+      result = @pairs.synchronize(pair, paths:, simulate: @dry_run)
+      result = @pairs.synchronize(pair, paths:, simulate: @dry_run, confirmbigdel: false) if emptied_files_only?(pair, result)
+      conflicts = []
+      errors = []
+      pending = []
+      result.skipped.each do |path, reason|
+        if CONFLICT_REASONS.include?(reason)
+          conflicts << [path, reason]
+        elsif @dry_run && reason.to_s.start_with?("would ")
+          pending << [path, change(pair, path, reason)]
+        else
+          errors << [path, reason || "skipped by Unison"]
+        end
+      end
+      result.failed.each { |path, reason| errors << [path, reason || "failed"] }
+      problem = run_problem(result, errors)
+      errors << [nil, problem] if problem
+      PairReport.new(worktree: pair.worktree, id: pair.id, registered:, would_register: false, conflicts:, errors:, pending:)
+    end
+
+    # confirmbigdel stops Unison also when a shared path that is a single file was deleted on one
+    # side (section 14, E32), and it leaves the archives as they were. That deletion propagates
+    # (decision of the user of 2026-12-13); an emptied directory keeps the protection.
+    def emptied_files_only?(pair, result)
+      return false unless result.aborted && result.emptied.any?
+
+      roots = [main, pair.worktree]
+      # A replica left without any shared path keeps the protection: `git clean -fdx` in a worktree
+      # removes every ignored file at once (decision of the user of 2026-12-13).
+      return false if roots.any? { |root| paths.none? { entry(root, it) } }
+
+      result.emptied.all? do |path|
+        entries = roots.map { entry(it, path) }
+        entries.any? && entries.none? { it&.directory? }
+      end
+    end
+
+    # The entry at +path+ under +root+, without following a link, or nil when there is none.
+    def entry(root, path)
+      File.lstat(File.join(root.b, path.b))
+    rescue Errno::ENOENT
+      nil
+    end
+
+    # What went wrong with the run as a whole, or nil. A run is fine only with status 0, or with
+    # status 1 and the skipped paths that explain it.
+    def run_problem(result, errors)
+      detail = result.diagnostic.empty? ? "" : ": #{result.diagnostic}"
+      if result.status.nil?
+        "Unison was killed by a signal#{detail}"
+      elsif result.aborted && result.diagnostic.include?("completely emptied")
+        "Unison refused to empty a whole shared path in one replica (confirmbigdel); nothing was synchronized#{detail}"
+      elsif result.aborted
+        "Unison aborted#{detail}"
+      elsif result.indeterminate
+        "the output of Unison does not say which paths were synchronized#{detail}"
+      elsif errors.empty? && !(result.complete && (result.status == 0 || (result.status == 1 && result.skipped.any?)))
+        "Unison exited with #{result.status}#{detail}"
+      end
+    end
+
+    # A simulation prints "would update" for a deletion too (section 14, E30): a path that is
+    # missing on one side is a deletion.
+    def change(pair, path, reason)
+      return "create" if reason.start_with?("would create")
+
+      present = [main, pair.worktree].all? do |root|
+        full = File.join(root.b, path.b)
+        File.exist?(full) || File.symlink?(full)
+      end
+      present ? "update" : "delete"
+    end
+
+    def finish(pairs:, unregistered:, skipped:, all: false, passes: nil, state: nil)
+      code, message = if pairs.any? { it.errors.any? }
+                        [EXIT_ERROR, "synchronization failed"]
+                      elsif pairs.any? { it.conflicts.any? }
+                        [EXIT_CONFLICT, conflict_message(all && !@dry_run)]
+                      elsif unregistered.any?
+                        [EXIT_CONFLICT, unregistered_message(state)]
+                      elsif state == :changed
+                        [EXIT_NOT_CONVERGED, "a replica changed while wt compared the replicas: not converged: #{differing}"]
+                      elsif state == :different
+                        [EXIT_NOT_CONVERGED, "the replicas still differ after #{passes} passes (max_passes): #{differing}"]
+                      else
+                        [EXIT_OK, nil]
+                      end
+      # For every --all that is not a simulation the answer is yes or no: a conflict or an error that
+      # stopped the passes is a no, and so is a worktree left to attach, which holds other files.
+      converged = (state == :same && unregistered.empty? if all && !@dry_run)
+      Report.new(main:, all:, dry_run: @dry_run, pairs:, unregistered:, skipped:, passes:, converged:, code:, message:)
+    end
+
+    # Exit code 10 wins over 11, but the pairs that did not converge stay in the message.
+    def unregistered_message(state)
+      message = "a worktree with its own shared files is not registered: run 'wt attach' for it"
+      %i[different changed].include?(state) ? "#{message}; the replicas of the pairs still differ: #{differing}" : message
+    end
+
+    # The first paths that compare found different, so that the user knows where to look.
+    def differing
+      shown = @differences.first(5).join(", ")
+      @differences.size > 5 ? "#{shown} and #{@differences.size - 5} more" : shown
+    end
+
+    def conflict_message(all)
+      message = "unresolved conflict: the conflicting paths were left as they are"
+      all ? "#{message}; other worktrees may still have different versions" : message
+    end
+
+    def utf8(bytes) = bytes.dup.force_encoding(Encoding::UTF_8)
+  end
+end
