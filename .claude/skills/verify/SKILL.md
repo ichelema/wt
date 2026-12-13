@@ -180,6 +180,8 @@ ugrep -a -v '^ok  ' "$V/fase3.log"   # atteso: i titoli dei gruppi e la riga TOT
 | Q | Rifiuti con 20: T17 nel branch di un worktree, repository annidato, link; lock (11, attesa, T12); errori d'uso |
 | R | Senza locale: nomi non UTF-8 sincronizzati e con a capo rifiutati nella sola loro coppia (E35), JSON con U+FFFD, worktree prunable, `GIT_DIR` ereditata, directory corrente cancellata |
 | S | Ctrl-C in tmux a metà di `wt sync --all` con 6000 file: 130, poi la sincronizzazione converge |
+| T | `wt status` (ICH-709): registrazione solo simulata, T22 (output, `.git/unison` e repliche invariati), modifiche in attesa poi propagate, conflitto della simulazione e dell'ultimo risultato, `--quiet`, `--worktree` (relativo, ripetuto, mancante, main, sconosciuto, senza valore), `--json` anche d'errore, worktree da registrare e mancanti, copia lasciata in `tmp/`, lock con 11, `GIT_DIR` ereditata, Ctrl-C in tmux durante la simulazione con 15000 file |
+| U | `wt sync --dry-run` con archivi veri invariati (E34); worktree con l'a capo nel nome come errore della sua coppia e hub con l'a capo rifiutato con 20 (ICH-724, E35) |
 | K | `HOME` di prova vuota e `~/.unison` invariato |
 
 ## Trappole
