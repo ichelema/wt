@@ -228,6 +228,21 @@ class SyncTest < Minitest::Test
     assert_equal "a2\n", read(@main, "memory/a.md")
   end
 
+  # Permissions changed in two ways on the two sides are a conflict of Unison (section 14, E32).
+  def test_permissions_changed_on_both_sides_are_a_conflict
+    synchronized("memory/a.md" => "a\n", "memory/b.md" => "b\n")
+    File.chmod(0o600, File.join(@main, "memory/a.md"))
+    File.chmod(0o640, File.join(@tree, "memory/a.md"))
+    write_file(@tree, "memory/b.md", "b2\n")
+
+    status, stdout, = sync
+
+    assert_equal 10, status, stdout
+    assert_includes stdout, "[CONFLICT] #{@tree}: memory/a.md (properties changed on both sides)\n"
+    assert_equal [0o600, 0o640], [@main, @tree].map { File.stat(File.join(it, "memory/a.md")).mode & 0o777 }
+    assert_equal "b2\n", read(@main, "memory/b.md")
+  end
+
   # T17: the branch of a linked worktree tracks shared paths that the hub does not track.
   def test_a_path_tracked_only_in_the_branch_of_the_worktree_stops_before_any_write
     write_file(@main, "memory/a.md", "a\n")

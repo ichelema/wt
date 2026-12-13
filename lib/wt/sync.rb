@@ -8,9 +8,10 @@ module Wt
   # configuration and the pairs. The functions below assume the lock.
   class Sync
     # The reasons of a skipped path that mean a conflict, as Unison 2.54.0 prints them (section 14,
-    # E3 and E30): changes on both sides, delete/modify and a change of type. Any other reason is an
-    # error: an unknown reason is never taken as a conflict or as a success (section 3).
-    CONFLICT_REASONS = ["contents changed on both sides", "conflicting updates"].freeze
+    # E3, E30 and E32): changes on both sides, delete/modify and a change of type, permissions
+    # changed on both sides. Any other reason is an error: an unknown reason is never taken as a
+    # conflict or as a success (section 3).
+    CONFLICT_REASONS = ["contents changed on both sides", "conflicting updates", "properties changed on both sides"].freeze
 
     # One pair after one run. +outcome+ is "ok", "pending" (simulation), "conflict" or "error".
     # +conflicts+ and +errors+ hold [path, reason]; an error of the whole pair has a nil path.
