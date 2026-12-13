@@ -94,8 +94,21 @@ module Wt
 
     def run_sync(args, options)
       no_arguments!(args)
-      report = begin
+      print_report(SyncReport, options) do
         Sync.new(all: options.fetch(:all, false), dry_run: options.fetch(:dry_run, false)).run
+      end
+    end
+
+    def run_status(args, options)
+      no_arguments!(args)
+      print_report(StatusReport, options) { Status.new(worktree: options[:worktree]).run }
+    end
+
+    # Prints the report that the block returns with +format+ (SyncReport, StatusReport), as lines or
+    # as JSON, and returns its exit code.
+    def print_report(format, options)
+      report = begin
+        yield
       rescue Error => e
         raise unless options[:json]
 
@@ -104,28 +117,9 @@ module Wt
         return e.exit_code
       end
       if options[:json]
-        @output.json(SyncReport.json(report))
+        @output.json(format.json(report))
       else
-        SyncReport.lines(report, quiet: options[:quiet]).each { @output.text(it) }
-        @output.error(report.message) if report.message
-      end
-      report.code
-    end
-
-    def run_status(args, options)
-      no_arguments!(args)
-      report = begin
-        Status.new(worktree: options[:worktree]).run
-      rescue Error => e
-        raise unless options[:json]
-
-        @output.json(ok: false, code: e.exit_code, message: e.message)
-        return e.exit_code
-      end
-      if options[:json]
-        @output.json(StatusReport.json(report))
-      else
-        StatusReport.lines(report, quiet: options[:quiet]).each { @output.text(it) }
+        format.lines(report, quiet: options[:quiet]).each { @output.text(it) }
         @output.error(report.message) if report.message
       end
       report.code
@@ -154,10 +148,9 @@ module Wt
         if command&.name == "sync"
           p.on("--all", "Synchronize every worktree, until they converge") { options[:all] = true }
           p.on("--dry-run", "Show the pending changes without changing any file") { options[:dry_run] = true }
-          p.on("--quiet", "Show only conflicts and errors") { options[:quiet] = true }
         end
-        if command&.name == "status"
-          p.on("--worktree PATH", "Show only the pair of this linked worktree") { options[:worktree] = it }
+        p.on("--worktree PATH", "Show only the pair of this linked worktree") { options[:worktree] = it } if command&.name == "status"
+        if %w[sync status].include?(command&.name)
           p.on("--quiet", "Show only conflicts and errors") { options[:quiet] = true }
         end
         p.on("--json", JSON_HELP[command.name]) { options[:json] = true } if JSON_HELP.key?(command&.name)
