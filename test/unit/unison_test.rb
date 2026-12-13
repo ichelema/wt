@@ -187,6 +187,11 @@ class UnisonUnitTest < Minitest::Test
     assert run_unison(status: 3, stdout: "Aborting...\n").first.aborted
   end
 
+  # In -dumbtty mode the line follows the progress of Unison after a carriage return.
+  def test_aborting_after_the_progress_of_unison_is_an_abort
+    assert run_unison(status: 3, stdout: "\\ handoff.md\r            \rAborting...\n").first.aborted
+  end
+
   # Section 14, E32: after a signal Unison ends stderr with "Terminated!", below the failed paths.
   def test_terminated_after_a_signal_is_not_a_part_of_the_failed_name
     result, = run_unison(status: 3, stderr: <<~TEXT, stdout: "Failed [memory/big.bin]: Aborted by user request\n")

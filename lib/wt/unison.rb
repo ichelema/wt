@@ -80,8 +80,9 @@ module Wt
       Result.new(
         status: run.status,
         complete: nothing || summary&.[](1) == "complete",
-        # Its own line and exit status 3: the names that Unison prints may contain the word.
-        aborted: run.status == 3 && "#{err}\n#{out}".match?(/^Aborting\.\.\.$/),
+        # Its own line and exit status 3: the names that Unison prints may contain the word. The line
+        # may follow the progress of Unison after a carriage return, not a line break.
+        aborted: run.status == 3 && "#{err}\n#{out}".match?(/(?:\A|[\r\n])Aborting\.\.\.(?:[\r\n]|\z)/),
         skipped:,
         failed: failed.map { [it, failure_reason(out, it)] },
         indeterminate:,
