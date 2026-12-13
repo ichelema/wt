@@ -50,5 +50,40 @@ class HostilePathsTest < Minitest::Test
       assert_equal !hostile.refusal, report["ok"]
       assert_equal(hostile.refusal ? "failed" : "ok", report["checks"].find { it["name"] == "repository" }["status"])
     end
+
+    define_method(:"test_sync_in_the_#{name}_case") do
+      hostile = hostile_case(name)
+
+      code, out, err = wt_in(hostile, "init")
+
+      refute_match BACKTRACE, err
+      if hostile.refusal
+        assert_equal [20, ""], [code, out]
+        assert_equal 0, wt("init", dir: hostile.main).first
+      else
+        assert_equal [0, ""], [code, err]
+      end
+      write_file(hostile.main, "memory/a.md", "a\n")
+
+      code, out, err = wt_in(hostile, "sync")
+
+      refute_match BACKTRACE, err
+      if hostile.refusal
+        assert_equal [20, ""], [code, out]
+        assert_match(/\Awt: .*#{Regexp.escape(hostile.refusal)}.*\n\z/, err)
+      else
+        assert_equal [0, ""], [code, err]
+        assert_equal "a\n", File.read(File.join(hostile.dir, "memory/a.md"))
+      end
+
+      code, out, err = wt("sync", "--all", "--json", dir: hostile.main)
+      report = JSON.parse(out.dup.force_encoding(Encoding::UTF_8))
+
+      refute_match BACKTRACE, err
+      assert_equal [0, ""], [code, err]
+      assert_equal [true, true, true], report.values_at("ok", "all", "converged")
+      listed = git(hostile.main, "worktree", "list", "--porcelain", "-z").b.split("\0".b).grep(/\Aworktree /)
+      listed.drop(1).each { assert_equal "a\n", File.read(File.join(it.delete_prefix("worktree "), "memory/a.md")), it }
+    end
   end
 end

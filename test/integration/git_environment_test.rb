@@ -31,6 +31,36 @@ class GitEnvironmentTest < Minitest::Test
     end
   end
 
+  # The main worktree tracks CLAUDE.md: the allowlist holds memory alone.
+  def test_sync_synchronizes_the_worktree_of_the_current_directory_with_inherited_git_variables
+    state = File.join(@main, ".git", "unison")
+    FileUtils.mkdir_p(state)
+    File.write(File.join(state, "config.yml"), "version: 1\npaths:\n  - memory\n")
+    assert_equal 0, wt("init", dir: @main).first
+    tree = add_worktree(@main, File.join(sandbox, "tree"), "--detach")
+    # Without a commit: the commit of create_repo starts the automatic maintenance of Git in the
+    # background, which may still change .git/objects while the test reads it.
+    other = File.join(sandbox, "other")
+    git(sandbox, "init", "-q", "-b", "main", other)
+    before = snapshot(other)
+
+    [{ "GIT_DIR" => @linked_git_dir },
+     { "GIT_INDEX_FILE" => File.join(@linked_git_dir, "index") },
+     { "GIT_DIR" => @linked_git_dir, "GIT_WORK_TREE" => @linked, "GIT_PREFIX" => "sub/" },
+     { "GIT_DIR" => File.join(other, ".git"), "GIT_WORK_TREE" => other }].each_with_index do |env, index|
+      write_file(@main, "memory/#{index}.md", "#{index}\n")
+
+      code, out, err = wt("sync", dir: tree, env:)
+
+      assert_equal [0, ""], [code, err], env.inspect
+      assert_includes out, "[OK] #{tree}: synchronization complete\n", env.inspect
+      assert_equal "#{index}\n", File.read(File.join(tree, "memory/#{index}.md")), env.inspect
+    end
+    refute_path_exists File.join(@linked, "memory")
+    refute_path_exists File.join(@linked_git_dir, "wt-pair-id")
+    assert_equal before, snapshot(other)
+  end
+
   def test_doctor_finds_the_main_worktree_with_inherited_git_variables
     code, out, = wt("doctor", dir: @linked, env: { "GIT_DIR" => @linked_git_dir })
 
