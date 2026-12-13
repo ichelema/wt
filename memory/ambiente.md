@@ -177,7 +177,18 @@ controllale di nuovo prima di usarle in una decisione.
     `C-c` con `send-keys`.
   - `ls` ordina secondo il locale: per un ordine stabile usa `LC_ALL=C ls`.
   - `~/.claude/tmp` è un collegamento simbolico a `/mnt/data/home-offload/claude-tmp`: un percorso
-    letto con `realpath` o stampato da Git comincia con la seconda forma.
+    letto con `realpath` o stampato da Git comincia con la seconda forma. La suite crea i suoi
+    repository in `/tmp`, senza link: un difetto con un link nel percorso lo trovano solo gli
+    script del verify, che lavorano in `~/.claude/tmp` (lotto 3c, `wt status --worktree`).
+  - `mise exec -C <dir> -- <comando>` avvia il comando dentro `<dir>`, non solo con la
+    configurazione di `<dir>`: per avviare `wt` del worktree in un repository di prova usa
+    `"$(mise which ruby)" -I<worktree>/lib <worktree>/exe/wt` dalla cartella del repository.
+  - `ugrep` legge `\|` come carattere e un `(` senza chiusura come errore: per più pattern usa
+    più `-e`, per un testo letterale `-F`.
+  - La shell del tool Bash è zsh: `${PIPESTATUS[0]}` è vuoto. Salva l'output del comando in un
+    log e leggi `$?` subito dopo.
+  - L'ordine dei worktree secondari in `git worktree list` non è quello di creazione: in un test
+    che dà un nome a ogni worktree creali uno alla volta.
 
 ## Linear
 
