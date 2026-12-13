@@ -439,7 +439,7 @@ class SyncAllTest < Minitest::Test
 
     assert_equal [10, ""], [code, err]
     assert_equal 1, out.lines.size
-    assert_equal({ "ok" => false, "code" => 10, "all" => true, "dry_run" => false, "passes" => 1, "converged" => true,
+    assert_equal({ "ok" => false, "code" => 10, "all" => true, "dry_run" => false, "passes" => 1, "converged" => false,
                    "message" => "a worktree with its own shared files is not registered: run 'wt attach' for it" },
                  report.except("pairs", "unregistered", "skipped"))
     assert_equal [first, second], report["pairs"].map { it["worktree"] }
@@ -448,6 +448,11 @@ class SyncAllTest < Minitest::Test
     assert_equal [{ "worktree" => different, "paths" => ["memory/a.md"],
                     "action" => "wt attach #{Shellwords.escape(different)}" }], report["unregistered"]
     assert_equal [{ "worktree" => gone, "reason" => "missing or prunable worktree" }], report["skipped"]
+    # The replicas of the pairs agree, but the worktree to attach holds other files.
+    code, out, = wt("sync", "--all", dir: @main)
+
+    assert_equal 10, code
+    refute_includes out, "All replicas"
 
     File.delete(File.join(different, "memory/a.md"))
     write_file(@main, "memory/a.md", "b\n")

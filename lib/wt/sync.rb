@@ -272,8 +272,9 @@ module Wt
                       else
                         [EXIT_OK, nil]
                       end
-      Report.new(main:, all:, dry_run: @dry_run, pairs:, unregistered:, skipped:, passes:, converged: state && state == :same,
-                 code:, message:)
+      # A worktree left to attach holds other files: the replicas do not all agree.
+      converged = state && state == :same && unregistered.empty?
+      Report.new(main:, all:, dry_run: @dry_run, pairs:, unregistered:, skipped:, passes:, converged:, code:, message:)
     end
 
     def conflict_message(all)
