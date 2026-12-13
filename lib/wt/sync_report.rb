@@ -9,8 +9,10 @@ module Wt
     def self.lines(report, quiet:)
       lines = report.pairs.flat_map { pair_lines(report, it, quiet) }
       report.unregistered.each do |entry|
-        lines << "[UNREGISTERED] #{name(report, entry.worktree)}: its shared files differ from the hub: " \
-                 "#{entry.paths.join(', ')}"
+        reasons = []
+        reasons << "its shared files differ from the hub: #{entry.paths.join(', ')}" if entry.paths.any?
+        reasons << "the permissions differ from the hub: #{entry.permissions.join(', ')}" if entry.permissions.any?
+        lines << "[UNREGISTERED] #{name(report, entry.worktree)}: #{reasons.join('; ')}"
         lines << "  action: #{attach(entry)}"
       end
       unless quiet
@@ -33,7 +35,9 @@ module Wt
             pending: pair.pending.map { |path, change| { path:, change: } }
           }
         end,
-        unregistered: report.unregistered.map { { worktree: it.worktree, paths: it.paths, action: attach(it) } },
+        unregistered: report.unregistered.map do
+          { worktree: it.worktree, paths: it.paths, permissions: it.permissions, action: attach(it) }
+        end,
         skipped: report.skipped.map { { worktree: it, reason: "missing or prunable worktree" } }
       }
     end

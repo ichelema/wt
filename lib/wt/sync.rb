@@ -31,7 +31,8 @@ module Wt
     end
 
     # A worktree without a pair whose shared files differ from the hub: wt leaves it alone (D14).
-    Unregistered = Data.define(:worktree, :paths)
+    # +paths+ differ in type, content or presence; +permissions+ differ only in their permissions.
+    Unregistered = Data.define(:worktree, :paths, :permissions)
 
     # +passes+ and +converged+ are nil for one pair and for a simulation. +message+ explains a code
     # other than 0.
@@ -209,22 +210,29 @@ module Wt
       pair = @pairs.find(worktree)
       return [pair, false, false] if pair && @pairs.synchronized?(pair)
 
-      divergent = divergent_paths(worktree, manifests.fetch(main), manifests.fetch(worktree))
-      return Unregistered.new(worktree:, paths: divergent) if divergent.any?
+      paths, permissions = divergences(worktree, manifests.fetch(main), manifests.fetch(worktree))
+      return Unregistered.new(worktree:, paths:, permissions:) if paths.any? || permissions.any?
       return [pair, false, true] if pair
       return would_register(worktree, manifests) if @dry_run
 
       [@pairs.register(worktree), true, true]
     end
 
-    # The shared entries of the worktree that are not in the hub as they are: type, content and
-    # permissions, which Unison compares too (section 14, E32; decision of the user of 2026-12-13).
-    # A directory that the hub does not have is not a difference: what it holds is checked on its own.
-    def divergent_paths(worktree, hub, tree)
-      tree.filter_map do |path, entry|
-        same = hub[path] == entry && same_permissions?(worktree, path)
-        utf8(path) unless same || (entry == ["directory"] && !hub.key?(path))
+    # The shared entries of the worktree that are not in the hub as they are: the ones that differ
+    # in type, content or presence, and the ones that differ only in their permissions, which Unison
+    # compares too (section 14, E32; decision of the user of 2026-12-13). A directory that the hub
+    # does not have is not a difference: what it holds is checked on its own.
+    def divergences(worktree, hub, tree)
+      paths = []
+      permissions = []
+      tree.each do |path, entry|
+        next if entry == ["directory"] && !hub.key?(path)
+
+        if hub[path] != entry then paths << utf8(path)
+        elsif !same_permissions?(worktree, path) then permissions << utf8(path)
+        end
       end
+      [paths, permissions]
     end
 
     def same_permissions?(worktree, path)

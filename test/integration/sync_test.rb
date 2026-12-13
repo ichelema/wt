@@ -447,13 +447,13 @@ class SyncTest < Minitest::Test
     assert_equal ["rules\n", "a\n"], [read(@tree, "CLAUDE.md"), read(@tree, "memory/a.md")]
   end
 
-  def assert_unregistered(paths)
+  def assert_unregistered(reason)
     hub = shared(@main)
     tree = shared(@tree)
     status, stdout, stderr = sync
 
     assert_equal 10, status
-    assert_equal ["[UNREGISTERED] #{@tree}: its shared files differ from the hub: #{paths}",
+    assert_equal ["[UNREGISTERED] #{@tree}: #{reason}",
                   "  action: wt attach #{Shellwords.escape(@tree)}"], stdout.lines(chomp: true)
     assert_equal "wt: a worktree with its own shared files is not registered: run 'wt attach' for it\n", stderr
     assert_equal hub, shared(@main)
@@ -467,13 +467,13 @@ class SyncTest < Minitest::Test
     write_file(@main, "memory/a.md", "a, hub\n")
     write_files({ "CLAUDE.md" => "rules\n" }, @main, @tree)
     write_file(@tree, "memory/a.md", "a, worktree\n")
-    assert_unregistered("memory/a.md")
+    assert_unregistered("its shared files differ from the hub: memory/a.md")
   end
 
   def test_a_worktree_with_a_file_that_the_hub_does_not_have_is_not_registered
     write_files({ "memory/a.md" => "a\n" }, @main, @tree)
     write_file(@tree, "memory/only.md", "only in the worktree\n")
-    assert_unregistered("memory/only.md")
+    assert_unregistered("its shared files differ from the hub: memory/only.md")
   end
 
   # The action is a command to copy into a shell: a shell must get back the path, also when it is
@@ -498,7 +498,7 @@ class SyncTest < Minitest::Test
     write_files({ "memory/a.md" => "a\n" }, @main, @tree)
     File.chmod(0o600, File.join(@tree, "memory/a.md"))
     File.chmod(0o644, File.join(@main, "memory/a.md"))
-    assert_unregistered("memory/a.md")
+    assert_unregistered("the permissions differ from the hub: memory/a.md")
   end
 
   def test_dry_run_on_a_clean_worktree_without_a_pair_registers_nothing

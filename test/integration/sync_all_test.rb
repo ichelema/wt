@@ -552,7 +552,7 @@ class SyncAllTest < Minitest::Test
     assert_equal [first, second], report["pairs"].map { it["worktree"] }
     assert_equal({ "worktree" => first, "id" => pair_id(first), "registered" => true, "would_register" => false,
                    "outcome" => "ok", "conflicts" => [], "errors" => [], "pending" => [] }, report["pairs"].first)
-    assert_equal [{ "worktree" => different, "paths" => ["memory/a.md"],
+    assert_equal [{ "worktree" => different, "paths" => ["memory/a.md"], "permissions" => [],
                     "action" => "wt attach #{Shellwords.escape(different)}" }], report["unregistered"]
     assert_equal [{ "worktree" => gone, "reason" => "missing or prunable worktree" }], report["skipped"]
     # The replicas of the pairs agree, but the worktree to attach holds other files.
