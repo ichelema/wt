@@ -320,12 +320,12 @@ module Wt
     # The SHA-256 of every archive of the pair in +dir+, by file name.
     def archives(pair, dir = pair.dir)
       Dir.children(dir).grep(ARCHIVE).sort.to_h { [it, Digest::SHA256.file(File.join(dir, it)).hexdigest] }
-    rescue Errno::ENOENT => e
-      # Archives that disappeared with their directory are archives that disappeared.
-      raise recovery(pair, "the state directory of the pair disappeared") if dir == pair.dir && !File.exist?(dir)
-
-      raise Error, "pair #{pair.id} (#{pair.worktree}): cannot read the state directory: #{e.message}; recovery needed"
     rescue SystemCallError => e
+      # Archives that disappeared with their directory are archives that disappeared.
+      if e.is_a?(Errno::ENOENT) && dir == pair.dir && !File.exist?(dir)
+        raise recovery(pair, "the state directory of the pair disappeared")
+      end
+
       raise Error, "pair #{pair.id} (#{pair.worktree}): cannot read the state directory: #{e.message}; recovery needed"
     end
 
