@@ -22,6 +22,7 @@ sono in [memory/indice.md](memory/indice.md). Le issue sono nel progetto Linear 
 | `.claude/settings.json` | Hook di avvio: ricorda la sezione «Come riprendere il lavoro» |
 | `.claude/worktrees/` | Worktree del workflow: dei lotti, creati da `1_create-worktree`, e delle review (`review+…`, temporanei e senza branch) |
 | `exe/`, `lib/`, `test/` | Codice della gem. Nascono nella fase 1: la struttura è in `WT_PLAN.md`, sezione 10 |
+| `CHANGELOG.md` | Cambi visibili per chi usa `wt`: le voci stanno in `[Unreleased]` fino al rilascio (sezione «Rilascio») |
 
 ## Come riprendere il lavoro
 
@@ -174,6 +175,29 @@ che l'utente li chieda. Prima controlla che il checkout principale sia su `maste
    `memory/`.
 3. Fai il retain in Hindsight, con il formato di `.claude/skills/hindsight-wt/SKILL.md`.
 4. Riscrivi `handoff.md` (sezione «Come scrivere handoff.md»).
+
+## Rilascio
+
+Un rilascio non fa parte del workflow di un lotto: parte solo quando l'utente lo chiede, da
+`master`, senza worktree di lotto aperti. Lo guida la skill `trinity:github-pr-release`, con lo
+script `git bumpversion` (`scripts/bin/git-bumpversion.mjs` di Trinity, collegato nel PATH come
+`git-bumpversion`).
+
+- **Voci**: una modifica con un effetto visibile per chi usa `wt` aggiunge la sua voce in
+  `[Unreleased]` di [CHANGELOG.md](CHANGELOG.md), dentro la PR: in inglese, sotto `Added`,
+  `Changed`, `Deprecated`, `Removed`, `Fixed` o `Security`, con l'ID della issue nudo
+  (`ICH-727`). Refactor, test e documenti interni non hanno una voce.
+- **Prima release**: il changelog è nato vuoto il 2026-12-14. I cambi precedenti non hanno una
+  voce: prima del primo bump la skill li ricava dalla storia di git, e l'utente li approva.
+- **Numero**: `git bumpversion --dry-run` lo propone dai tipi dei commit dopo l'ultimo tag: un
+  `feat` porta al MINOR, il resto al PATCH, e in `0.x` anche un cambio incompatibile porta al
+  MINOR. Lo conferma l'utente. La versione sta solo in `lib/wt/version.rb`.
+- **Bump**: prima i controlli della regola «Prima della PR e dopo ogni round di fix della
+  review», poi `git bumpversion <X.Y.Z>`: aggiorna versione e changelog, crea il commit
+  `chore(release): X.Y.Z` e il tag `vX.Y.Z`, tutto in locale.
+- **Pubblicazione**: `git bumpversion --publish` fa il push di `master` e del tag e crea la GitHub
+  Release. È un'azione esterna (regola «Azioni esterne»): serve una conferma esplicita
+  dell'utente, a parte da quella sul numero. La pubblicazione della gem non ne fa parte.
 
 ## Memoria del progetto
 
