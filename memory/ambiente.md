@@ -19,19 +19,28 @@ controllale di nuovo prima di usarle in una decisione.
 
 - Ruby 4.0.7 è la versione globale di mise (`~/.config/mise/config.toml`), con RubyGems 4.0.20.
   mise ha anche Ruby 3.1.7, 3.2.11, 3.3.13 e 3.4.12. Il progetto fissa Ruby 4.0.7 in `mise.toml`.
-- Suite completa con la coverage, e RuboCop, dalla radice del progetto o di un worktree (la prima
-  volta serve `mise exec -- bundle install`):
+- Suite completa con la coverage, divisa in 4 processi, e RuboCop, dalla radice del progetto o di
+  un worktree (la prima volta serve `mise exec -- bundle install`):
 
   ```sh
-  COVERAGE=1 mise exec -- bundle exec rake
+  mise exec -- bin/ptest --coverage
   mise exec -- bundle exec rubocop
   ```
 
-  `COVERAGE=1` misura righe e branch di `lib/` con SimpleCov (`test/support/coverage.rb`), anche
-  nei processi `exe/wt` dei test di integrazione (`test/support/coverage_child.rb`). Sotto il 98 %
-  delle righe, o sotto il 90 % in un file, il comando esce con 2. Dopo la suite elenca i file
-  sotto il 100 % con le righe scoperte; report HTML in `coverage/index.html`. Senza `COVERAGE` la
-  suite gira uguale, senza misura.
+  `bin/ptest` divide `test/**/*_test.rb` in 4 processi (`-j N`) con i tempi di
+  `test/support/test_times.tsv`, dove un file senza tempo conta 1 s: circa 20 s invece dei 54 della
+  suite in un processo. Tutti i processi usano un solo seme, stampato all'inizio e alla fine: se
+  un processo fallisce, ripeti la corsa con `--seed N` e non con un seme nuovo, oppure solo quel
+  processo con il comando che lo script stampa. Exit 0 verde, 1 test rossi, 2 coverage sotto la
+  soglia o uso sbagliato, 137 timeout di un processo (`--timeout S`, default 600). Dopo un lotto
+  che aggiunge o rallenta molti test riscrivi i tempi con `mise exec -- bin/ptest --write-times`.
+
+  `--coverage` misura righe e branch di `lib/` con SimpleCov (`test/support/coverage.rb`), anche
+  nei processi `exe/wt` dei test di integrazione (`test/support/coverage_child.rb`), e controlla
+  le soglie sul risultato unito di tutti i processi: sotto il 98 % delle righe, o sotto il 90 % in
+  un file, esce con 2. Elenca i file sotto il 100 % con le righe scoperte; report HTML in
+  `coverage/index.html`. La suite in un solo processo resta
+  `COVERAGE=1 mise exec -- bundle exec rake`; senza `COVERAGE` gira uguale, senza misura.
 - `bundle install` toglie la piattaforma `ruby` dalla sezione `PLATFORMS` di `Gemfile.lock`
   (2026-12-13, aggiungendo le gem di RuboCop e SimpleCov): rimettila con
   `mise exec -- bundle lock --add-platform ruby --local`.

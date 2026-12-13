@@ -1,0 +1,219 @@
+#!/usr/bin/env ruby
+# frozen_string_literal: true
+
+# ptest: the Minitest suite split into parallel processes, from the root of the project. The
+# Minitest version of bin/pspec of notcursesruby.
+#
+# Usage: bin/ptest [-j N] [--timeout S] [--seed N] [--coverage] [--write-times] [Minitest options]
+#   The files test/**/*_test.rb go into N groups (default 4) by the times of
+#   test/support/test_times.tsv: a file without a time counts 1 s. Each group runs in its own
+#   Minitest process, the command of Minitest::TestTask, in a new session (a signal to its group
+#   reaches git and unison too) and with a timeout of S seconds (default 600). All the processes
+#   use one seed, printed at the start: --seed N repeats the run with the same groups and order.
+#   --coverage merges the coverage of the processes and of exe/wt
+#   (test/support/coverage_profile.rb) and checks the thresholds on the merged result.
+#   --write-times rewrites test/support/test_times.tsv with the times of the run, if it is green.
+#   The other options go to every Minitest process as they are.
+#
+# Exit 0 when everything is green, 1 with failing tests, 2 with the coverage under a threshold or a
+# wrong usage, 137 when a process times out, 128 + n when a signal n stops the script or a process.
+require "fileutils"
+require "shellwords"
+require "tmpdir"
+
+TIMES = "test/support/test_times.tsv"
+# The reporter of --write-times belongs to this script, not to the project it runs.
+TIMES_REPORTER = File.expand_path("../test/support/test_times.rb", __dir__)
+DEFAULT_TIME = 1.0
+COUNTS = %i[runs assertions failures errors skips].freeze
+SUMMARY = /^(\d+) runs, (\d+) assertions, (\d+) failures, (\d+) errors, (\d+) skips$/
+# Sources, logs and the output of the tests are UTF-8: under the C locale Ruby would read them as US-ASCII.
+Encoding.default_external = Encoding::UTF_8
+
+def usage(message)
+  warn "ptest: #{message}"
+  warn "Usage: bin/ptest [-j N] [--timeout S] [--seed N] [--coverage] [--write-times] [Minitest options]"
+  exit 2
+end
+
+def integer(value, name, min:)
+  valid = value.to_s.match?(/\A\d+\z/) && value.to_i >= min
+  usage("#{name} wants an integer of at least #{min}, not #{value.inspect}") unless valid
+  value.to_i
+end
+
+# The command of Minitest::TestTask for a group of files.
+def minitest_command(files, seed, passthrough, times_reporter)
+  requires = ["minitest/autorun", *times_reporter, *files].map { %(require #{it.dump}) }
+  ["bundle", "exec", "ruby", "-w", "-Ilib:test:.", "-e", requires.join("; "), "--", "--seed", seed.to_s, *passthrough]
+end
+
+jobs = 4
+timeout = 600
+seed = nil
+coverage = false
+write_times = false
+passthrough = []
+args = ARGV.dup
+until args.empty?
+  arg = args.shift
+  case arg
+  when "-j", "--jobs" then jobs = integer(args.shift, arg, min: 1)
+  when "--timeout" then timeout = integer(args.shift, arg, min: 1)
+  when "--seed" then seed = integer(args.shift, arg, min: 0)
+  when "--coverage" then coverage = true
+  when "--write-times" then write_times = true
+  else passthrough << arg
+  end
+end
+# The range of the seeds that Minitest picks by itself.
+seed ||= Random.new_seed % 0xFFFF
+
+files = Dir.glob("test/**/*_test.rb").sort
+usage("no test/**/*_test.rb file in #{Dir.pwd}") if files.empty?
+times = {}
+if File.file?(TIMES)
+  File.foreach(TIMES) do |line|
+    secs, path = line.chomp.split("\t", 2)
+    times[path] = secs.to_f if path && secs.to_s.match?(/\A\d+(\.\d+)?\z/)
+  end
+end
+
+# LPT: from the slowest file, each goes to the group with the least time; on a tie, to the first.
+# The order is deterministic: with the same times and the same N the groups are the same.
+jobs = [jobs, files.size].min
+groups = Array.new(jobs) { {time: 0.0, files: []} }
+files.sort_by { |f| [-times.fetch(f, DEFAULT_TIME), f] }.each do |file|
+  group = groups.each_with_index.min_by { |g, i| [g[:time], i] }.first
+  group[:files] << file
+  group[:time] += times.fetch(file, DEFAULT_TIME)
+end
+missing = files.reject { |f| times.key?(f) }
+
+work = File.realpath(Dir.mktmpdir("ptest."))
+@children = {}
+
+# Stops the processes still alive: each one leads its session, so the signal to its group reaches
+# Minitest and the programs that the tests started.
+stop_children = lambda do
+  @children.each_key do |pid|
+    Process.kill("TERM", -pid)
+  rescue SystemCallError
+    nil
+  end
+  @children.each_key do |pid|
+    Process.wait(pid)
+  rescue SystemCallError
+    nil
+  end
+  @children.clear
+end
+{"INT" => 2, "TERM" => 15, "HUP" => 1}.each do |signal, number|
+  Signal.trap(signal) do
+    stop_children.call
+    warn "ptest: stopped by SIG#{signal}"
+    exit 128 + number
+  end
+end
+at_exit do
+  %w[INT TERM HUP].each { |signal| Signal.trap(signal, "IGNORE") }
+  stop_children.call
+  FileUtils.remove_entry(work) if File.directory?(work)
+end
+
+def spawn_child(env, cmd, log)
+  pid = fork do
+    %w[INT TERM HUP].each { |signal| Signal.trap(signal, "DEFAULT") }
+    Process.setsid
+    exec(env, *cmd, in: File::NULL, out: log, err: [:child, :out])
+  rescue SystemCallError
+    exit!(127) # without the inherited at_exit, which would remove the work directory
+  end
+  @children[pid] = true
+  pid
+end
+
+FileUtils.rm_rf("coverage") if coverage
+puts "ptest: #{jobs} processes, #{files.size} files, seed #{seed}"
+puts "ptest: files without a time in #{TIMES} (they count #{DEFAULT_TIME} s): #{missing.join(" ")}" unless missing.empty?
+$stdout.flush
+
+started = Process.clock_gettime(Process::CLOCK_MONOTONIC)
+runs = groups.each_with_index.map do |group, i|
+  log = File.join(work, "worker#{i}.log")
+  times_file = File.join(work, "worker#{i}.times")
+  # Only the variables of this run, nil removes them: a COVERAGE of the caller would make every
+  # process clear coverage/.
+  env = {
+    "COVERAGE" => ("1" if coverage),
+    "PTEST_WORKER" => (i.to_s if coverage),
+    "PTEST_TIMES" => (times_file if write_times)
+  }
+  command = minitest_command(group[:files], seed, passthrough, write_times ? TIMES_REPORTER : nil)
+  cmd = ["timeout", "-k", "5", "-s", "KILL", timeout.to_s, *command]
+  {group:, log:, times: times_file, command:, pid: spawn_child(env, cmd, log)}
+end
+runs.each do |run|
+  _, run[:status] = Process.wait2(run[:pid])
+  @children.delete(run[:pid])
+  run[:secs] = Process.clock_gettime(Process::CLOCK_MONOTONIC) - started
+end
+wall = Process.clock_gettime(Process::CLOCK_MONOTONIC) - started
+
+# The log of each process, then the total: the last "N runs, ..." line is the one of the whole suite.
+totals = Hash.new(0)
+codes = []
+runs.each_with_index do |run, i|
+  status = run[:status]
+  code = status.exitstatus || (128 + status.termsig)
+  timed_out = code == 137 # timeout -s KILL kills its group, itself too: SIGKILL
+  puts "", "== process #{i + 1}/#{jobs}: #{run[:group][:files].size} files, estimate #{run[:group][:time].round} s, " \
+           "#{run[:secs].round} s, exit #{code}#{" (timeout after #{timeout} s)" if timed_out}"
+  text = File.file?(run[:log]) ? File.binread(run[:log]).force_encoding(Encoding::UTF_8).scrub : ""
+  puts text
+  summary = text.scan(SUMMARY).last
+  if summary
+    COUNTS.zip(summary).each { |key, value| totals[key] += value.to_i }
+  else
+    totals[:missing] += 1
+  end
+  puts "ptest: repeat process #{i + 1}: #{run[:command].shelljoin}" unless code.zero?
+  codes << code
+end
+
+coverage_code = 0
+if coverage
+  results = Dir.glob("coverage/ptest/*/.resultset.json").sort
+  if results.empty?
+    puts "ptest: no coverage result to merge"
+    coverage_code = 2
+  else
+    script = "require './test/support/coverage_profile'; WtCoverage.collate(#{results.inspect})"
+    pid = spawn_child({}, ["bundle", "exec", "ruby", "-e", script], File.join(work, "collate.log"))
+    _, status = Process.wait2(pid)
+    @children.delete(pid)
+    puts File.binread(File.join(work, "collate.log")).force_encoding(Encoding::UTF_8).scrub
+    coverage_code = status.exitstatus || (128 + status.termsig)
+  end
+end
+
+if write_times && codes.all?(&:zero?)
+  per_file = files.to_h { [it, 0.0] } # the files without tests too, which would stay "without a time"
+  runs.each do |run|
+    next unless File.file?(run[:times])
+
+    File.foreach(run[:times]) do |line|
+      secs, file = line.chomp.split("\t", 2)
+      per_file[file] += secs.to_f if per_file.key?(file)
+    end
+  end
+  FileUtils.mkdir_p(File.dirname(TIMES))
+  File.write(TIMES, per_file.sort_by { |f, t| [-t, f] }.map { |f, t| format("%.2f\t%s\n", t, f) }.join)
+  puts "ptest: times of #{per_file.size} files in #{TIMES}"
+end
+
+puts "", "ptest: #{wall.round} s, #{jobs} processes, seed #{seed}"
+puts "ptest: #{totals[:missing]} processes without a summary" if totals[:missing].positive?
+puts COUNTS.map { |key| "#{totals[key]} #{key}" }.join(", ")
+
+exit codes.find { |c| c == 137 } || codes.find { |c| c > 128 } || codes.find(&:positive?) || coverage_code

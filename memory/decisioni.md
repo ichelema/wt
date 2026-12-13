@@ -70,6 +70,7 @@ anche in [WT_PLAN.md](../WT_PLAN.md).
 | 2026-12-13 | Un reviewer che finisce senza report: l'orchestratore cerca `usage_limit_reached` in fondo al suo `<output-file>` e, se c'è, non gli manda messaggi e riporta l'ora di `resets_at` | Scelta dell'utente: il limite di 5 ore del piano ChatGPT Plus non si evita, ma l'errore restava nascosto nel testo dell'agente | Trinity, commit `10c7273` |
 | 2026-12-13 | In `rm` il percorso si scrive per intero, senza `$`; prima di rimuovere un worktree di review si esegue `chmod -R u+rwx` su `.review-tmp` | Evitano 5 delle 7 conferme di Blast Radius del lotto 3b. Le regole in Trinity dicono solo che cosa fare, senza motivazione (scelta dell'utente) | Trinity, commit `9718eea` |
 | 2026-12-13 | Per un ciclo su una lista contenuta in una variabile si usa un array o `bash -c '…'` | La shell del tool Bash è zsh, che non divide `$VAR`: due cicli sbagliati il 2026-12-13 | Trinity, commit `3e194cb` |
+| 2026-12-13 | La suite gira divisa in processi paralleli con `bin/ptest`, la versione per Minitest di `bin/pspec` di notcursesruby: gruppi LPT sui tempi per file, un solo seme per tutti i processi, coverage unita (compresi i processi `exe/wt`) e soglie controllate sul risultato unito. Il controllo prima della PR usa `bin/ptest --coverage` | In un processo la suite durava 54 s, quasi tutti di CPU; con 4 processi circa 20 s, con gli stessi test e la stessa coverage | `memory/ambiente.md`, `WT_PLAN.md` (sezione 10), `bin/ptest` |
 
 ## Preferenze sul modo di lavorare
 

@@ -501,6 +501,8 @@ configuration for the authoritative allowlist).
 
 ```text
 wt/
+├── bin/
+│   └── ptest                  # Suite in processi paralleli (sviluppo, fuori dalla gem)
 ├── exe/
 │   └── wt                     # Entry point della CLI
 ├── lib/
@@ -528,7 +530,8 @@ wt/
 │   ├── test_helper.rb
 │   ├── unit/
 │   ├── integration/           # Test di accettazione T01–T38 (sezione 11)
-│   ├── support/               # Repository Git temporanei e avvio di exe/wt
+│   ├── tools/                 # Test degli script di sviluppo (bin/ptest)
+│   ├── support/               # Repository Git temporanei, avvio di exe/wt, coverage e tempi dei test
 │   └── fixtures/
 ├── README.md
 ├── Gemfile
@@ -549,6 +552,7 @@ Versione di Ruby: 4.0.7 di mise. Fissarla nel progetto con mise ed eseguire ogni
 |---|---|---|
 | `optparse`, `yaml` (con `psych`), `json`, `open3`, `fileutils`, `digest`, `tempfile`, `shellwords`, `time` | Default gem | Nessuna dipendenza runtime nel gemspec. |
 | `minitest`, `rake` | Non sono default gem: sono installate come gem normali | Dichiararle nel `Gemfile` come dipendenze di sviluppo. |
+| `rubocop`, `rubocop-performance`, `rubocop-thread_safety`, `standard`, `simplecov` | Non sono default gem | Dipendenze di sviluppo nel `Gemfile`, come `minitest` e `rake`: lint e coverage, come in notcursesruby (decisione del 2026-12-13). |
 | `logger` | Non è una default gem | Se serve, dichiararla nel gemspec; altrimenti non usarla. |
 
 Prima di usare una libreria che non è in questa tabella, controllare allo stesso modo se è una default gem.
