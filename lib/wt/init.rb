@@ -4,12 +4,12 @@ require "fileutils"
 require "yaml"
 
 module Wt
-  # `wt init`: creates the shared state in <git-common-dir>/unison and the local Git exclusions.
-  # It is idempotent: an existing config.yml is never changed.
+  # `wt init`: creates the shared state in <git-common-dir>/unison, the local Git exclusions and the
+  # hook post-checkout (Hook). It is idempotent: an existing config.yml is never changed.
   class Init
     STATE_DIRS = %w[pairs conflicts state].freeze
 
-    Result = Data.define(:state_dir, :created, :paths)
+    Result = Data.define(:state_dir, :created, :paths, :hook)
 
     def run
       # Dir.pwd raises when the current directory was removed: it is read here, where the error is reported.
@@ -39,7 +39,7 @@ module Wt
       STATE_DIRS.each { private_dir(File.join(repository.state_dir, it)) }
       created = write_config(repository.config_path, config)
       Excludes.add(repository.exclude_path, config.paths)
-      Result.new(state_dir: repository.state_dir, created:, paths: config.paths)
+      Result.new(state_dir: repository.state_dir, created:, paths: config.paths, hook: Hook.install(repository))
     end
 
     # Writes config.yml only when it is missing. The rename makes the file appear complete or not at all.

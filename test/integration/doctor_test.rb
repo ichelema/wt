@@ -15,6 +15,7 @@ class DoctorTest < Minitest::Test
     @state = File.join(@git_dir, "unison")
     @config = File.join(@state, "config.yml")
     @exclude = File.join(@git_dir, "info", "exclude")
+    @hook = File.join(@git_dir, "hooks", "post-checkout")
     @git_version = git(@main, "--version")[/\d+(\.\d+)+/]
     # A fake unison keeps the version check independent of the installed Unison.
     @env = {"PATH" => path_with(unison: Wt::Dependencies::TESTED_UNISON)}
@@ -33,6 +34,7 @@ class DoctorTest < Minitest::Test
         ok       state: #{@state}
         ok       config: shared paths: CLAUDE.md, handoff.md, memory
         ok       exclude: #{@exclude}
+        ok       hook: #{@hook}
       TEXT
     end
   end
@@ -51,7 +53,8 @@ class DoctorTest < Minitest::Test
        "message" => "main worktree #{@main}, Git directory #{@git_dir}"},
       {"name" => "state", "status" => "ok", "message" => @state},
       {"name" => "config", "status" => "ok", "message" => "shared paths: CLAUDE.md, handoff.md, memory"},
-      {"name" => "exclude", "status" => "ok", "message" => @exclude}
+      {"name" => "exclude", "status" => "ok", "message" => @exclude},
+      {"name" => "hook", "status" => "ok", "message" => @hook}
     ]}, JSON.parse(out))
 
     File.write(@exclude, "")
@@ -62,7 +65,7 @@ class DoctorTest < Minitest::Test
     refute report["ok"]
     assert_equal({"name" => "exclude", "status" => "failed",
                    "message" => "#{@exclude} has no /CLAUDE.md, /handoff.md, /memory: run 'wt init'"},
-      report["checks"].last)
+      report["checks"].find { it["name"] == "exclude" })
   end
 
   # Linux file names are bytes: a JSON document cannot carry the ones that are not UTF-8.
@@ -164,7 +167,7 @@ class DoctorTest < Minitest::Test
     code, out, = wt("doctor", dir: @main, env: @env)
 
     assert_equal 20, code
-    assert_equal "failed   exclude: #{@exclude} has no /memory: run 'wt init'\n", out.lines.last
+    assert_includes out, "failed   exclude: #{@exclude} has no /memory: run 'wt init'\n"
   end
 
   def test_missing_unison_fails_and_the_other_checks_still_run

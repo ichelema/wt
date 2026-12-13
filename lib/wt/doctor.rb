@@ -19,6 +19,7 @@ module Wt
       repository = guard("repository") { check_repository } if git
       config = guard("config") { check_config(repository) } if repository && check_state(repository)
       guard("exclude") { check_excludes(repository, config) } if config
+      guard("hook") { check_hook(repository) } if config
       @checks
     end
 
@@ -82,6 +83,12 @@ module Wt
       else
         add("exclude", "failed", "#{repository.exclude_path} has no #{missing.join(", ")}: run 'wt init'")
       end
+    end
+
+    # A warning: without the hook a new worktree gets its pair at the next `wt sync --all`.
+    def check_hook(repository)
+      problem = Hook.problem(repository)
+      problem ? add("hook", "warning", problem) : add("hook", "ok", Hook.hook_file(repository))
     end
   end
 end

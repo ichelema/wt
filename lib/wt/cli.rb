@@ -85,7 +85,19 @@ module Wt
       result = Init.new.run
       @output.text("#{result.created ? "Initialized wt in" : "wt is already initialized in"} #{result.state_dir}")
       @output.text("Shared paths: #{result.paths.join(", ")}")
+      hook_lines(result.hook).each { @output.text(it) }
       EXIT_OK
+    end
+
+    # A hook that wt does not own, or the folder of core.hooksPath, gets the line by hand (decisions
+    # of the user of 2026-12-13).
+    def hook_lines(hook)
+      case hook.state
+      when :installed then return ["Installed the post-checkout hook: #{hook.file}"]
+      when :present then return ["The post-checkout hook runs wt: #{hook.file}"]
+      end
+      why = (hook.state == :hooks_path) ? "core.hooksPath is set: wt did not write a hook." : "#{hook.file} is not the hook of wt: wt left it as it is."
+      ["#{why} To attach new worktrees, #{hook.action}", *("  #{hook.line}" if hook.line)]
     end
 
     def run_doctor(args, options)
