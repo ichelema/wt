@@ -69,8 +69,8 @@ il nome del worktree (`<prefisso>+<ID-numeri>`).
 | 2 | `/trinity:workflow:2_work-issue <ID...>` | Porta le issue a In Progress, scrive il piano, implementa e apre la PR, senza merge |
 | 3 | `/trinity:workflow:2_work-simplify <ID...>` | Semplifica il codice della PR |
 | 4 | `/trinity:workflow:2_work-verify <ID...>` | Prova la PR sulla superficie: i comandi di `wt` in un repository temporaneo, con Git e Unison reali |
-| 5 | `/trinity:workflow:3_independent-review <ID...> [hard\|soft]` | Review avversaria in sola lettura: reviewer e modelli sono quelli che indica il comando. Con dei finding, correggi quelli che sceglie l'utente; la regola «Review» dice quando serve rilanciare lo stesso comando per la review mirata |
-| 6 | `/trinity:workflow:4_review-fix-loop <ID...>` | Al posto della review mirata, se l'utente lo sceglie: due review in parallelo e fix in al massimo 3 round |
+| 5 | `/trinity:workflow:3_independent-review <ID...> model=<reviewer> verify=<verify>` | Review avversaria in sola lettura, con reviewer e verify passati sempre per esteso (per esempio `model=fable-xhigh verify=gpt-sol-high`, l'ex `hard`, o `model=fable-high verify=deepseek`, l'ex `soft`). Con dei finding, correggi quelli che sceglie l'utente; la regola «Review» dice quando serve rilanciare lo stesso comando, con gli stessi `model=` e `verify=`, per la review mirata |
+| 6 | `/trinity:workflow:4_review-fix-loop <ID...> [round=N] [model=…] [model2=…] [lastcheck=…]` | Al posto della review mirata, se l'utente lo sceglie: due review in parallelo e fix in al massimo 3 round (o `round=N`, da 1 a 5); gli argomenti facoltativi cambiano i modelli delle due review e del round finale sul diff dei fix |
 | 7 | Merge della PR | Lo fa l'utente, alle condizioni della regola «Merge» |
 | 8 | `/trinity:workflow:5_remove-worktree <prefisso>+<ID-numeri>` | Rimuove worktree e branch; poi esegui «Chiusura dopo il merge» |
 
