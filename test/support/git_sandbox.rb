@@ -41,6 +41,9 @@ module GitSandbox
   def teardown
     if @sandbox
       ENV["HOME"], ENV["XDG_CONFIG_HOME"] = @user_home
+      # A test can leave a directory without permissions, also in a replica that Unison wrote:
+      # rm_rf would leave it behind without an error.
+      FileUtils.chmod_R("u+rwx", @sandbox, force: true)
       FileUtils.rm_rf(@sandbox)
     end
   ensure

@@ -114,6 +114,9 @@ controllale di nuovo prima di usarle in una decisione.
     Due segnali restano in coda come due eccezioni: la seconda esce più tardi, fuori dal `rescue`.
     `Thread.handle_interrupt(Object => :immediate) { Thread.pass }` ne solleva una alla volta, e
     un ciclo su `Thread.pending_interrupt?` svuota la coda (`Wt::Runner.holding_signals`).
+- `FileUtils.rm_rf` lascia senza errore una cartella che contiene una cartella senza permesso di
+  scrittura (provato il 2026-12-13). `FileUtils.chmod_R("u+rwx", dir, force: true)` entra anche in
+  una cartella `0o000` e non segue i link: `GitSandbox#teardown` lo esegue prima di `rm_rf`.
 
 ## Unison
 

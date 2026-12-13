@@ -49,7 +49,4 @@ progetto in [memory/indice.md](memory/indice.md).
 
 ## Decisioni che servono all'utente
 
-- Un test di `test/integration/unison_test.rb` (lotto 3a) lascia in `/tmp` cartelle `wt-test*`
-  con una sottocartella senza permessi: Unison propaga all'hub il `chmod 0o500` della prova, e
-  `FileUtils.rm_rf` del teardown non riesce a cancellarla. Il 2026-12-13 in `/tmp` ce n'erano 39.
-  Creo una issue in Backlog per correggere il test?
+Nessuna.
