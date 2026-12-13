@@ -84,6 +84,8 @@ module Wt
     # A line that does not start a record continues the name of the previous one: a file name may
     # contain a line break. Returns the skipped records, the failed paths and whether a line was unreadable.
     def records(text)
+      # After a signal Unison ends stderr with this line (section 14, E32): it is not a part of a name.
+      text = text.delete_suffix("Terminated!\n")
       entries = []
       unread = false
       text.each_line(chomp: true) do |line|

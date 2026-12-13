@@ -153,4 +153,16 @@ class UnisonUnitTest < Minitest::Test
     assert_equal [["memory/a\nb (2).md", "contents changed on both sides"]], result.skipped
     assert_equal [["memory/x (1).md", "Error in copying locally: Permission denied [open]"]], result.failed
   end
+
+  # Section 14, E32: after a signal Unison ends stderr with "Terminated!", below the failed paths.
+  def test_terminated_after_a_signal_is_not_a_part_of_the_failed_name
+    result, = run_unison(status: 3, stderr: <<~TEXT, stdout: "Failed [memory/big.bin]: Aborted by user request\n")
+      Synchronization incomplete at 02:54:39  (0 items transferred, 0 skipped, 1 failed)
+        failed: memory/big.bin
+      Terminated!
+    TEXT
+
+    refute result.indeterminate
+    assert_equal [["memory/big.bin", "Aborted by user request"]], result.failed
+  end
 end
