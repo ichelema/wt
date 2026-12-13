@@ -56,29 +56,37 @@ module Wt
     # is set) or :foreign (a hook or a hooks folder that wt does not own). +file+ is the hook file
     # that Git runs. For the last two +action+ says what to do by hand, and +line+ is the line to add
     # when there is one.
-    Result = Data.define(:state, :file, :action, :line)
+    Result = Data.define(:state, :file, :action, :line) do
+      def initialize(state:, file:, action: nil, line: nil) = super
+    end
+
+    # The hook file that Git runs. +hooks_path+ says that core.hooksPath is set; +owned+ that the
+    # file is in <git-common-dir>/hooks and the folder is not a symbolic link (a folder that may be
+    # tracked or shared): only there wt writes (decisions of the user of 2026-12-13).
+    Target = Data.define(:file, :hooks_path, :owned)
 
     # Writes the adapter, then the hook when Git reads hooks from <git-common-dir>/hooks and there is
     # none, or the one there is the hook of wt without its mode. Called under the lock.
     def self.install(repository)
       write(adapter_path(repository), ADAPTER, 0o600) unless adapter_current?(repository)
-      file = hook_file(repository)
-      if own_hook?(repository, file)
-        return Result.new(state: :present, file:, action: nil, line: nil) if File.executable?(file)
+      target = target(repository)
+      file = target.file
+      if own_hook?(target)
+        return Result.new(state: :present, file:) if File.executable?(file)
 
         File.chmod(0o755, file)
-        return Result.new(state: :installed, file:, action: nil, line: nil)
+        return Result.new(state: :installed, file:)
       end
-      return Result.new(state: :present, file:, action: nil, line: nil) if runs_line?(file) && File.executable?(file)
+      return Result.new(state: :present, file:) if runs_line?(file) && File.executable?(file)
 
-      unless writes_hook?(repository, file)
-        action, line = action(repository, file)
-        return Result.new(state: hooks_path(repository) ? :hooks_path : :foreign, file:, action:, line:)
+      unless writes_hook?(target)
+        action, line = action(target)
+        return Result.new(state: target.hooks_path ? :hooks_path : :foreign, file:, action:, line:)
       end
 
       FileUtils.mkdir_p(File.dirname(file))
       write(file, HOOK, 0o755)
-      Result.new(state: :installed, file:, action: nil, line: nil)
+      Result.new(state: :installed, file:)
     end
 
     # nil when the hook of wt can run, otherwise what to do. Git runs only an executable hook; a LINE
@@ -86,46 +94,44 @@ module Wt
     def self.problem(repository)
       return "#{adapter_path(repository)} is missing or old: run 'wt init'" unless adapter_current?(repository)
 
-      file = hook_file(repository)
-      return if runs_line?(file) && File.executable?(file)
+      target = target(repository)
+      return if runs_line?(target.file) && File.executable?(target.file)
 
-      action(repository, file).compact.join(" ")
+      action(target).compact.join(" ")
     end
 
-    # What makes +file+ run the adapter, as [text, line to add or nil]: the same answer for wt init,
-    # which does it only where it writes, and for wt doctor.
-    def self.action(repository, file)
-      if writes_hook?(repository, file) then ["#{file} is missing: run 'wt init'", nil]
-      elsif own_hook?(repository, file) then ["#{file} is not executable: run 'wt init'", nil]
+    # What makes the hook file run the adapter, as [text, line to add or nil]: the same answer for
+    # wt init, which does it only where it writes, and for wt doctor.
+    def self.action(target)
+      file = target.file
+      if writes_hook?(target) then ["#{file} is missing: run 'wt init'", nil]
+      elsif own_hook?(target) then ["#{file} is not executable: run 'wt init'", nil]
       elsif runs_line?(file) then ["make #{file} executable", nil]
       else ["add this line to #{file}#{" and make it executable" unless File.executable?(file)}:", LINE]
       end
     end
 
-    # wt writes the hook only in <git-common-dir>/hooks, when the folder is not a symbolic link (a
-    # folder that may be tracked or shared) and the file does not exist (decisions of the user of
-    # 2026-12-13).
-    def self.writes_hook?(repository, file)
-      !hooks_path(repository) && !File.symlink?(File.dirname(file)) && !exists?(file)
-    end
+    def self.writes_hook?(target) = target.owned && !exists?(target.file)
 
     # The hook that wt wrote: wt may set its mode again.
-    def self.own_hook?(repository, file)
-      return false if hooks_path(repository) || File.symlink?(File.dirname(file)) || File.symlink?(file)
+    def self.own_hook?(target)
+      return false unless target.owned && !File.symlink?(target.file)
 
-      File.read(file) == HOOK
+      File.read(target.file) == HOOK
     rescue SystemCallError
       false
     end
 
     def self.adapter_path(repository) = File.join(repository.state_dir, NAME)
 
-    # The hook file that Git runs. A relative core.hooksPath is read from the main worktree.
-    def self.hook_file(repository)
+    # A relative core.hooksPath is read from the main worktree.
+    def self.target(repository)
       dir = hooks_path(repository)
-      dir = dir ? File.expand_path(dir, repository.main_worktree) : File.join(repository.git_common_dir, "hooks")
-      File.join(dir, NAME)
+      file = File.join(dir ? File.expand_path(dir, repository.main_worktree) : File.join(repository.git_common_dir, "hooks"), NAME)
+      Target.new(file:, hooks_path: !dir.nil?, owned: !dir && !File.symlink?(File.dirname(file)))
     end
+
+    def self.hook_file(repository) = target(repository).file
 
     # The value of core.hooksPath, with "~" expanded by Git, or nil when it is not set.
     def self.hooks_path(repository)
@@ -159,6 +165,7 @@ module Wt
       File.rename(temporary, path)
     end
 
-    private_class_method :action, :writes_hook?, :own_hook?, :hooks_path, :adapter_current?, :runs_line?, :exists?, :write
+    private_class_method :action, :writes_hook?, :own_hook?, :target, :hooks_path, :adapter_current?, :runs_line?, :exists?,
+      :write
   end
 end
