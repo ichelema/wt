@@ -344,7 +344,7 @@ module Wt
                       elsif pairs.any? { it.conflicts.any? }
                         [EXIT_CONFLICT, conflict_message(all && !@dry_run)]
                       elsif unregistered.any?
-                        [EXIT_CONFLICT, "a worktree with its own shared files is not registered: run 'wt attach' for it"]
+                        [EXIT_CONFLICT, unregistered_message(state)]
                       elsif state == :changed
                         [EXIT_NOT_CONVERGED, "a replica changed while wt compared the replicas: not converged: #{differing}"]
                       elsif state == :different
@@ -356,6 +356,12 @@ module Wt
       # stopped the passes is a no, and so is a worktree left to attach, which holds other files.
       converged = (state == :same && unregistered.empty? if all && !@dry_run)
       Report.new(main:, all:, dry_run: @dry_run, pairs:, unregistered:, skipped:, passes:, converged:, code:, message:)
+    end
+
+    # Exit code 10 wins over 11, but the pairs that did not converge stay in the message.
+    def unregistered_message(state)
+      message = "a worktree with its own shared files is not registered: run 'wt attach' for it"
+      %i[different changed].include?(state) ? "#{message}; the replicas of the pairs still differ: #{differing}" : message
     end
 
     # The first paths that compare found different, so that the user knows where to look.

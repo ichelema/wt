@@ -291,6 +291,22 @@ class SyncAllTest < Minitest::Test
     assert_equal [["error", 20], ["error", 20]], [first, second].map { results[pair_id(it)].values_at("outcome", "code") }
   end
 
+  # Exit code 10 of a worktree left to attach wins over 11, but the message still says that the
+  # replicas of the pairs differ, and where.
+  def test_an_unregistered_worktree_does_not_hide_the_pairs_that_differ
+    first, second = trees("first", "second")
+    synchronized(first, second)
+    configure(max_passes: 1)
+    different = trees("different").first
+    write_file(different, "memory/mine.md", "mine\n")
+    write_file(second, "memory/late.md", "late\n")
+
+    code, out, err = wt("sync", "--all", dir: @main)
+
+    assert_equal 10, code, out
+    assert_includes err, "run 'wt attach' for it; the replicas of the pairs still differ: memory/late.md\n"
+  end
+
   def test_the_passes_stop_at_max_passes_without_losing_data
     first, second = trees("first", "second")
     synchronized(first, second)
