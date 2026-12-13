@@ -187,6 +187,47 @@ class SyncTest < Minitest::Test
     assert_equal ["a.md", "sub"], Dir.children(File.join(@tree, "memory")).sort
   end
 
+  # T05 on a shared path that is a single file: confirmbigdel takes its deletion for an emptied
+  # path (section 14, E32), and the decision of the user of 2026-12-13 lets it propagate.
+  def test_the_deletion_of_a_shared_path_that_is_a_file_reaches_the_other_side
+    synchronized("handoff.md" => "next\n", "CLAUDE.md" => "rules\n", "memory/a.md" => "a\n")
+    File.delete(File.join(@tree, "handoff.md"))
+    write_file(@tree, "memory/a.md", "a2\n")
+
+    status, stdout, stderr = sync("--dry-run")
+
+    assert_equal [0, ""], [status, stderr], stdout
+    assert_includes stdout, "[PENDING] #{@tree}: delete handoff.md\n"
+    assert_path_exists File.join(@main, "handoff.md")
+
+    status, stdout, stderr = sync
+
+    assert_equal [0, ""], [status, stderr], stdout
+    refute_path_exists File.join(@main, "handoff.md")
+    assert_equal "a2\n", read(@main, "memory/a.md")
+    File.delete(File.join(@main, "CLAUDE.md"))
+
+    assert_equal [0, ""], sync.values_at(0, 2)
+    refute_path_exists File.join(@tree, "CLAUDE.md")
+  end
+
+  # T09 on a shared path that is a single file: once confirmbigdel lets it through, a deletion on
+  # one side and a change on the other are a conflict, as in memory/.
+  def test_delete_modify_of_a_shared_path_that_is_a_file_is_a_conflict
+    synchronized("CLAUDE.md" => "rules\n", "memory/a.md" => "a\n")
+    File.delete(File.join(@main, "CLAUDE.md"))
+    write_file(@tree, "CLAUDE.md", "rules 2\n")
+    write_file(@tree, "memory/a.md", "a2\n")
+
+    status, stdout, = sync
+
+    assert_equal 10, status, stdout
+    assert_includes stdout, "[CONFLICT] #{@tree}: CLAUDE.md (conflicting updates)\n"
+    assert_equal "rules 2\n", read(@tree, "CLAUDE.md")
+    refute_path_exists File.join(@main, "CLAUDE.md")
+    assert_equal "a2\n", read(@main, "memory/a.md")
+  end
+
   # T17: the branch of a linked worktree tracks shared paths that the hub does not track.
   def test_a_path_tracked_only_in_the_branch_of_the_worktree_stops_before_any_write
     write_file(@main, "memory/a.md", "a\n")

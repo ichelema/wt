@@ -186,6 +186,7 @@ module Wt
 
     def run_pair(pair, registered)
       result = @pairs.synchronize(pair, paths:, simulate: @dry_run)
+      result = @pairs.synchronize(pair, paths:, simulate: @dry_run, confirmbigdel: false) if emptied_files_only?(pair, result)
       conflicts = []
       errors = []
       pending = []
@@ -202,6 +203,22 @@ module Wt
       problem = run_problem(result, errors)
       errors << [nil, problem] if problem
       PairReport.new(worktree: pair.worktree, id: pair.id, registered:, would_register: false, conflicts:, errors:, pending:)
+    end
+
+    # confirmbigdel stops Unison also when a shared path that is a single file was deleted on one
+    # side (section 14, E32), and it leaves the archives as they were. That deletion propagates
+    # (decision of the user of 2026-12-13); an emptied directory keeps the protection.
+    def emptied_files_only?(pair, result)
+      return false unless result.aborted && result.emptied.any?
+
+      result.emptied.all? do |path|
+        entries = [main, pair.worktree].map do |root|
+          File.lstat(File.join(root.b, path.b))
+        rescue Errno::ENOENT
+          nil
+        end
+        entries.any? && entries.none? { it&.directory? }
+      end
     end
 
     # What went wrong with the run as a whole, or nil. A run is fine only with status 0, or with

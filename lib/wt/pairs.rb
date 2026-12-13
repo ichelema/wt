@@ -77,14 +77,15 @@ module Wt
     # since the last synchronization would come back (section 14, E20 and E21). So the archives must
     # be the ones the last run left, and their fingerprint is saved after every run that ended with
     # an exit status.
-    def synchronize(pair, paths:, simulate: false)
+    def synchronize(pair, paths:, simulate: false, confirmbigdel: true)
       check_archives(pair)
       # Unison saves its archives also when a signal makes it stop with 3 (E25): a signal to wt waits
       # for the end of Unison and for the fingerprint of the archives it saved.
       log = File.join(pair.dir, "unison.log")
       Runner.holding_signals do
         size = File.size?(log).to_i
-        result = @unison.sync(pair_dir: pair.dir, roots: [@repository.main_worktree, pair.worktree], paths:, simulate:)
+        result = @unison.sync(pair_dir: pair.dir, roots: [@repository.main_worktree, pair.worktree], paths:, simulate:,
+                              confirmbigdel:)
         settle(pair, result.status, started: File.size?(log).to_i > size)
         result
       end

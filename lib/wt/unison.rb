@@ -9,8 +9,11 @@ module Wt
   class Unison
     # status is the exit status of Unison, or nil when a signal killed it. skipped and failed hold
     # [path, reason] pairs; reason is nil when Unison printed none. indeterminate means that the
-    # output does not say which paths were skipped or failed.
-    Result = Data.define(:status, :complete, :aborted, :skipped, :failed, :indeterminate, :diagnostic) do
+    # output does not say which paths were skipped or failed. emptied holds the shared paths that
+    # confirmbigdel found emptied in one replica.
+    Result = Data.define(:status, :complete, :aborted, :skipped, :failed, :indeterminate, :diagnostic, :emptied) do
+      def initialize(emptied: [], **) = super
+
       def success? = status == 0 && complete && !indeterminate && skipped.empty? && failed.empty?
     end
 
@@ -25,6 +28,7 @@ module Wt
                      "Nothing to do: replicas have been changed only in identical ways since last sync."].freeze
     SUMMARY = /^Synchronization (complete|incomplete) at [^\n]*\((\d+) items? transferred, (\d+) skipped, (\d+) failed\)\n/
     RECORD = /\A {2}(skipped|failed): /
+    EMPTIED = "The following paths have been completely emptied in one replica:"
 
     def initialize(runner: Runner.new)
       @runner = runner
@@ -32,8 +36,9 @@ module Wt
 
     # Synchronizes +paths+ (relative to the roots) between the two +roots+. With +simulate+ nothing
     # is created, deleted or updated on either side (section 14, E11): the pending changes come back
-    # as skipped paths. Unison still rewrites its archives.
-    def sync(pair_dir:, roots:, paths:, simulate: false)
+    # as skipped paths. Unison still rewrites its archives. confirmbigdel: false lets Unison empty a
+    # whole shared path; the caller decides when (WT_PLAN.md, section 4).
+    def sync(pair_dir:, roots:, paths:, simulate: false, confirmbigdel: true)
       unless pair_dir.start_with?("/") && File.directory?(pair_dir)
         raise Error, "the state directory of the pair is missing: #{pair_dir}"
       end
@@ -46,17 +51,19 @@ module Wt
       command = ["unison", *roots, *PREFERENCES, "-logfile", File.join(pair_dir, "unison.log"),
                  *paths.flat_map { ["-path", it] }]
       command.concat(roots.flat_map { ["-nocreation", it, "-nodeletion", it, "-noupdate", it] }) if simulate
+      # A boolean preference takes "=false": "-confirmbigdel false" would make false a third root (E32).
+      command << "-confirmbigdel=false" unless confirmbigdel
       # The archive names depend on the host name too (E26): a fixed one survives a renamed host.
       env = { "UNISON" => pair_dir, "UNISONBACKUPDIR" => File.join(pair_dir, "backup"), "UNISONLOCALHOSTNAME" => "wt" }
       # Unison reads the current directory at start, and stops with 3 when it is gone.
-      parse(@runner.run(*command, chdir: pair_dir, env:))
+      parse(@runner.run(*command, chdir: pair_dir, env:), paths)
     end
 
     private
 
     # Unison prints file names as raw bytes, so the output is read as bytes. The summary and the
     # skipped and failed lines go to stderr; the reason of a failure goes to stdout.
-    def parse(run)
+    def parse(run, paths)
       err = run.stderr.b
       out = run.stdout.b
       summary = SUMMARY.match(err)
@@ -77,7 +84,9 @@ module Wt
         skipped:,
         failed: failed.map { [it, failure_reason(out, it)] },
         indeterminate:,
-        diagnostic: diagnostic(err, out)
+        diagnostic: diagnostic(err, out),
+        # One line per path below the warning of confirmbigdel: "  'handoff.md'" (section 14, E32).
+        emptied: paths.select { err.include?("\n  '#{it}'\n".b) && err.include?(EMPTIED) }
       )
     end
 
