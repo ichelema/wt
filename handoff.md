@@ -11,10 +11,8 @@ progetto in [memory/indice.md](memory/indice.md).
   Il commento di chiusura sulla PR riassume verify e review; i 7 commit dei fix della review
   (`f87fdc8`..`db17112`) non hanno avuto la review mirata: l'utente ha fatto il merge senza.
 - **La fase 3 «Motore di sincronizzazione» è completa**: nessuna issue aperta nella milestone 3.
-- Nessun lotto in corso: nessun worktree in `.claude/worktrees/`, nessun branch locale oltre a
-  `master`, nessuna PR aperta. Il branch remoto `improvments/ICH-709` (già mergiato) è ancora su
-  `origin` se l'utente non ha confermato la sua cancellazione: si toglie con
-  `git push --force-with-lease="refs/heads/improvments/ICH-709:db1711267258399edff743930b42b58be1a36f50" origin ":refs/heads/improvments/ICH-709"`.
+- Nessun lotto in corso: nessun worktree in `.claude/worktrees/`, nessun branch oltre a `master`,
+  né locale né su `origin`, nessuna PR aperta.
 - Ultima suite, su `master` dopo il merge: `mise exec -- bin/ptest --coverage`, 334 test, 3230
   asserzioni, 0 fallimenti, 0 errori, righe 98,77 %; RuboCop pulito. Script del verify sulla gem
   installata: `fase2.sh` 110/110, `fase3.sh` 243/243 (gruppi T e U nuovi).
