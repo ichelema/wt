@@ -40,6 +40,7 @@ module Wt
 
     # Runs the block under the lock with the repository and the configuration, both read again under
     # it. The same lock for `wt sync` and `wt status`: neither reads the state while the other writes it.
+    # First it removes the copies that a killed simulation left: every command under the lock does.
     def self.locked
       # Dir.pwd raises when the current directory was removed: it is read here, where the error is reported.
       dir = Dir.pwd
@@ -47,7 +48,9 @@ module Wt
       config = load_config(repository)
       Lock.hold(repository.lock_path, timeout: config.lock_timeout_seconds) do
         repository = Repository.discover(dir, runner: repository.runner)
-        yield repository, load_config(repository)
+        config = load_config(repository)
+        Pairs.new(repository).remove_copies
+        yield repository, config
       end
     end
 
@@ -79,7 +82,6 @@ module Wt
       @repository = repository
       @config = config
       @pairs = Pairs.new(repository)
-      @pairs.remove_copies
       if @worktree then one_pair(@worktree)
       elsif @all || repository.toplevel == repository.main_worktree then all_pairs
       else one_pair(repository.toplevel)

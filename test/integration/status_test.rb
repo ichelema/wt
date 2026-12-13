@@ -728,14 +728,17 @@ class StatusTest < Minitest::Test
   end
 
   # A copy that a killed simulation left behind is removed by the next command, under the lock.
+  # Also by a status of a missing pair, which runs no simulation (finding #9 of the review of PR #5).
   def test_a_copy_left_behind_is_removed_by_status_and_by_sync
     tree = trees("tree").first
+    gone = trees("gone").first
     synchronized
-    %w[status sync].each do |command|
+    git(@main, "worktree", "remove", "--force", gone)
+    [["status"], ["sync"], ["status", "--worktree", gone]].each do |command|
       write_file(tmp, "0123456789abcdef/ar#{"0" * 32}", "left behind\n")
 
-      assert_equal [0, ""], wt(command, dir: tree).values_at(0, 2), command
-      refute_path_exists tmp, command
+      assert_equal [0, ""], wt(*command, dir: tree).values_at(0, 2), command.inspect
+      refute_path_exists tmp, command.inspect
     end
   end
 
