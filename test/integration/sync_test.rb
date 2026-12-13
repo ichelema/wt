@@ -602,6 +602,27 @@ class SyncTest < Minitest::Test
     assert_empty registry
   end
 
+  # With --json an error that stops wt before any pair is a JSON document too: a hook reads stdout.
+  def test_json_prints_a_document_also_for_an_error_that_stops_wt
+    File.write(File.join(@state, "config.yml"), "version: 1\npaths: [memory]\nlock_timeout_seconds: 0\n")
+    File.open(File.join(@state, "sync.lock"), File::RDWR | File::CREAT, 0o600) do |lock|
+      assert lock.flock(File::LOCK_EX | File::LOCK_NB)
+      status, stdout, stderr = sync("--json")
+
+      assert_equal [11, ""], [status, stderr]
+      document = JSON.parse(stdout)
+
+      assert_equal [false, 11], document.values_at("ok", "code")
+      assert_includes document["message"], "another wt process holds the lock"
+    end
+    git(@tree, "init", "-q", "memory/tool")
+    status, stdout, stderr = sync("--json")
+
+    assert_equal [20, ""], [status, stderr]
+    assert_includes JSON.parse(stdout)["message"], "is a Git repository inside a shared path"
+    assert_equal [64, ""], sync("--json", "extra").values_at(0, 1), "a usage error stays on stderr"
+  end
+
   def test_sync_needs_wt_init_and_takes_no_arguments
     plain = create_repo("plain")
     tree = add_worktree(plain, File.join(sandbox, "plain-tree"), "--detach")

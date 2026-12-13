@@ -86,7 +86,15 @@ module Wt
 
     def run_sync(args, options)
       no_arguments!(args)
-      report = Sync.new(all: options.fetch(:all, false), dry_run: options.fetch(:dry_run, false)).run
+      report = begin
+        Sync.new(all: options.fetch(:all, false), dry_run: options.fetch(:dry_run, false)).run
+      rescue Error => e
+        raise unless options[:json]
+
+        # A hook that asked for JSON reads stdout: an error before the report is a document too.
+        @output.json(ok: false, code: e.exit_code, message: e.message)
+        return e.exit_code
+      end
       if options[:json]
         @output.json(SyncReport.json(report))
       else
