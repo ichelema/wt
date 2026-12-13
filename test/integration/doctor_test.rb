@@ -145,7 +145,9 @@ class DoctorTest < Minitest::Test
 
       assert_equal 20, code, yaml
       assert_includes out, "failed   config: #{message}"
-      assert_equal %w[ruby git unison repository state config], check_names(out), yaml
+      # The hook does not depend on the configuration: its check still runs.
+      assert_equal %w[ruby git unison repository state config hook], check_names(out), yaml
+      assert_includes out, "ok       hook: #{@hook}\n", yaml
     end
   end
 

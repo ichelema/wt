@@ -17,9 +17,11 @@ module Wt
       git = guard("git") { add("git", "ok", Dependencies.git_version(@runner)) }
       guard("unison") { check_unison }
       repository = guard("repository") { check_repository } if git
-      config = guard("config") { check_config(repository) } if repository && check_state(repository)
+      state = repository && check_state(repository)
+      config = guard("config") { check_config(repository) } if state
       guard("exclude") { check_excludes(repository, config) } if config
-      guard("hook") { check_hook(repository) } if config
+      # The hook depends on the repository and the state, not on the configuration.
+      guard("hook") { check_hook(repository) } if state
       @checks
     end
 
