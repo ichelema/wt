@@ -269,5 +269,9 @@ controllale di nuovo prima di usarle in una decisione.
   in una chiamata Bash a sé: gli altri comandi della stessa chiamata vanno in coda con lui.
 - Un comando in coda parte quando l'utente risponde, anche molto dopo. Il 2026-12-12 un comando
   di un reviewer è partito dopo la rimozione del worktree di review e ha ricreato
-  `.claude/worktrees/review+…/.review-tmp/`. Dopo una risposta in ritardo controlla che
-  `.claude/worktrees/` contenga solo i worktree attesi.
+  `.claude/worktrees/review+…/.review-tmp/`. Il 2026-12-13 un altro, con un `cd` nella cartella
+  già rimossa, ha lavorato nella directory corrente della sessione e ha creato due repository di
+  prova (`h1/`, `h1w/`) nella radice del progetto. Prima di rimuovere un worktree di review chiedi
+  all'utente di rispondere No ai comandi in coda del reviewer; dopo una risposta in ritardo
+  controlla `git status --short` del checkout principale e che `.claude/worktrees/` contenga solo
+  i worktree attesi.
