@@ -80,7 +80,7 @@ class InitTest < Minitest::Test
     File.write(@config, "version: 1\npaths:\n  - memory\n  - memory/../src\n")
 
     assert_equal [20, "", "wt: invalid paths in the allowlist:\n  memory/../src: has a '..' segment\n"],
-                 wt("init", dir: @main)
+      wt("init", dir: @main)
   end
 
   def test_init_adds_the_shared_paths_to_info_exclude_once_and_keeps_the_other_lines
@@ -152,7 +152,7 @@ class InitTest < Minitest::Test
     File.write(File.join(state, "config.yml"), "version: 1\npaths:\n  - nötes.md\n  - trees\n")
 
     assert_equal [20, "", "wt: invalid paths in the allowlist:\n  trees: contains the worktree trees/göne\n"],
-                 wt("init", dir: main)
+      wt("init", dir: main)
 
     File.write(File.join(state, "config.yml"), "version: 1\npaths:\n  - nötes.md\n")
 
@@ -162,7 +162,7 @@ class InitTest < Minitest::Test
     code, out, err = wt("doctor", dir: linked)
 
     assert_equal [0, ""], [code, err]
-    assert_includes out, "ok       repository: main worktree #{main}, Git directory #{File.join(main, '.git')}\n"
+    assert_includes out, "ok       repository: main worktree #{main}, Git directory #{File.join(main, ".git")}\n"
     assert_includes out, "ok       config: shared paths: nötes.md\n"
   end
 
@@ -170,8 +170,8 @@ class InitTest < Minitest::Test
     only_git = path_with_only(Dir.mktmpdir("bin", sandbox), "git")
     empty = Dir.mktmpdir("empty", sandbox)
 
-    assert_equal [20, "", "wt: unison: command not found\n"], wt("init", dir: @main, env: { "PATH" => only_git })
-    assert_equal [20, "", "wt: git: command not found\n"], wt("init", dir: @main, env: { "PATH" => empty })
+    assert_equal [20, "", "wt: unison: command not found\n"], wt("init", dir: @main, env: {"PATH" => only_git})
+    assert_equal [20, "", "wt: git: command not found\n"], wt("init", dir: @main, env: {"PATH" => empty})
     refute_path_exists @state
   end
 

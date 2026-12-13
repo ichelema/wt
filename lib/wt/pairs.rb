@@ -36,7 +36,7 @@ module Wt
     def find(worktree)
       worktree = linked_worktree(worktree)
       entry = read.find { it["worktree"] == encode(worktree) }
-      pair(entry) if entry && marker(worktree) == "#{entry['id']}\n"
+      pair(entry) if entry && marker(worktree) == "#{entry["id"]}\n"
     end
 
     # Whether a run of Unison with an exit status saved the archives of +pair+. Without them the
@@ -63,7 +63,7 @@ module Wt
       begin
         Dir.mkdir(File.join(dir, "backup"), 0o700)
         entries = previous.reject { it["worktree"] == encode(worktree) }
-        write(entries << { "id" => id, "worktree" => encode(worktree), "archives" => nil })
+        write(entries << {"id" => id, "worktree" => encode(worktree), "archives" => nil})
         written = true
         write_file(marker, "#{id}\n")
         done = true
@@ -92,7 +92,7 @@ module Wt
       Runner.holding_signals do
         size = File.size?(log).to_i
         result = @unison.sync(pair_dir: pair.dir, roots: [@repository.main_worktree, pair.worktree], paths:, simulate:,
-                              confirmbigdel:)
+          confirmbigdel:)
         settle(pair, result.status, started: File.size?(log).to_i > size)
         result
       end
@@ -105,7 +105,7 @@ module Wt
     def record(pair, outcome:, code:, conflicts:, errors:)
       results = begin
         data = File.exist?(results_path) ? JSON.parse(File.read(results_path)) : {}
-        data.is_a?(Hash) && data["pairs"].is_a?(Hash) ? data["pairs"] : {}
+        (data.is_a?(Hash) && data["pairs"].is_a?(Hash)) ? data["pairs"] : {}
       rescue JSON::ParserError, SystemCallError
         {}
       end
@@ -113,10 +113,10 @@ module Wt
         "worktree" => encode(pair.worktree), "time" => Time.now.utc.strftime("%Y-%m-%dT%H:%M:%SZ"),
         "outcome" => outcome, "code" => code,
         # A reason may quote a file name that is not valid UTF-8, and JSON text is UTF-8.
-        "conflicts" => conflicts.map { |path, reason| { "path" => encode(path), "reason" => reason.scrub } },
-        "errors" => errors.map { |path, reason| { "path" => path && encode(path), "reason" => reason.scrub } }
+        "conflicts" => conflicts.map { |path, reason| {"path" => encode(path), "reason" => reason.scrub} },
+        "errors" => errors.map { |path, reason| {"path" => path && encode(path), "reason" => reason.scrub} }
       }
-      write_file(results_path, "#{JSON.pretty_generate('version' => 1, 'pairs' => results)}\n")
+      write_file(results_path, "#{JSON.pretty_generate("version" => 1, "pairs" => results)}\n")
     end
 
     private
@@ -149,9 +149,9 @@ module Wt
       return if !moved && !entry["unverified"] && archives(pair) == (entry["archives"] || {})
 
       reason = if entry["unverified"] then "the last run of Unison was killed without an exit status"
-               elsif moved then "the main worktree moved since the last synchronization"
-               else "the Unison archives changed or disappeared since the last synchronization"
-               end
+      elsif moved then "the main worktree moved since the last synchronization"
+      else "the Unison archives changed or disappeared since the last synchronization"
+      end
       raise Error, "pair #{pair.id} (#{pair.worktree}): #{reason}; recovery needed, nothing was synchronized"
     end
 
@@ -238,7 +238,7 @@ module Wt
     end
 
     def write(entries)
-      write_file(registry_path, "#{JSON.pretty_generate('version' => 1, 'pairs' => entries)}\n")
+      write_file(registry_path, "#{JSON.pretty_generate("version" => 1, "pairs" => entries)}\n")
     end
 
     # The rename makes the file appear complete or not at all.

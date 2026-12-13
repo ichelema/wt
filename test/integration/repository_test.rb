@@ -11,7 +11,7 @@ class RepositoryTest < Minitest::Test
     commit_file(main, "sub/file.txt")
     linked = add_worktree(main, File.join(sandbox, "linked"), "--detach")
 
-    { main => main, File.join(main, "sub") => main, linked => linked, File.join(linked, "sub") => linked }
+    {main => main, File.join(main, "sub") => main, linked => linked, File.join(linked, "sub") => linked}
       .each do |dir, toplevel|
       repository = Wt::Repository.discover(dir)
 
@@ -95,11 +95,11 @@ class RepositoryTest < Minitest::Test
       assert_equal [main, spaces, unicode, newline, moved].sort, repository.usable_worktrees.map(&:path).sort
 
       assert_equal Wt::Repository::Worktree.new(path: main, head:, branch: "refs/heads/main", detached: false,
-                                                locked: false, prunable: false), worktrees[main]
+        locked: false, prunable: false), worktrees[main]
       assert_equal Wt::Repository::Worktree.new(path: unicode, head:, branch: "refs/heads/feature/ü",
-                                                detached: false, locked: false, prunable: false), worktrees[unicode]
+        detached: false, locked: false, prunable: false), worktrees[unicode]
       assert_equal Wt::Repository::Worktree.new(path: newline, head:, branch: nil, detached: true,
-                                                locked: false, prunable: false), worktrees[newline]
+        locked: false, prunable: false), worktrees[newline]
       assert_predicate worktrees[moved], :usable?
 
       assert worktrees[deleted].prunable
@@ -120,8 +120,8 @@ class RepositoryTest < Minitest::Test
   # A canned runner: what the parser accepts does not depend on the names that the file system accepts.
   def test_worktree_list_parsing_is_nul_safe_and_keeps_bytes_that_are_not_utf8
     dir = sandbox
-    list = "worktree #{dir}\0HEAD #{'a' * 40}\0branch refs/heads/main\0\0" \
-           "worktree /gone/caf\xE9 x\ny\0HEAD #{'b' * 40}\0detached\0locked\0prunable gitdir file\npoints nowhere\0\0"
+    list = "worktree #{dir}\0HEAD #{"a" * 40}\0branch refs/heads/main\0\0" \
+           "worktree /gone/caf\xE9 x\ny\0HEAD #{"b" * 40}\0detached\0locked\0prunable gitdir file\npoints nowhere\0\0"
     runner = Object.new
     runner.define_singleton_method(:run) do |*command, **|
       Wt::Runner::Result.new(stdout: command.include?("list") ? list : "#{dir}\n", stderr: "", status: 0)
@@ -134,7 +134,7 @@ class RepositoryTest < Minitest::Test
     assert_same runner, repository.runner
     assert_equal 2, repository.worktrees.size
     assert_equal Wt::Repository::Worktree.new(path: "/gone/caf\xE9 x\ny", head: "b" * 40, branch: nil, detached: true,
-                                              locked: true, prunable: true), repository.worktrees.last
+      locked: true, prunable: true), repository.worktrees.last
     assert_equal [dir], repository.usable_worktrees.map(&:path)
   end
 
@@ -194,10 +194,10 @@ class RepositoryTest < Minitest::Test
     Dir.mkdir(symlinked)
     File.symlink(File.join(real, ".git"), File.join(symlinked, ".git"))
 
-    { separate => "Git does not list #{separate} among the worktrees of its repository",
-      linked => "unsupported repository layout: #{separate}.gitdir is a Git directory, not the main worktree",
-      File.join(superproject, "sub") => "Git does not list #{superproject}/sub among the worktrees of its repository",
-      symlinked => "Git does not list #{symlinked} among the worktrees of its repository" }.each do |dir, message|
+    {separate => "Git does not list #{separate} among the worktrees of its repository",
+     linked => "unsupported repository layout: #{separate}.gitdir is a Git directory, not the main worktree",
+     File.join(superproject, "sub") => "Git does not list #{superproject}/sub among the worktrees of its repository",
+     symlinked => "Git does not list #{symlinked} among the worktrees of its repository"}.each do |dir, message|
       error = assert_raises(Wt::Error, dir) { Wt::Repository.discover(dir) }
 
       assert_includes error.message, message

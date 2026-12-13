@@ -10,14 +10,14 @@ module Wt
       lines = report.pairs.flat_map { pair_lines(report, it, quiet) }
       report.unregistered.each do |entry|
         reasons = []
-        reasons << "its shared files differ from the hub: #{entry.paths.join(', ')}" if entry.paths.any?
-        reasons << "the permissions differ from the hub: #{entry.permissions.join(', ')}" if entry.permissions.any?
-        lines << "[UNREGISTERED] #{name(report, entry.worktree)}: #{reasons.join('; ')}"
+        reasons << "its shared files differ from the hub: #{entry.paths.join(", ")}" if entry.paths.any?
+        reasons << "the permissions differ from the hub: #{entry.permissions.join(", ")}" if entry.permissions.any?
+        lines << "[UNREGISTERED] #{name(report, entry.worktree)}: #{reasons.join("; ")}"
         lines << "  action: #{attach(entry)}"
       end
       unless quiet
         report.skipped.each { lines << "[SKIPPED] #{name(report, it)}: missing or prunable worktree, not synchronized" }
-        lines << "All replicas hold the same files after #{report.passes} #{report.passes == 1 ? 'pass' : 'passes'}" if report.converged
+        lines << "All replicas hold the same files after #{report.passes} #{(report.passes == 1) ? "pass" : "passes"}" if report.converged
       end
       lines
     end
@@ -30,15 +30,15 @@ module Wt
           {
             worktree: pair.worktree, id: pair.id, registered: pair.registered, would_register: pair.would_register,
             outcome: pair.outcome,
-            conflicts: pair.conflicts.map { |path, reason| { path:, reason: } },
-            errors: pair.errors.map { |path, reason| { path:, reason: } },
-            pending: pair.pending.map { |path, change| { path:, change: } }
+            conflicts: pair.conflicts.map { |path, reason| {path:, reason:} },
+            errors: pair.errors.map { |path, reason| {path:, reason:} },
+            pending: pair.pending.map { |path, change| {path:, change:} }
           }
         end,
         unregistered: report.unregistered.map do
-          { worktree: it.worktree, paths: it.paths, permissions: it.permissions, action: attach(it) }
+          {worktree: it.worktree, paths: it.paths, permissions: it.permissions, action: attach(it)}
         end,
-        skipped: report.skipped.map { { worktree: it, reason: "missing or prunable worktree" } }
+        skipped: report.skipped.map { {worktree: it, reason: "missing or prunable worktree"} }
       }
     end
 
@@ -47,14 +47,14 @@ module Wt
       lines = []
       lines << "[REGISTERED] #{name}: new pair #{pair.id}" if pair.registered && !quiet
       lines << "[PENDING] #{name}: not registered yet; wt sync will register it" if pair.would_register && !quiet
-      pair.errors.each { |path, reason| lines << "[ERROR] #{name}: #{path ? "#{path}: " : ''}#{reason}" }
+      pair.errors.each { |path, reason| lines << "[ERROR] #{name}: #{"#{path}: " if path}#{reason}" }
       pair.conflicts.each { |path, reason| lines << "[CONFLICT] #{name}: #{path} (#{reason})" }
       lines << "[PARTIAL] #{name}: other non-conflicting paths synchronized" if pair.conflicts.any? && !report.dry_run
       return lines if quiet
 
       pair.pending.each { |path, change| lines << "[PENDING] #{name}: #{change} #{path}" }
       if pair.outcome == "ok"
-        lines << "[OK] #{name}: #{report.dry_run ? 'nothing to synchronize' : 'synchronization complete'}"
+        lines << "[OK] #{name}: #{report.dry_run ? "nothing to synchronize" : "synchronization complete"}"
       end
       lines
     end

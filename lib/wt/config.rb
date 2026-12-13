@@ -6,13 +6,13 @@ module Wt
   # The configuration of a project: <git-common-dir>/unison/config.yml.
   class Config < Data.define(:version, :paths, :max_passes, :lock_timeout_seconds, :auto_merge_text)
     DEFAULT_PATHS = %w[CLAUDE.md handoff.md memory].freeze
-    DEFAULTS = { max_passes: 5, lock_timeout_seconds: 30, auto_merge_text: true }.freeze
+    DEFAULTS = {max_passes: 5, lock_timeout_seconds: 30, auto_merge_text: true}.freeze
 
     # Every allowed key, with the requirement on its value.
     RULES = {
       version: ["must be 1", ->(value) { value.eql?(1) }],
       paths: ["must be a non-empty list of non-empty strings: UTF-8 text without NUL bytes or line breaks",
-              ->(value) { value.is_a?(Array) && !value.empty? && value.all? { path?(it) } }],
+        ->(value) { value.is_a?(Array) && !value.empty? && value.all? { path?(it) } }],
       max_passes: ["must be an integer greater than or equal to 1", ->(value) { value.is_a?(Integer) && value >= 1 }],
       # Infinity is a valid YAML float, but JSON cannot print it.
       lock_timeout_seconds: ["must be a number greater than or equal to 0", lambda { |value|
@@ -28,7 +28,7 @@ module Wt
       raise Error, "#{path}: must be a YAML mapping" unless data.is_a?(Hash)
 
       unknown = data.keys - RULES.keys.map(&:to_s)
-      raise Error, "#{path}: unknown key #{unknown.map(&:inspect).join(', ')}" unless unknown.empty?
+      raise Error, "#{path}: unknown key #{unknown.map(&:inspect).join(", ")}" unless unknown.empty?
 
       values = DEFAULTS.merge(data.transform_keys(&:to_sym))
       RULES.each do |key, (requirement, valid)|
@@ -72,7 +72,7 @@ module Wt
       raise Error, "#{path}: the merge key '<<' is not allowed" if keys.include?("<<")
 
       repeated = keys.tally.select { |_, count| count > 1 }.keys
-      raise Error, "#{path}: key #{repeated.map(&:inspect).join(', ')} appears more than once" unless repeated.empty?
+      raise Error, "#{path}: key #{repeated.map(&:inspect).join(", ")} appears more than once" unless repeated.empty?
     end
 
     # A path is UTF-8 text on one line: a NUL byte cannot reach a program, a line break splits the

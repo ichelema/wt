@@ -22,9 +22,9 @@ class GitEnvironmentTest < Minitest::Test
   def test_inherited_git_variables_do_not_hide_a_path_that_the_main_worktree_tracks
     rejected = [20, "", "wt: invalid paths in the allowlist:\n  CLAUDE.md: is tracked by Git\n"]
 
-    [{ "GIT_DIR" => @linked_git_dir },
-     { "GIT_INDEX_FILE" => File.join(@linked_git_dir, "index") },
-     { "GIT_DIR" => @linked_git_dir, "GIT_WORK_TREE" => @linked, "GIT_PREFIX" => "sub/" }].each do |env|
+    [{"GIT_DIR" => @linked_git_dir},
+      {"GIT_INDEX_FILE" => File.join(@linked_git_dir, "index")},
+      {"GIT_DIR" => @linked_git_dir, "GIT_WORK_TREE" => @linked, "GIT_PREFIX" => "sub/"}].each do |env|
       assert_equal rejected, wt("init", dir: @linked, env:), env.inspect
       assert_equal rejected, wt("init", dir: @main, env:), env.inspect
       refute_path_exists File.join(@main, ".git", "unison")
@@ -44,10 +44,10 @@ class GitEnvironmentTest < Minitest::Test
     git(sandbox, "init", "-q", "-b", "main", other)
     before = snapshot(other)
 
-    [{ "GIT_DIR" => @linked_git_dir },
-     { "GIT_INDEX_FILE" => File.join(@linked_git_dir, "index") },
-     { "GIT_DIR" => @linked_git_dir, "GIT_WORK_TREE" => @linked, "GIT_PREFIX" => "sub/" },
-     { "GIT_DIR" => File.join(other, ".git"), "GIT_WORK_TREE" => other }].each_with_index do |env, index|
+    [{"GIT_DIR" => @linked_git_dir},
+      {"GIT_INDEX_FILE" => File.join(@linked_git_dir, "index")},
+      {"GIT_DIR" => @linked_git_dir, "GIT_WORK_TREE" => @linked, "GIT_PREFIX" => "sub/"},
+      {"GIT_DIR" => File.join(other, ".git"), "GIT_WORK_TREE" => other}].each_with_index do |env, index|
       write_file(@main, "memory/#{index}.md", "#{index}\n")
 
       code, out, err = wt("sync", dir: tree, env:)
@@ -62,10 +62,10 @@ class GitEnvironmentTest < Minitest::Test
   end
 
   def test_doctor_finds_the_main_worktree_with_inherited_git_variables
-    code, out, = wt("doctor", dir: @linked, env: { "GIT_DIR" => @linked_git_dir })
+    code, out, = wt("doctor", dir: @linked, env: {"GIT_DIR" => @linked_git_dir})
 
     assert_equal 20, code
-    assert_includes out, "ok       repository: main worktree #{@main}, Git directory #{File.join(@main, '.git')}\n"
+    assert_includes out, "ok       repository: main worktree #{@main}, Git directory #{File.join(@main, ".git")}\n"
   end
 
   def test_the_list_of_variables_covers_the_installed_git
@@ -73,7 +73,7 @@ class GitEnvironmentTest < Minitest::Test
   end
 
   def test_an_explicit_variable_of_the_caller_still_reaches_the_program
-    result = Wt::Runner.new.run("sh", "-c", 'printf %s "$GIT_DIR"', env: { "GIT_DIR" => "explicit" })
+    result = Wt::Runner.new.run("sh", "-c", 'printf %s "$GIT_DIR"', env: {"GIT_DIR" => "explicit"})
 
     assert_equal "explicit", result.stdout
   end

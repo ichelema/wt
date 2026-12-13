@@ -18,7 +18,7 @@ class WtCommandTest < Minitest::Test
     assert_equal [0, ""], [code, err]
     refute_includes env, "WT_LEAK_PROBE"
     expected = %w[GIT_AUTHOR_EMAIL GIT_AUTHOR_NAME GIT_CEILING_DIRECTORIES GIT_COMMITTER_EMAIL GIT_COMMITTER_NAME
-                  GIT_CONFIG_GLOBAL GIT_CONFIG_NOSYSTEM HOME LC_ALL PATH]
+      GIT_CONFIG_GLOBAL GIT_CONFIG_NOSYSTEM HOME LC_ALL PATH]
     expected << "TMPDIR" if ENV.key?("TMPDIR")
 
     assert_equal expected, env.keys.sort
@@ -33,7 +33,7 @@ class WtCommandTest < Minitest::Test
   end
 
   def test_a_test_overrides_a_variable_and_removes_one_with_nil
-    code, out, = run_clean("/usr/bin/env", "-0", dir: sandbox, env: { "PATH" => sandbox, "LC_ALL" => nil })
+    code, out, = run_clean("/usr/bin/env", "-0", dir: sandbox, env: {"PATH" => sandbox, "LC_ALL" => nil})
     env = parse_env(out)
 
     assert_equal 0, code

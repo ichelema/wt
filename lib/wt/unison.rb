@@ -20,12 +20,12 @@ module Wt
     # The preferences of section 4, without merge: the merge helper comes in phase 5. Never prefer,
     # force, ignorearchives or ignorelocks; confirmbigdel keeps its default.
     PREFERENCES = ["-ui", "text", "-auto", "-batch", "-dumbtty", "-fastcheck", "false",
-                   "-backuplocation", "central", "-backupcurrent", "Name *", "-backup", "Name *"].freeze
+      "-backuplocation", "central", "-backupcurrent", "Name *", "-backup", "Name *"].freeze
 
     # The sentences that end a run with nothing to propagate, as proved with Unison 2.54.0 (section
     # 14, E22 and E24). Another sentence, from another version, is not taken as a success.
     NOTHING_TO_DO = ["Nothing to do: replicas have not changed since last sync.",
-                     "Nothing to do: replicas have been changed only in identical ways since last sync."].freeze
+      "Nothing to do: replicas have been changed only in identical ways since last sync."].freeze
     SUMMARY = /^Synchronization (complete|incomplete) at [^\n]*\((\d+) items? transferred, (\d+) skipped, (\d+) failed\)\n/
     RECORD = /\A {2}(skipped|failed): /
     EMPTIED = "The following paths have been completely emptied in one replica:"
@@ -47,14 +47,14 @@ module Wt
 
       # Unison drops the white space at the end of a root, and would synchronize another directory
       # (section 14, E23): the final slash keeps the name whole.
-      roots = roots.map { "#{it.delete_suffix('/')}/" }
+      roots = roots.map { "#{it.delete_suffix("/")}/" }
       command = ["unison", *roots, *PREFERENCES, "-logfile", File.join(pair_dir, "unison.log"),
-                 *paths.flat_map { ["-path", it] }]
+        *paths.flat_map { ["-path", it] }]
       command.concat(roots.flat_map { ["-nocreation", it, "-nodeletion", it, "-noupdate", it] }) if simulate
       # A boolean preference takes "=false": "-confirmbigdel false" would make false a third root (E32).
       command << "-confirmbigdel=false" unless confirmbigdel
       # The archive names depend on the host name too (E26): a fixed one survives a renamed host.
-      env = { "UNISON" => pair_dir, "UNISONBACKUPDIR" => File.join(pair_dir, "backup"), "UNISONLOCALHOSTNAME" => "wt" }
+      env = {"UNISON" => pair_dir, "UNISONBACKUPDIR" => File.join(pair_dir, "backup"), "UNISONLOCALHOSTNAME" => "wt"}
       # Unison reads the current directory at start, and stops with 3 when it is gone.
       parse(@runner.run(*command, chdir: pair_dir, env:), paths)
     end
@@ -74,9 +74,9 @@ module Wt
       # A finished run says what it did: nothing to do, or a summary whose counts match the lines
       # that follow it. Otherwise wt cannot tell which paths were synchronized.
       indeterminate = if nothing then false
-                      elsif summary then unread || [skipped.size, failed.size] != [summary[3].to_i, summary[4].to_i]
-                      else [0, 1, 2].include?(run.status)
-                      end
+      elsif summary then unread || [skipped.size, failed.size] != [summary[3].to_i, summary[4].to_i]
+      else [0, 1, 2].include?(run.status)
+      end
       Result.new(
         status: run.status,
         complete: nothing || summary&.[](1) == "complete",
@@ -122,7 +122,7 @@ module Wt
 
       depth = 0
       (text.size - 1).downto(1) do |index|
-        depth += { ")" => 1, "(" => -1 }.fetch(text[index], 0)
+        depth += {")" => 1, "(" => -1}.fetch(text[index], 0)
         next unless depth.zero?
         return unless text[index - 1] == " "
 
@@ -147,7 +147,7 @@ module Wt
     def diagnostic(err, out)
       all = (err + out).split(/[\r\n]+/)
       lines = all.each_index.select { all[it].match?(/\A(Fatal error|Error|Aborting|The following paths have been completely emptied)/) }
-                 .map { all[it].end_with?(":") && all[it + 1] ? "#{all[it]} #{all[it + 1]}" : all[it] }
+        .map { (all[it].end_with?(":") && all[it + 1]) ? "#{all[it]} #{all[it + 1]}" : all[it] }
       lines = err.lines.last(1) if lines.empty?
       utf8(lines.map(&:strip).join("\n"))
     end

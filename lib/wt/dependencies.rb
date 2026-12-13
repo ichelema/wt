@@ -15,7 +15,7 @@ module Wt
     # Unison run started by wt can ever reach ~/.unison.
     def self.unison_version(runner)
       Dir.mktmpdir("wt-unison") do |dir|
-        version("unison", runner.run("unison", "-version", env: { "UNISON" => dir }))
+        version("unison", runner.run("unison", "-version", env: {"UNISON" => dir}))
       end
     end
 

@@ -25,7 +25,7 @@ module Wt
 
       FileUtils.mkdir_p(File.dirname(file))
       current = File.exist?(file) ? File.read(file) : ""
-      separator = current.empty? || current.end_with?("\n") ? "" : "\n"
+      separator = (current.empty? || current.end_with?("\n")) ? "" : "\n"
       File.write(file, "#{separator}#{added.join("\n")}\n", mode: "a")
       added
     end

@@ -29,7 +29,7 @@ class CLITest < Minitest::Test
     code, out, err = wt("version", "--json")
 
     assert_equal 0, code
-    assert_equal({ "version" => Wt::VERSION }, JSON.parse(out))
+    assert_equal({"version" => Wt::VERSION}, JSON.parse(out))
     assert_equal "", err
   end
 
@@ -93,8 +93,8 @@ class CLITest < Minitest::Test
   end
 
   def test_arguments_with_invalid_utf8_bytes_are_a_usage_error
-    { ["\xff"] => "unknown command", ["--\xff"] => "invalid option",
-      ["version", "\xff"] => "unexpected argument", ["help", "\xff"] => "unknown command" }.each do |argv, message|
+    {["\xff"] => "unknown command", ["--\xff"] => "invalid option",
+     ["version", "\xff"] => "unexpected argument", ["help", "\xff"] => "unknown command"}.each do |argv, message|
       code, out, err = wt(*argv)
 
       assert_equal 64, code, argv.inspect

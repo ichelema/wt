@@ -59,7 +59,7 @@ class RunnerTest < Minitest::Test
   end
 
   def test_env_reaches_the_program_and_leaves_the_environment_of_the_process_alone
-    result = @runner.run("sh", "-c", 'printf %s "$WT_RUNNER_TEST"', env: { "WT_RUNNER_TEST" => "a b" })
+    result = @runner.run("sh", "-c", 'printf %s "$WT_RUNNER_TEST"', env: {"WT_RUNNER_TEST" => "a b"})
 
     assert_equal "a b", result.stdout
     assert_nil ENV.fetch("WT_RUNNER_TEST", nil)
@@ -87,8 +87,8 @@ class RunnerTest < Minitest::Test
 
   # Only wt receives these signals, as from the timeout of a hook: the program goes on, and wt
   # waits for it, then raises the first signal once, without the backtrace of the reading threads.
-  { %w[INT INT] => "Interrupt 2", %w[TERM] => "SignalException 15", %w[HUP INT] => "SignalException 1" }.each do |signals, raised|
-    define_method(:"test_#{signals.join('_').downcase}_wait_for_the_program_and_raise_once") do
+  {%w[INT INT] => "Interrupt 2", %w[TERM] => "SignalException 15", %w[HUP INT] => "SignalException 1"}.each do |signals, raised|
+    define_method(:"test_#{signals.join("_").downcase}_wait_for_the_program_and_raise_once") do
       Dir.mktmpdir("wt-runner") do |dir|
         ready, done, err = %w[ready done err].map { File.join(dir, it) }
         lib = File.expand_path("../../lib", __dir__)

@@ -18,8 +18,8 @@ module Wt
       Command.new("version", "[--json]", "Show the version of wt")
     ].to_h { [it.name, it] }.freeze
 
-    JSON_HELP = { "doctor" => "Print the checks as JSON", "sync" => "Print the result as JSON",
-                  "version" => "Print the version as JSON" }.freeze
+    JSON_HELP = {"doctor" => "Print the checks as JSON", "sync" => "Print the result as JSON",
+                 "version" => "Print the version as JSON"}.freeze
 
     MAIN_USAGE = "wt <command> [options]"
 
@@ -67,8 +67,8 @@ module Wt
     def run_init(args, _options)
       no_arguments!(args)
       result = Init.new.run
-      @output.text("#{result.created ? 'Initialized wt in' : 'wt is already initialized in'} #{result.state_dir}")
-      @output.text("Shared paths: #{result.paths.join(', ')}")
+      @output.text("#{result.created ? "Initialized wt in" : "wt is already initialized in"} #{result.state_dir}")
+      @output.text("Shared paths: #{result.paths.join(", ")}")
       EXIT_OK
     end
 
@@ -149,7 +149,7 @@ module Wt
       width = entries.map { |synopsis, _| synopsis.length }.max
       lines = entries.map { |synopsis, summary| "  #{synopsis.ljust(width)}  #{summary}" }
       ["Usage: #{MAIN_USAGE}", "", "Commands:", *lines, "",
-       "Run 'wt help <command>' for more information on a command."].join("\n")
+        "Run 'wt help <command>' for more information on a command."].join("\n")
     end
 
     def usage(command)

@@ -30,10 +30,10 @@ class UnisonUnitTest < Minitest::Test
     _, calls = run_unison(stderr: "Nothing to do: replicas have not changed since last sync.\n")
     command, env = calls.first
 
-    assert_equal({ "UNISON" => @pair, "UNISONBACKUPDIR" => File.join(@pair, "backup"), "UNISONLOCALHOSTNAME" => "wt" }, env)
+    assert_equal({"UNISON" => @pair, "UNISONBACKUPDIR" => File.join(@pair, "backup"), "UNISONLOCALHOSTNAME" => "wt"}, env)
     assert_equal ["unison", "/hub/", "/tree/", "-ui", "text", "-auto", "-batch", "-dumbtty", "-fastcheck", "false",
-                  "-backuplocation", "central", "-backupcurrent", "Name *", "-backup", "Name *",
-                  "-logfile", File.join(@pair, "unison.log"), "-path", "memory", "-path", "CLAUDE.md"], command
+      "-backuplocation", "central", "-backupcurrent", "Name *", "-backup", "Name *",
+      "-logfile", File.join(@pair, "unison.log"), "-path", "memory", "-path", "CLAUDE.md"], command
     refute(command.any? { %w[-prefer -force -ignorearchives -ignorelocks -confirmbigdel].include?(it) })
   end
 
@@ -41,7 +41,7 @@ class UnisonUnitTest < Minitest::Test
     _, calls = run_unison(simulate: true)
 
     assert_equal %w[-nocreation /hub/ -nodeletion /hub/ -noupdate /hub/ -nocreation /tree/ -nodeletion /tree/ -noupdate /tree/],
-                 calls.first.first.last(12)
+      calls.first.first.last(12)
   end
 
   # Without -path Unison synchronizes the whole roots: sources and .git included.
@@ -83,7 +83,7 @@ class UnisonUnitTest < Minitest::Test
 
   def test_every_nothing_to_do_sentence_is_a_complete_run
     ["Nothing to do: replicas have not changed since last sync.",
-     "Nothing to do: replicas have been changed only in identical ways since last sync."].each do |line|
+      "Nothing to do: replicas have been changed only in identical ways since last sync."].each do |line|
       result, = run_unison(stderr: "Reconciling changes\n#{line}\n")
 
       assert result.success?, line
@@ -101,8 +101,8 @@ class UnisonUnitTest < Minitest::Test
 
     refute result.indeterminate
     assert_equal [["memory/a (b).md", "Error in digesting /x (copy)/memory/a (b).md"],
-                  ["memory/d", "Error in scanning directory: Permission denied [opendir(/x (copy)/memory/d)]"]],
-                 result.skipped
+      ["memory/d", "Error in scanning directory: Permission denied [opendir(/x (copy)/memory/d)]"]],
+      result.skipped
   end
 
   # Only the sentences proved with Unison 2.54.0 (E22, E24): another version may say something else.
@@ -180,7 +180,7 @@ class UnisonUnitTest < Minitest::Test
   # Unison prints the names it copies: "Aborting..." inside a name is not the line of an abort.
   def test_aborting_inside_a_file_name_is_not_an_abort
     result, = run_unison(status: 0, stdout: "[BGN] Copying memory/Aborting... notes.md from /hub to /tree\n",
-                         stderr: "Synchronization complete at 10:00:00  (1 item transferred, 0 skipped, 0 failed)\n")
+      stderr: "Synchronization complete at 10:00:00  (1 item transferred, 0 skipped, 0 failed)\n")
 
     refute result.aborted
     assert_predicate result, :success?

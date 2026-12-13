@@ -27,7 +27,7 @@ module Wt
       end
 
       # The exit code that the result of this pair alone gives (WT_PLAN.md, section 3).
-      def code = { "error" => EXIT_ERROR, "conflict" => EXIT_CONFLICT }.fetch(outcome, EXIT_OK)
+      def code = {"error" => EXIT_ERROR, "conflict" => EXIT_CONFLICT}.fetch(outcome, EXIT_OK)
     end
 
     # A worktree without a pair whose shared files differ from the hub: wt leaves it alone (D14).
@@ -107,7 +107,7 @@ module Wt
       resolved = worktrees.map { unreadable.key?(it) ? unreadable_report(it, unreadable[it]) : resolve(it, manifests) }
       unregistered, resolved = resolved.partition { it.is_a?(Unregistered) }
       targets = resolved.grep(Array)
-      totals = { unregistered:, skipped: unusable.map(&:path), all: true }
+      totals = {unregistered:, skipped: unusable.map(&:path), all: true}
       # A pair without a base runs first: D14 compared its worktree with the hub as it is now, before
       # another pair changes it. Its first run is a union with a worktree that has no file of its
       # own, so the hub stays as it is; the next pass brings it the changes of the other pairs.
@@ -256,7 +256,7 @@ module Wt
         run_pair(pair, registered)
       rescue Error => e
         PairReport.new(worktree: pair.worktree, id: pair.id, registered:, would_register: false, conflicts: [],
-                       pending: [], errors: [[nil, e.message]])
+          pending: [], errors: [[nil, e.message]])
       end
       unless @dry_run
         @pairs.record(pair, outcome: report.outcome, code: report.code, conflicts: report.conflicts, errors: report.errors)
@@ -340,18 +340,18 @@ module Wt
 
     def finish(pairs:, unregistered:, skipped:, all: false, passes: nil, state: nil)
       code, message = if pairs.any? { it.errors.any? }
-                        [EXIT_ERROR, "synchronization failed"]
-                      elsif pairs.any? { it.conflicts.any? }
-                        [EXIT_CONFLICT, conflict_message(all && !@dry_run)]
-                      elsif unregistered.any?
-                        [EXIT_CONFLICT, unregistered_message(state)]
-                      elsif state == :changed
-                        [EXIT_NOT_CONVERGED, "a replica changed while wt compared the replicas: not converged: #{differing}"]
-                      elsif state == :different
-                        [EXIT_NOT_CONVERGED, "the replicas still differ after #{passes} passes (max_passes): #{differing}"]
-                      else
-                        [EXIT_OK, nil]
-                      end
+        [EXIT_ERROR, "synchronization failed"]
+      elsif pairs.any? { it.conflicts.any? }
+        [EXIT_CONFLICT, conflict_message(all && !@dry_run)]
+      elsif unregistered.any?
+        [EXIT_CONFLICT, unregistered_message(state)]
+      elsif state == :changed
+        [EXIT_NOT_CONVERGED, "a replica changed while wt compared the replicas: not converged: #{differing}"]
+      elsif state == :different
+        [EXIT_NOT_CONVERGED, "the replicas still differ after #{passes} passes (max_passes): #{differing}"]
+      else
+        [EXIT_OK, nil]
+      end
       # For every --all that is not a simulation the answer is yes or no: a conflict or an error that
       # stopped the passes is a no, and so is a worktree left to attach, which holds other files.
       converged = (state == :same && unregistered.empty? if all && !@dry_run)
@@ -367,7 +367,7 @@ module Wt
     # The first paths that compare found different, so that the user knows where to look.
     def differing
       shown = @differences.first(5).join(", ")
-      @differences.size > 5 ? "#{shown} and #{@differences.size - 5} more" : shown
+      (@differences.size > 5) ? "#{shown} and #{@differences.size - 5} more" : shown
     end
 
     def conflict_message(all)

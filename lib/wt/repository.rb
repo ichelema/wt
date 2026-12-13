@@ -60,8 +60,8 @@ module Wt
     def self.worktree(record)
       path = record.fetch("worktree")
       Worktree.new(path: File.directory?(path) ? realpath(path) : path,
-                   head: record["HEAD"], branch: record["branch"], detached: record.key?("detached"),
-                   locked: record.key?("locked"), prunable: record.key?("prunable"))
+        head: record["HEAD"], branch: record["branch"], detached: record.key?("detached"),
+        locked: record.key?("locked"), prunable: record.key?("prunable"))
     end
 
     private_class_method :realpath, :check_layout, :parse_worktree_list, :worktree

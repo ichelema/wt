@@ -116,7 +116,7 @@ class SyncTest < Minitest::Test
   # T06
   def test_the_same_change_on_both_sides_is_not_a_conflict
     synchronized("memory/a.md" => "a\n")
-    write_files({ "memory/a.md" => "the same edit\n", "memory/new.md" => "the same file\n" }, @main, @tree)
+    write_files({"memory/a.md" => "the same edit\n", "memory/new.md" => "the same file\n"}, @main, @tree)
     status, stdout, stderr = sync
 
     assert_equal [0, ""], [status, stderr]
@@ -137,7 +137,7 @@ class SyncTest < Minitest::Test
 
     assert_equal 10, status
     assert_equal ["[CONFLICT] #{@tree}: memory/a.md (contents changed on both sides)",
-                  "[PARTIAL] #{@tree}: other non-conflicting paths synchronized"], stdout.lines(chomp: true)
+      "[PARTIAL] #{@tree}: other non-conflicting paths synchronized"], stdout.lines(chomp: true)
     assert_equal CONFLICT_MESSAGE, stderr
     assert_equal "a, hub version\n", read(@main, "memory/a.md")
     assert_equal "a, worktree version\n", read(@tree, "memory/a.md")
@@ -273,8 +273,8 @@ class SyncTest < Minitest::Test
 
     assert_equal [20, ""], [status, stdout]
     assert_equal ["wt: invalid paths in the allowlist:",
-                  "  CLAUDE.md: is tracked by Git in #{branch}",
-                  "  memory: contains files tracked by Git in #{branch}"], stderr.lines(chomp: true)
+      "  CLAUDE.md: is tracked by Git in #{branch}",
+      "  memory: contains files tracked by Git in #{branch}"], stderr.lines(chomp: true)
     assert_equal hub, shared(@main)
     assert_equal tree, shared(branch)
     assert_empty registry
@@ -301,7 +301,7 @@ class SyncTest < Minitest::Test
   # A Git repository inside a shared path is not synchronized (decision of the user of 2026-12-13).
   def test_a_git_repository_inside_a_shared_path_stops_before_any_write
     [@main, @tree].each do |root|
-      other = root == @main ? @tree : @main
+      other = (root == @main) ? @tree : @main
       nested = File.join(root, "memory/tool")
       write_file(@main, "memory/a.md", "a\n")
       git(sandbox, "init", "-q", nested)
@@ -311,7 +311,7 @@ class SyncTest < Minitest::Test
 
       assert_equal [20, ""], [status, stdout], root
       assert_equal "wt: #{root}: memory/tool/.git is a Git repository inside a shared path; wt does not synchronize it\n",
-                   stderr
+        stderr
       assert_equal hub, shared(@main)
       assert_equal tree, shared(@tree)
       refute_path_exists File.join(other, "memory/tool")
@@ -330,7 +330,7 @@ class SyncTest < Minitest::Test
 
     assert_equal [20, ""], [status, stdout]
     assert_equal ["wt: invalid paths in the allowlist:", "  CLAUDE.md: is a symbolic link in #{@tree}"],
-                 stderr.lines(chomp: true)
+      stderr.lines(chomp: true)
     assert_equal hub, shared(@main)
     assert_equal tree, shared(@tree)
     assert_empty registry
@@ -338,7 +338,7 @@ class SyncTest < Minitest::Test
 
   def git_state(dir)
     [git(dir, "rev-parse", "HEAD"), git(dir, "branch", "--show-current"), git(dir, "diff"),
-     git(dir, "diff", "--cached"), git(dir, "status", "--porcelain")]
+      git(dir, "diff", "--cached"), git(dir, "status", "--porcelain")]
   end
 
   # T24: wt never touches the tracked code, the index or the branch of either worktree.
@@ -368,7 +368,7 @@ class SyncTest < Minitest::Test
   # T38
   def test_dry_run_shows_the_pending_changes_and_changes_no_replica
     synchronized("memory/keep.md" => "keep\n", "memory/a.md" => "a\n", "memory/b.md" => "b\n",
-                 "memory/c.md" => "c\n", "memory/d.md" => "d\n")
+      "memory/c.md" => "c\n", "memory/d.md" => "d\n")
     write_file(@tree, "memory/a.md", "a, worktree\n")
     write_file(@tree, "memory/t.md", "t\n")
     File.delete(File.join(@tree, "memory/b.md"))
@@ -383,8 +383,8 @@ class SyncTest < Minitest::Test
 
     assert_equal [0, ""], [status, stderr], stdout
     assert_equal ["update memory/a.md", "delete memory/b.md", "update memory/c.md", "delete memory/d.md",
-                  "create memory/h.md", "create memory/t.md"].map { "[PENDING] #{@tree}: #{it}" }.sort,
-                 stdout.lines(chomp: true).sort
+      "create memory/h.md", "create memory/t.md"].map { "[PENDING] #{@tree}: #{it}" }.sort,
+      stdout.lines(chomp: true).sort
     assert_equal hub, shared(@main)
     assert_equal tree, shared(@tree)
     assert_equal [results, results_mtime], [File.read(results_path), File.mtime(results_path)]
@@ -410,7 +410,7 @@ class SyncTest < Minitest::Test
 
     assert_equal 10, status
     assert_equal ["[CONFLICT] #{@tree}: memory/a.md (contents changed on both sides)",
-                  "[PENDING] #{@tree}: update memory/b.md"], stdout.lines(chomp: true)
+      "[PENDING] #{@tree}: update memory/b.md"], stdout.lines(chomp: true)
     assert_equal CONFLICT_MESSAGE, stderr
     assert_equal hub, shared(@main)
     assert_equal tree, shared(@tree)
@@ -422,24 +422,24 @@ class SyncTest < Minitest::Test
 
     assert id, stdout
     assert_equal "#{id}\n", File.read(marker)
-    assert_equal [{ "id" => id, "worktree" => [@tree].pack("m0") }], registry.map { it.slice("id", "worktree") }
+    assert_equal [{"id" => id, "worktree" => [@tree].pack("m0")}], registry.map { it.slice("id", "worktree") }
     id
   end
 
   def test_a_worktree_without_shared_files_is_registered_and_receives_the_copies
-    write_files({ "CLAUDE.md" => "rules\n", "memory/a.md" => "a\n" }, @main)
+    write_files({"CLAUDE.md" => "rules\n", "memory/a.md" => "a\n"}, @main)
     status, stdout, stderr = sync
 
     assert_equal [0, ""], [status, stderr]
     id = assert_registered(stdout)
 
     assert_equal ["[REGISTERED] #{@tree}: new pair #{id}", "[OK] #{@tree}: synchronization complete"],
-                 stdout.lines(chomp: true)
+      stdout.lines(chomp: true)
     assert_equal ["rules\n", "a\n"], [read(@tree, "CLAUDE.md"), read(@tree, "memory/a.md")]
   end
 
   def test_a_worktree_with_identical_copies_is_registered
-    write_files({ "CLAUDE.md" => "rules\n", "memory/a.md" => "a\n" }, @main, @tree)
+    write_files({"CLAUDE.md" => "rules\n", "memory/a.md" => "a\n"}, @main, @tree)
     status, stdout, stderr = sync
 
     assert_equal [0, ""], [status, stderr]
@@ -454,7 +454,7 @@ class SyncTest < Minitest::Test
 
     assert_equal 10, status
     assert_equal ["[UNREGISTERED] #{@tree}: #{reason}",
-                  "  action: wt attach #{Shellwords.escape(@tree)}"], stdout.lines(chomp: true)
+      "  action: wt attach #{Shellwords.escape(@tree)}"], stdout.lines(chomp: true)
     assert_equal "wt: a worktree with its own shared files is not registered: run 'wt attach' for it\n", stderr
     assert_equal hub, shared(@main)
     assert_equal tree, shared(@tree)
@@ -465,13 +465,13 @@ class SyncTest < Minitest::Test
   # D14: wt does not choose between the files of the hub and the files of the worktree.
   def test_a_worktree_with_a_file_that_differs_from_the_hub_is_not_registered
     write_file(@main, "memory/a.md", "a, hub\n")
-    write_files({ "CLAUDE.md" => "rules\n" }, @main, @tree)
+    write_files({"CLAUDE.md" => "rules\n"}, @main, @tree)
     write_file(@tree, "memory/a.md", "a, worktree\n")
     assert_unregistered("its shared files differ from the hub: memory/a.md")
   end
 
   def test_a_worktree_with_a_file_that_the_hub_does_not_have_is_not_registered
-    write_files({ "memory/a.md" => "a\n" }, @main, @tree)
+    write_files({"memory/a.md" => "a\n"}, @main, @tree)
     write_file(@tree, "memory/only.md", "only in the worktree\n")
     assert_unregistered("its shared files differ from the hub: memory/only.md")
   end
@@ -488,29 +488,29 @@ class SyncTest < Minitest::Test
 
     assert_equal 10, status, stdout
     assert_equal action, JSON.parse(json)["unregistered"].first["action"]
-    shell, = Open3.capture2("/bin/sh", "-c", "printf %s #{action.delete_prefix('wt attach ')}")
+    shell, = Open3.capture2("/bin/sh", "-c", "printf %s #{action.delete_prefix("wt attach ")}")
 
     assert_equal tree, shell.force_encoding(Encoding::UTF_8)
   end
 
   # D14 compares the permissions too: Unison would see a conflict of properties on every run.
   def test_a_worktree_with_a_copy_that_has_other_permissions_is_not_registered
-    write_files({ "memory/a.md" => "a\n" }, @main, @tree)
+    write_files({"memory/a.md" => "a\n"}, @main, @tree)
     File.chmod(0o600, File.join(@tree, "memory/a.md"))
     File.chmod(0o644, File.join(@main, "memory/a.md"))
     assert_unregistered("the permissions differ from the hub: memory/a.md")
   end
 
   def test_dry_run_on_a_clean_worktree_without_a_pair_registers_nothing
-    write_files({ "CLAUDE.md" => "rules\n", "memory/a.md" => "a\n" }, @main)
+    write_files({"CLAUDE.md" => "rules\n", "memory/a.md" => "a\n"}, @main)
     hub = shared(@main)
     tree = shared(@tree)
     status, stdout, stderr = sync("--dry-run")
 
     assert_equal [0, ""], [status, stderr]
     assert_equal ["[PENDING] #{@tree}: not registered yet; wt sync will register it",
-                  "[PENDING] #{@tree}: create CLAUDE.md", "[PENDING] #{@tree}: create memory/a.md"],
-                 stdout.lines(chomp: true)
+      "[PENDING] #{@tree}: create CLAUDE.md", "[PENDING] #{@tree}: create memory/a.md"],
+      stdout.lines(chomp: true)
     assert_equal hub, shared(@main)
     assert_equal tree, shared(@tree)
     refute_path_exists marker
@@ -521,15 +521,15 @@ class SyncTest < Minitest::Test
 
   # The first synchronization of a generation is a union: what the worktree lacks is not deleted.
   def test_the_first_synchronization_deletes_nothing_in_the_hub
-    write_files({ "memory/a.md" => "a\n" }, @main, @tree)
-    write_files({ "memory/b.md" => "b\n", "handoff.md" => "next\n", "memory/sub/c.md" => "c\n" }, @main)
+    write_files({"memory/a.md" => "a\n"}, @main, @tree)
+    write_files({"memory/b.md" => "b\n", "handoff.md" => "next\n", "memory/sub/c.md" => "c\n"}, @main)
     hub = shared(@main)
     status, stdout, stderr = sync
 
     assert_equal [0, ""], [status, stderr], stdout
     assert_equal hub, shared(@main)
-    assert_equal({ "memory/a.md" => "a\n", "memory/b.md" => "b\n", "handoff.md" => "next\n", "memory/sub/c.md" => "c\n" },
-                 %w[memory/a.md memory/b.md handoff.md memory/sub/c.md].to_h { [it, read(@tree, it)] })
+    assert_equal({"memory/a.md" => "a\n", "memory/b.md" => "b\n", "handoff.md" => "next\n", "memory/sub/c.md" => "c\n"},
+      %w[memory/a.md memory/b.md handoff.md memory/sub/c.md].to_h { [it, read(@tree, it)] })
   end
 
   def results = JSON.parse(File.read(results_path))
@@ -542,8 +542,8 @@ class SyncTest < Minitest::Test
     assert_equal 1, results["version"]
     assert_equal [id], results["pairs"].keys
     assert_match(/\A\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ\z/, entry["time"])
-    assert_equal({ "worktree" => [@tree].pack("m0"), "outcome" => "ok", "code" => 0, "conflicts" => [], "errors" => [] },
-                 entry.except("time"))
+    assert_equal({"worktree" => [@tree].pack("m0"), "outcome" => "ok", "code" => 0, "conflicts" => [], "errors" => []},
+      entry.except("time"))
 
     write_file(@main, "memory/a.md", "a, hub\n")
     write_file(@tree, "memory/a.md", "a, worktree\n")
@@ -551,9 +551,9 @@ class SyncTest < Minitest::Test
     assert_equal 10, sync.first
     entry = results["pairs"].fetch(id)
 
-    assert_equal({ "worktree" => [@tree].pack("m0"), "outcome" => "conflict", "code" => 10,
-                   "conflicts" => [{ "path" => ["memory/a.md"].pack("m0"), "reason" => "contents changed on both sides" }],
-                   "errors" => [] }, entry.except("time"))
+    assert_equal({"worktree" => [@tree].pack("m0"), "outcome" => "conflict", "code" => 10,
+                   "conflicts" => [{"path" => ["memory/a.md"].pack("m0"), "reason" => "contents changed on both sides"}],
+                   "errors" => []}, entry.except("time"))
   end
 
   def test_json_prints_one_document_and_nothing_on_stderr
@@ -566,7 +566,7 @@ class SyncTest < Minitest::Test
 
     assert_equal [true, 0, false, false, nil], document.values_at("ok", "code", "all", "dry_run", "message")
     assert_equal [@tree, registry.first["id"], true, false, "ok", [], [], []],
-                 pair.values_at("worktree", "id", "registered", "would_register", "outcome", "conflicts", "errors", "pending")
+      pair.values_at("worktree", "id", "registered", "would_register", "outcome", "conflicts", "errors", "pending")
     assert_equal [1, [], []], [document["pairs"].size, document["unregistered"], document["skipped"]]
 
     write_file(@tree, "memory/a.md", "a, worktree\n")
@@ -575,7 +575,7 @@ class SyncTest < Minitest::Test
     assert_equal [0, ""], [status, stderr]
     pair = JSON.parse(stdout)["pairs"].first
 
-    assert_equal ["pending", [{ "path" => "memory/a.md", "change" => "update" }]], pair.values_at("outcome", "pending")
+    assert_equal ["pending", [{"path" => "memory/a.md", "change" => "update"}]], pair.values_at("outcome", "pending")
 
     write_file(@main, "memory/a.md", "a, hub\n")
     status, stdout, stderr = sync("--json")
@@ -584,9 +584,9 @@ class SyncTest < Minitest::Test
     document = JSON.parse(stdout)
 
     assert_equal [false, 10, "unresolved conflict: the conflicting paths were left as they are"],
-                 document.values_at("ok", "code", "message")
-    assert_equal ["conflict", [{ "path" => "memory/a.md", "reason" => "contents changed on both sides" }]],
-                 document["pairs"].first.values_at("outcome", "conflicts")
+      document.values_at("ok", "code", "message")
+    assert_equal ["conflict", [{"path" => "memory/a.md", "reason" => "contents changed on both sides"}]],
+      document["pairs"].first.values_at("outcome", "conflicts")
   end
 
   def test_quiet_prints_only_what_needs_an_action
@@ -601,14 +601,14 @@ class SyncTest < Minitest::Test
 
     assert_equal 10, status
     assert_equal ["[CONFLICT] #{@tree}: memory/a.md (contents changed on both sides)",
-                  "[PARTIAL] #{@tree}: other non-conflicting paths synchronized"], stdout.lines(chomp: true)
+      "[PARTIAL] #{@tree}: other non-conflicting paths synchronized"], stdout.lines(chomp: true)
     assert_equal CONFLICT_MESSAGE, stderr
   end
 
   def test_a_held_lock_stops_after_the_timeout_without_any_write
     File.write(File.join(@state, "config.yml"),
-               "version: 1\npaths:\n- CLAUDE.md\n- handoff.md\n- memory\nmax_passes: 5\n" \
-               "lock_timeout_seconds: 0\nauto_merge_text: true\n")
+      "version: 1\npaths:\n- CLAUDE.md\n- handoff.md\n- memory\nmax_passes: 5\n" \
+      "lock_timeout_seconds: 0\nauto_merge_text: true\n")
     write_file(@main, "memory/a.md", "a\n")
     hub = shared(@main)
     tree = shared(@tree)

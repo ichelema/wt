@@ -49,7 +49,7 @@ module GitSandbox
 
   def git(dir, *args)
     stdout, stderr, status = Open3.capture3("git", *args, chdir: dir)
-    raise "git #{args.join(' ')} failed in #{dir}: #{stderr}" unless status.success?
+    raise "git #{args.join(" ")} failed in #{dir}: #{stderr}" unless status.success?
 
     stdout
   end

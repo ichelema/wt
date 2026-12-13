@@ -51,7 +51,7 @@ class ConfigTest < Minitest::Test
     YAML
 
     assert_equal Wt::Config.new(version: 1, paths: ["CLAUDE.md", ".claude/skills"], max_passes: 3,
-                                lock_timeout_seconds: 1.5, auto_merge_text: false), config
+      lock_timeout_seconds: 1.5, auto_merge_text: false), config
   end
 
   def test_load_fills_the_optional_keys_with_the_defaults
@@ -69,14 +69,14 @@ class ConfigTest < Minitest::Test
 
   def test_version_is_required_and_must_be_1
     ["paths: [CLAUDE.md]\n", "version: 2\npaths: [a]\n", "version: '1'\npaths: [a]\n", "version: 1.0\npaths: [a]\n",
-     "version: ~\npaths: [a]\n"].each do |text|
+      "version: ~\npaths: [a]\n"].each do |text|
       assert_rejected text, "version must be 1"
     end
   end
 
   def test_paths_is_required_and_must_be_a_non_empty_list_of_non_empty_strings
     ["", "paths: []\n", "paths: memory\n", "paths: [memory, 1]\n", "paths: [memory, '']\n", "paths: [~]\n",
-     "paths: {memory: true}\n", "paths: ~\n", "paths: [[memory]]\n", "paths: [\"a\\0b\"]\n"].each do |paths|
+      "paths: {memory: true}\n", "paths: ~\n", "paths: [[memory]]\n", "paths: [\"a\\0b\"]\n"].each do |paths|
       assert_rejected "version: 1\n#{paths}", "paths must be a non-empty list of non-empty strings"
     end
   end
@@ -84,7 +84,7 @@ class ConfigTest < Minitest::Test
   # A line break would split the line of info/exclude in two; binary data is not a file name wt can compare.
   def test_paths_with_a_line_break_or_binary_data_are_rejected
     ["paths: [\"new\\nline\"]\n", "paths: [\"trailing\\r\"]\n", "paths: [memory, \"a\\r\\nb\"]\n",
-     "paths: [!!binary \"Y2Fm6Q==\"]\n"].each do |paths|
+      "paths: [!!binary \"Y2Fm6Q==\"]\n"].each do |paths|
       assert_rejected "version: 1\n#{paths}", "paths must be a non-empty list of non-empty strings: UTF-8 text"
     end
   end
@@ -92,14 +92,14 @@ class ConfigTest < Minitest::Test
   def test_repeated_key_and_second_document_are_rejected
     assert_rejected "version: 1\npaths: [memory]\npaths: [notes]\n", 'key "paths" appears more than once'
     assert_rejected "version: 1\nversion: 1\npaths: [a]\nmax_passes: 2\nmax_passes: 3\n",
-                    'key "version", "max_passes" appears more than once'
+      'key "version", "max_passes" appears more than once'
     assert_rejected "version: 1\npaths: [memory]\n---\nversion: 1\npaths: [notes]\n", "must contain one YAML document"
   end
 
   # The merge key copies the keys of another mapping over the ones that the file shows.
   def test_merge_key_is_rejected
     ["<<: {paths: [other], max_passes: 9}\n", "<<: [{paths: [other]}]\n", "<<: {}\n", "\"<<\": {paths: [other]}\n",
-     "<<: other\n"].each do |merge|
+      "<<: other\n"].each do |merge|
       assert_rejected "version: 1\npaths: [memory]\n#{merge}", "the merge key '<<' is not allowed"
     end
   end
@@ -143,11 +143,11 @@ class ConfigTest < Minitest::Test
   end
 
   def test_yaml_types_that_are_not_basic_are_rejected
-    { "version: 2026-12-12\npaths: [a]\n" => "Date",
-      "version: 1\npaths:\n  - :a\n" => "Symbol",
-      ":version: 1\n" => "Symbol",
-      "--- !ruby/object:Object {}\n" => "Object",
-      "version: 1\npaths: &list [a]\nmax_passes: *list\n" => "Alias" }.each do |text, detail|
+    {"version: 2026-12-12\npaths: [a]\n" => "Date",
+     "version: 1\npaths:\n  - :a\n" => "Symbol",
+     ":version: 1\n" => "Symbol",
+     "--- !ruby/object:Object {}\n" => "Object",
+     "version: 1\npaths: &list [a]\nmax_passes: *list\n" => "Alias"}.each do |text, detail|
       assert_rejected text, "invalid configuration"
       assert_rejected text, detail
     end

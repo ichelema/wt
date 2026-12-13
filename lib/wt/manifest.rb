@@ -29,10 +29,10 @@ module Wt
       full = File.join(root, relative)
       stat = File.lstat(full)
       entry = if stat.symlink? then ["link", File.readlink(full).b]
-              elsif stat.directory? then ["directory"]
-              elsif stat.file? then ["file", Digest::SHA256.file(full).hexdigest]
-              else ["other"]
-              end
+      elsif stat.directory? then ["directory"]
+      elsif stat.file? then ["file", Digest::SHA256.file(full).hexdigest]
+      else ["other"]
+      end
       entries[relative] = entry
       Dir.children(full).sort.each { add(entries, root, File.join(relative, it.b)) } if stat.directory?
     rescue Errno::ENOENT, Errno::ENOTDIR

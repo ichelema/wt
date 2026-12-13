@@ -59,7 +59,7 @@ module Wt
       if !File.directory?(state_dir)
         add("state", "failed", "#{state_dir} does not exist: run 'wt init'")
       elsif missing.any?
-        add("state", "failed", "#{state_dir} has no #{missing.join(', ')}: run 'wt init'")
+        add("state", "failed", "#{state_dir} has no #{missing.join(", ")}: run 'wt init'")
       else
         add("state", "ok", state_dir)
       end
@@ -69,9 +69,9 @@ module Wt
     def check_config(repository)
       config = Config.load(repository.config_path)
       problems = Allowlist.problems(config.paths, repository)
-      raise Error, "invalid shared paths: #{problems.join('; ')}" if problems.any?
+      raise Error, "invalid shared paths: #{problems.join("; ")}" if problems.any?
 
-      add("config", "ok", "shared paths: #{config.paths.join(', ')}")
+      add("config", "ok", "shared paths: #{config.paths.join(", ")}")
       config
     end
 
@@ -80,7 +80,7 @@ module Wt
       if missing.empty?
         add("exclude", "ok", repository.exclude_path)
       else
-        add("exclude", "failed", "#{repository.exclude_path} has no #{missing.join(', ')}: run 'wt init'")
+        add("exclude", "failed", "#{repository.exclude_path} has no #{missing.join(", ")}: run 'wt init'")
       end
     end
   end

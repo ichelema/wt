@@ -82,7 +82,7 @@ class SyncAllTest < Minitest::Test
   def results = JSON.parse(File.read(File.join(@state, "state", "results.json")))
 
   def configure(**settings)
-    config = { "version" => 1, "paths" => Wt::Config::DEFAULT_PATHS }.merge(settings.transform_keys(&:to_s))
+    config = {"version" => 1, "paths" => Wt::Config::DEFAULT_PATHS}.merge(settings.transform_keys(&:to_s))
     File.write(File.join(@state, "config.yml"), YAML.dump(config))
   end
 
@@ -92,7 +92,7 @@ class SyncAllTest < Minitest::Test
     code, out, err = wt("sync", "--all", dir: @main)
 
     assert_equal [0, ""], [code, err], out
-    trees.each { assert_equal({ "memory" => :directory, "memory/a.md" => "a\n" }, files(it)) }
+    trees.each { assert_equal({"memory" => :directory, "memory/a.md" => "a\n"}, files(it)) }
   end
 
   def test_sync_in_the_hub_is_sync_all_and_all_from_a_linked_worktree_synchronizes_every_pair
@@ -138,7 +138,7 @@ class SyncAllTest < Minitest::Test
 
     assert_equal [0, ""], [code, err]
     assert_includes out, "All replicas hold the same files after 1 pass\n"
-    expected = { "memory" => :directory, "memory/a.md" => "from first\n", "memory/new.md" => "new\n" }
+    expected = {"memory" => :directory, "memory/a.md" => "from first\n", "memory/new.md" => "new\n"}
     [@main, first, second].each { assert_equal expected, files(it), it }
   end
 
@@ -166,8 +166,8 @@ class SyncAllTest < Minitest::Test
 
     assert_equal [0, ""], [code, err]
     assert_match(/^All replicas hold the same files after \d passes\n\z/, out)
-    expected = { "memory" => :directory, "memory/0.md" => "0\n", "memory/1.md" => "1\n", "memory/2.md" => "2\n",
-                 "memory/a.md" => "hub\n" }
+    expected = {"memory" => :directory, "memory/0.md" => "0\n", "memory/1.md" => "1\n", "memory/2.md" => "2\n",
+                "memory/a.md" => "hub\n"}
     [@main, *trees].each { assert_equal expected, files(it), it }
   end
 
@@ -202,7 +202,7 @@ class SyncAllTest < Minitest::Test
 
     assert_equal [0, ""], [code, err], out
     refute_includes out, "[CONFLICT]"
-    expected = { "memory" => :directory, "memory/x.md" => "x2\n" }
+    expected = {"memory" => :directory, "memory/x.md" => "x2\n"}
     [@main, existing, fresh].each { assert_equal expected, files(it), it }
   end
 
@@ -264,7 +264,7 @@ class SyncAllTest < Minitest::Test
     code, out, err = wt("sync", "--all", dir: @main)
 
     assert_equal [0, ""], [code, err], out
-    [@main, existing, fresh].each { assert_equal({ "memory" => :directory, "memory/x.md" => "x\n" }, files(it), it) }
+    [@main, existing, fresh].each { assert_equal({"memory" => :directory, "memory/x.md" => "x\n"}, files(it), it) }
     # The same pair with a file of its own is left to wt attach and not touched.
     other = trees("other").first
     write_file(other, "memory/mine.md", "mine\n")
@@ -318,7 +318,7 @@ class SyncAllTest < Minitest::Test
     assert_equal [11, "wt: the replicas still differ after 1 passes (max_passes): memory/a.md\n"], [code, err]
     assert_equal "[OK] #{first}: synchronization complete\n[OK] #{second}: synchronization complete\n", out
     assert_equal ["a\n", "from second\n", "from second\n"],
-                 [first, @main, second].map { File.read(File.join(it, "memory/a.md")) }
+      [first, @main, second].map { File.read(File.join(it, "memory/a.md")) }
 
     code, _, err = wt("sync", "--all", dir: @main)
 
@@ -338,7 +338,7 @@ class SyncAllTest < Minitest::Test
     File.open(lock, File::RDWR) do |file|
       file.flock(File::LOCK_EX)
       stdin, stdout, stderr, process = Open3.popen3(clean_env, *wt_command("sync", "--all"), chdir: @main,
-                                                                                              unsetenv_others: true)
+        unsetenv_others: true)
       @processes << process
       stdin.close
       wait_until { lock_open?(process.pid, lock) }
@@ -364,7 +364,7 @@ class SyncAllTest < Minitest::Test
 
     processes = [@main, first].map do |dir|
       stdin, stdout, stderr, process = Open3.popen3(clean_env, *wt_command("sync", "--all"), chdir: dir,
-                                                                                             unsetenv_others: true)
+        unsetenv_others: true)
       @processes << process
       stdin.close
       [stdout, stderr, process]
@@ -373,8 +373,8 @@ class SyncAllTest < Minitest::Test
     processes.each do |stdout, stderr, process|
       assert_equal [0, ""], [process.value.exitstatus, stderr.read], stdout.read
     end
-    expected = { "memory" => :directory, "memory/a.md" => "hub\n", "memory/first.md" => "first\n",
-                 "memory/second.md" => "second\n" }
+    expected = {"memory" => :directory, "memory/a.md" => "hub\n", "memory/first.md" => "first\n",
+                "memory/second.md" => "second\n"}
     [@main, first, second].each { assert_equal expected, files(it), it }
   end
 
@@ -395,7 +395,7 @@ class SyncAllTest < Minitest::Test
     ChangeWhileComparing.action = nil
 
     assert_equal [11, "wt: a replica changed while wt compared the replicas: not converged: memory/late.md\n"],
-                 [code, err.string]
+      [code, err.string]
     refute_includes out.string, "All replicas"
     assert_equal 6, calls, "one pass, two readings of three replicas"
     assert_equal ["b\n", "b\n"], [first, second].map { File.read(File.join(it, "memory/b.md")) }
@@ -420,7 +420,7 @@ class SyncAllTest < Minitest::Test
     code, out, err = wt("sync", "--all", dir: @main)
 
     assert_equal [10, "wt: a worktree with its own shared files is not registered: run 'wt attach' for it\n"],
-                 [code, err]
+      [code, err]
     [empty, same].each do |tree|
       assert_includes out, "[REGISTERED] #{tree}: new pair #{pair_id(tree)}\n[OK] #{tree}: synchronization complete\n"
       assert_equal files(@main), files(tree), tree
@@ -451,11 +451,11 @@ class SyncAllTest < Minitest::Test
     assert_equal "[OK] #{first}: synchronization complete\n" \
                  "[CONFLICT] #{second}: memory/a.md (contents changed on both sides)\n" \
                  "[PARTIAL] #{second}: other non-conflicting paths synchronized\n", out
-    assert_equal({ "memory" => :directory, "memory/a.md" => "hub\n", "memory/b.md" => "b\n" }, files(first))
-    assert_equal({ "memory" => :directory, "memory/a.md" => "hub\n", "memory/b.md" => "b\n", "memory/c.md" => "c\n" },
-                 files(@main))
-    assert_equal({ "memory" => :directory, "memory/a.md" => "second\n", "memory/b.md" => "b\n",
-                   "memory/c.md" => "c\n" }, files(second))
+    assert_equal({"memory" => :directory, "memory/a.md" => "hub\n", "memory/b.md" => "b\n"}, files(first))
+    assert_equal({"memory" => :directory, "memory/a.md" => "hub\n", "memory/b.md" => "b\n", "memory/c.md" => "c\n"},
+      files(@main))
+    assert_equal({"memory" => :directory, "memory/a.md" => "second\n", "memory/b.md" => "b\n",
+                   "memory/c.md" => "c\n"}, files(second))
     # The conflict stopped the passes: the replicas did not converge, and JSON says it with false.
     code, out, = wt("sync", "--all", "--json", dir: @main)
 
@@ -517,10 +517,10 @@ class SyncAllTest < Minitest::Test
 
     assert_equal ["[PENDING] #{first}: create memory/new.md"], lines.grep(/\A\[PENDING\] #{Regexp.escape(first)}:/)
     assert_equal ["[PENDING] #{second}: create memory/new.md", "[PENDING] #{second}: create memory/second.md"],
-                 lines.grep(/\A\[PENDING\] #{Regexp.escape(second)}:/).sort
+      lines.grep(/\A\[PENDING\] #{Regexp.escape(second)}:/).sort
     assert_equal ["[PENDING] #{clean}: create memory/a.md", "[PENDING] #{clean}: create memory/new.md",
-                  "[PENDING] #{clean}: not registered yet; wt sync will register it"],
-                 lines.grep(/\A\[PENDING\] #{Regexp.escape(clean)}:/).sort
+      "[PENDING] #{clean}: not registered yet; wt sync will register it"],
+      lines.grep(/\A\[PENDING\] #{Regexp.escape(clean)}:/).sort
     refute_includes out, "All replicas"
     assert_equal before, unchanged.call
     refute_path_exists marker(clean)
@@ -529,8 +529,8 @@ class SyncAllTest < Minitest::Test
 
     assert_equal [0, ""], [code, err]
     assert_includes out, "[REGISTERED] #{clean}: new pair "
-    expected = { "memory" => :directory, "memory/a.md" => "a\n", "memory/new.md" => "new\n",
-                 "memory/second.md" => "second\n" }
+    expected = {"memory" => :directory, "memory/a.md" => "a\n", "memory/new.md" => "new\n",
+                "memory/second.md" => "second\n"}
     [@main, first, second, clean].each { assert_equal expected, files(it), it }
   end
 
@@ -562,15 +562,15 @@ class SyncAllTest < Minitest::Test
 
     assert_equal [10, ""], [code, err]
     assert_equal 1, out.lines.size
-    assert_equal({ "ok" => false, "code" => 10, "all" => true, "dry_run" => false, "passes" => 1, "converged" => false,
-                   "message" => "a worktree with its own shared files is not registered: run 'wt attach' for it" },
-                 report.except("pairs", "unregistered", "skipped"))
+    assert_equal({"ok" => false, "code" => 10, "all" => true, "dry_run" => false, "passes" => 1, "converged" => false,
+                   "message" => "a worktree with its own shared files is not registered: run 'wt attach' for it"},
+      report.except("pairs", "unregistered", "skipped"))
     assert_equal [first, second], report["pairs"].map { it["worktree"] }
-    assert_equal({ "worktree" => first, "id" => pair_id(first), "registered" => true, "would_register" => false,
-                   "outcome" => "ok", "conflicts" => [], "errors" => [], "pending" => [] }, report["pairs"].first)
-    assert_equal [{ "worktree" => different, "paths" => ["memory/a.md"], "permissions" => [],
-                    "action" => "wt attach #{Shellwords.escape(different)}" }], report["unregistered"]
-    assert_equal [{ "worktree" => gone, "reason" => "missing or prunable worktree" }], report["skipped"]
+    assert_equal({"worktree" => first, "id" => pair_id(first), "registered" => true, "would_register" => false,
+                   "outcome" => "ok", "conflicts" => [], "errors" => [], "pending" => []}, report["pairs"].first)
+    assert_equal [{"worktree" => different, "paths" => ["memory/a.md"], "permissions" => [],
+                   "action" => "wt attach #{Shellwords.escape(different)}"}], report["unregistered"]
+    assert_equal [{"worktree" => gone, "reason" => "missing or prunable worktree"}], report["skipped"]
     # The replicas of the pairs agree, but the worktree to attach holds other files.
     code, out, = wt("sync", "--all", dir: @main)
 
@@ -601,7 +601,7 @@ class SyncAllTest < Minitest::Test
                  "[OK] #{second}: synchronization complete\n", out
     assert_equal ["a\n", "hub\n"], [first, second].map { File.read(File.join(it, "memory/a.md")) }
     assert_equal [["error", 20], ["ok", 0]],
-                 [first, second].map { results["pairs"][pair_id(it)].values_at("outcome", "code") }
+      [first, second].map { results["pairs"][pair_id(it)].values_at("outcome", "code") }
   end
 
   private

@@ -42,8 +42,8 @@ class PairsTest < Minitest::Test
     assert_equal [@tree, File.join(@state, "pairs", pair.id)], [pair.worktree, pair.dir]
     assert_equal "#{pair.id}\n", File.read(marker)
     assert_equal [0o700, 0o700, 0o600, 0o600],
-                 [pair.dir, File.join(pair.dir, "backup"), File.join(@state, "state", "pairs.json"), marker].map { mode(it) }
-    assert_equal [{ "id" => pair.id, "worktree" => [@tree].pack("m0"), "archives" => nil }], registry["pairs"]
+      [pair.dir, File.join(pair.dir, "backup"), File.join(@state, "state", "pairs.json"), marker].map { mode(it) }
+    assert_equal [{"id" => pair.id, "worktree" => [@tree].pack("m0"), "archives" => nil}], registry["pairs"]
     assert_equal pair, pairs.find(@tree)
     assert_equal "", git(@tree, "status", "--porcelain"), "Git does not show the marker"
   end
@@ -228,7 +228,7 @@ class PairsTest < Minitest::Test
   # T19 and E26: Unison names its archives after the roots, so for a moved hub it finds none and
   # starts from scratch with exit status 0, bringing the deleted file back.
   def test_t19_a_moved_main_worktree_stops_the_synchronization_before_unison
-    pair = synchronized_pair_with_a_pending_deletion
+    synchronized_pair_with_a_pending_deletion
     moved = File.join(sandbox, "moved")
     File.rename(@main, moved)
     git(moved, "worktree", "repair", @tree)
@@ -264,9 +264,9 @@ class PairsTest < Minitest::Test
   def test_t19_a_registry_with_the_wrong_shape_is_an_error
     path = File.join(@state, "state", "pairs.json")
     ['{"version":1,"pairs":null}', '{"version":1,"pairs":{}}', '{"version":1,"pairs":[1]}',
-     '{"version":1,"pairs":[{"id":"x"}]}', '{"version":1,"pairs":[{"id":1,"worktree":"eA==","archives":null}]}',
-     '{"version":1,"pairs":[{"id":"x","worktree":"eA==","archives":[]}]}',
-     '{"version":1,"pairs":[{"id":"x","worktree":"eA==","archives":null,"hub":3}]}'].each do |text|
+      '{"version":1,"pairs":[{"id":"x"}]}', '{"version":1,"pairs":[{"id":1,"worktree":"eA==","archives":null}]}',
+      '{"version":1,"pairs":[{"id":"x","worktree":"eA==","archives":[]}]}',
+      '{"version":1,"pairs":[{"id":"x","worktree":"eA==","archives":null,"hub":3}]}'].each do |text|
       File.write(path, text)
       [-> { pairs.find(@tree) }, -> { pairs.register(@tree) }].each do |call|
         error = assert_raises(Wt::Error, text) { call.call }
@@ -331,7 +331,7 @@ class PairsTest < Minitest::Test
       6000.times { write_file(@main, "memory/many/f#{it}.md", "#{it}\n") }
       err = File.join(sandbox, "driver.err")
       pid = Process.spawn(clean_env, RbConfig.ruby, "-I", File.join(ROOT, "lib"), "-e", CTRL_C_DRIVER, @main, @tree,
-                          pgroup: true, unsetenv_others: true, out: File::NULL, err:)
+        pgroup: true, unsetenv_others: true, out: File::NULL, err:)
       # Unison fills a temporary directory, then renames it to memory/many at the end.
       memory = File.join(@tree, "memory")
       deadline = Process.clock_gettime(Process::CLOCK_MONOTONIC) + 20
@@ -432,7 +432,7 @@ class PairsTest < Minitest::Test
     def sync(**)
       File.write(@log, "\nUnison 2.54.0 (ocaml 5.4.1) log started\n", mode: "a") if @log
       Wt::Unison::Result.new(status: nil, complete: false, aborted: false, skipped: [], failed: [],
-                             indeterminate: false, diagnostic: "")
+        indeterminate: false, diagnostic: "")
     end
   end
 
@@ -441,7 +441,7 @@ class PairsTest < Minitest::Test
     write_file(@main, "memory/a.md", "a\n")
 
     code, out, err = in_a_removed_directory(File.join(sandbox, "gone"), RbConfig.ruby, "-I", File.join(ROOT, "lib"),
-                                            "-e", ENGINE_DRIVER, @main, @tree)
+      "-e", ENGINE_DRIVER, @main, @tree)
 
     assert_equal [0, ""], [code, err]
     assert_equal out, File.read(marker)
@@ -481,10 +481,10 @@ class PairsTest < Minitest::Test
       write_file(hostile.main, "memory/a.md", "a\n")
       other = create_repo("other")
       before = snapshot(other)
-      env = { "GIT_DIR" => File.join(other, ".git"), "GIT_WORK_TREE" => other }
+      env = {"GIT_DIR" => File.join(other, ".git"), "GIT_WORK_TREE" => other}
 
       code, out, err = run_clean(RbConfig.ruby, "-I", File.join(ROOT, "lib"), "-e", ENGINE_DRIVER, hostile.main,
-                                 hostile.dir, dir: hostile.dir, env:)
+        hostile.dir, dir: hostile.dir, env:)
 
       assert_equal [0, ""], [code, err]
       assert_equal "a\n", File.read(File.join(hostile.dir, "memory/a.md"))
@@ -497,7 +497,7 @@ class PairsTest < Minitest::Test
   HostilePaths::NAMES.reject { %i[submodule removed_cwd].include?(it) }.each do |name|
     define_method(:"test_registration_and_synchronization_in_the_#{name}_case") do
       hostile = hostile_case(name)
-      tree = hostile.dir == hostile.main ? add_worktree(hostile.main, "#{hostile.main} tree", "--detach") : hostile.dir
+      tree = (hostile.dir == hostile.main) ? add_worktree(hostile.main, "#{hostile.main} tree", "--detach") : hostile.dir
       assert_equal 0, wt("init", dir: hostile.main).first
       repository = Wt::Repository.discover(hostile.main)
       write_file(hostile.main, "memory/a.md", "a\n")

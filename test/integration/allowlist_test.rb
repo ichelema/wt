@@ -37,8 +37,8 @@ class AllowlistTest < Minitest::Test
     assert_empty problems(".claude/skills", ".claude/rules", ".claude/work", ".claude/worktrees/ab")
     # A path inside a linked worktree would copy the files of that worktree into the others.
     assert_equal [".claude/worktrees/a/memory: is inside the worktree .claude/worktrees/a",
-                  ".claude/worktrees/a/deep/notes.md: is inside the worktree .claude/worktrees/a"],
-                 problems(".claude/worktrees/a/memory", ".claude/worktrees/a/deep/notes.md")
+      ".claude/worktrees/a/deep/notes.md: is inside the worktree .claude/worktrees/a"],
+      problems(".claude/worktrees/a/memory", ".claude/worktrees/a/deep/notes.md")
 
     error = assert_raises(Wt::Error) do
       Wt::Allowlist.validate!(%w[CLAUDE.md .claude], Wt::Repository.discover(@main))
@@ -63,7 +63,7 @@ class AllowlistTest < Minitest::Test
 
     [@main, linked, nested].each do |from|
       assert_equal [".claude: contains the worktree #{nested}",
-                    ".claude/worktrees/b/memory: is inside the worktree #{nested}"], problems(*paths, from:)
+        ".claude/worktrees/b/memory: is inside the worktree #{nested}"], problems(*paths, from:)
     end
   end
 
@@ -71,19 +71,19 @@ class AllowlistTest < Minitest::Test
     write_file(@main, "CLAUDE.md")
 
     assert_equal ["/etc/hosts: is an absolute path", "#{@main}/CLAUDE.md: is an absolute path"],
-                 problems("/etc/hosts", "#{@main}/CLAUDE.md")
+      problems("/etc/hosts", "#{@main}/CLAUDE.md")
   end
 
   def test_parent_segment_is_rejected
     assert_equal ["..: has a '..' segment", "../other: has a '..' segment", "memory/../../other: has a '..' segment",
-                  "memory/..: has a '..' segment"],
-                 problems("..", "../other", "memory/../../other", "memory/..")
+      "memory/..: has a '..' segment"],
+      problems("..", "../other", "memory/../../other", "memory/..")
     assert_empty problems("memory/..notes", "...")
   end
 
   def test_whole_repository_is_rejected
     assert_equal [".: is the whole repository", "./: is the whole repository", ": is the whole repository"],
-                 problems(".", "./", "")
+      problems(".", "./", "")
   end
 
   def test_git_segment_is_rejected_in_any_position_and_in_any_case
@@ -103,11 +103,11 @@ class AllowlistTest < Minitest::Test
     File.symlink("notes.md", File.join(@main, "memory/inner-link.md"))
 
     assert_equal ["link.md: is a symbolic link", "linkdir: is a symbolic link",
-                  "linkdir/notes.md: is inside the symbolic link linkdir",
-                  "linkdir/not/yet: is inside the symbolic link linkdir", "dangling: is a symbolic link",
-                  "memory/inner-link.md: is a symbolic link"],
-                 problems("link.md", "linkdir", "linkdir/notes.md", "linkdir/not/yet", "dangling",
-                          "memory/inner-link.md")
+      "linkdir/notes.md: is inside the symbolic link linkdir",
+      "linkdir/not/yet: is inside the symbolic link linkdir", "dangling: is a symbolic link",
+      "memory/inner-link.md: is a symbolic link"],
+      problems("link.md", "linkdir", "linkdir/notes.md", "linkdir/not/yet", "dangling",
+        "memory/inner-link.md")
     # The content of a directory is not inspected here: that is T25.
     assert_empty problems("memory")
   end
@@ -118,8 +118,8 @@ class AllowlistTest < Minitest::Test
     Dir.mkdir(File.join(@main, "directory"))
 
     assert_equal ["pipe: is a special file", "pipe/notes.md: is inside the special file pipe",
-                  "pipe/not/yet: is inside the special file pipe"],
-                 problems("pipe", "pipe/notes.md", "pipe/not/yet", "regular.md", "directory", "directory/pipe")
+      "pipe/not/yet: is inside the special file pipe"],
+      problems("pipe", "pipe/notes.md", "pipe/not/yet", "regular.md", "directory", "directory/pipe")
   end
 
   # Git lists nothing below a submodule or below a tracked file: only the entry itself is in the index.
@@ -131,10 +131,10 @@ class AllowlistTest < Minitest::Test
     commit_file(@main, "caf\xE9.md")
 
     assert_equal ["sub: is tracked by Git", "sub/memory: is inside sub, which is tracked by Git",
-                  "sub/memory/n.md: is inside sub, which is tracked by Git",
-                  "docs/tracked.md/below: is inside docs/tracked.md, which is tracked by Git"],
-                 problems("sub", "sub/memory", "sub/memory/n.md", "docs/tracked.md/below", "docs/other", "subx/memory",
-                          "café.md/below")
+      "sub/memory/n.md: is inside sub, which is tracked by Git",
+      "docs/tracked.md/below: is inside docs/tracked.md, which is tracked by Git"],
+      problems("sub", "sub/memory", "sub/memory/n.md", "docs/tracked.md/below", "docs/other", "subx/memory",
+        "café.md/below")
   end
 
   def test_path_tracked_by_git_and_directory_with_tracked_files_are_rejected
@@ -145,8 +145,8 @@ class AllowlistTest < Minitest::Test
     git(@main, "add", "staged.md")
 
     assert_equal ["CLAUDE.md: is tracked by Git", "docs: contains files tracked by Git",
-                  "docs/deep: contains files tracked by Git", "staged.md: is tracked by Git"],
-                 problems("CLAUDE.md", "docs", "docs/deep", "staged.md", "docs/untracked.md", "doc")
+      "docs/deep: contains files tracked by Git", "staged.md: is tracked by Git"],
+      problems("CLAUDE.md", "docs", "docs/deep", "staged.md", "docs/untracked.md", "doc")
   end
 
   def test_name_with_glob_characters_is_not_read_as_a_pattern
@@ -171,7 +171,7 @@ class AllowlistTest < Minitest::Test
     File.symlink("target", File.join(linked, "link-in-linked"))
     paths = %w[tracked-in-main.md tracked-in-linked.md link-in-main link-in-linked .claude memory]
     expected = ["tracked-in-main.md: is tracked by Git", "link-in-main: is a symbolic link",
-                ".claude: contains the worktree .claude/worktrees/a"]
+      ".claude: contains the worktree .claude/worktrees/a"]
 
     assert_equal expected, problems(*paths)
     assert_equal expected, problems(*paths, from: linked)

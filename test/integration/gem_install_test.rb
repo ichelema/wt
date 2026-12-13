@@ -15,11 +15,11 @@ class GemInstallTest < Minitest::Test
 
       run!("gem", "build", "wt-sync.gemspec", "--output", gem_file, chdir: ROOT)
       run!("gem", "install", "--local", "--no-document",
-           "--install-dir", gem_home, "--bindir", bin_dir, gem_file, chdir: tmp)
+        "--install-dir", gem_home, "--bindir", bin_dir, gem_file, chdir: tmp)
 
       # Without Bundler's variables and with GEM_HOME pointing at the temporary
       # repository, the command can only load the installed copy of the gem.
-      env = { "GEM_HOME" => gem_home, "GEM_PATH" => gem_home }
+      env = {"GEM_HOME" => gem_home, "GEM_PATH" => gem_home}
       stdout, stderr, status = unbundled { Open3.capture3(env, File.join(bin_dir, "wt"), "version", chdir: tmp) }
 
       assert_equal "", stderr
@@ -38,10 +38,10 @@ class GemInstallTest < Minitest::Test
 
   def run!(*command, chdir:)
     output, status = unbundled { Open3.capture2e(*command, chdir: chdir) }
-    assert status.success?, "#{command.join(' ')} failed:\n#{output}"
+    assert status.success?, "#{command.join(" ")} failed:\n#{output}"
   end
 
   def unbundled(&block)
-    defined?(Bundler) ? Bundler.with_unbundled_env(&block) : block.call
+    defined?(Bundler) ? Bundler.with_unbundled_env(&block) : yield
   end
 end

@@ -113,7 +113,7 @@ class UnisonTest < Minitest::Test
     assert_equal [1, true, false], [result.status, result.complete, result.indeterminate]
     refute result.success?
     assert_equal HOSTILE_NAMES.map { ["memory/#{it}".b, "contents changed on both sides"] }.sort,
-                 result.skipped.map { |path, reason| [path.b, reason] }.sort
+      result.skipped.map { |path, reason| [path.b, reason] }.sort
     HOSTILE_NAMES.each do
       assert_equal "hub\n", File.read(File.join(@hub, "memory/#{it}"))
       assert_equal "tree\n", File.read(File.join(@tree, "memory/#{it}"))
@@ -180,8 +180,8 @@ class UnisonTest < Minitest::Test
     assert_equal [1, false], [result.status, result.indeterminate]
     assert_equal before, [snapshot(@hub), snapshot(@tree)]
     assert_equal [["memory/a.md", "would update a file with noupdate or noupdatepartial set"],
-                  ["memory/new.md", "would create a file with nocreation or nocreationpartial set"]],
-                 result.skipped.sort
+      ["memory/new.md", "would create a file with nocreation or nocreationpartial set"]],
+      result.skipped.sort
     assert sync.success?
     assert_equal "changed\n", File.read(File.join(@tree, "memory/a.md"))
     assert_equal "new\n", File.read(File.join(@hub, "memory/new.md"))
@@ -190,7 +190,7 @@ class UnisonTest < Minitest::Test
   # E23: Unison drops the white space at the end of a root and would synchronize another directory.
   def test_roots_with_hostile_names_work
     ["root with space", "root è", "root\nbreak", "root\xE9", "space at the end ", "tab at the end\t",
-     "break at the end\n"].each_with_index do |name, index|
+      "break at the end\n"].each_with_index do |name, index|
       base = File.join(sandbox, "case#{index}")
       hub = File.join(base, "hub")
       tree = File.join(base, name)
@@ -205,7 +205,7 @@ class UnisonTest < Minitest::Test
       write_file(tree, "memory/b.md", "b\n")
 
       assert_equal [["memory/b.md", "would create a file with nocreation or nocreationpartial set"]],
-                   sync(hub:, tree:, simulate: true).skipped, name.inspect
+        sync(hub:, tree:, simulate: true).skipped, name.inspect
     end
   end
 

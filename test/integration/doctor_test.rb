@@ -17,7 +17,7 @@ class DoctorTest < Minitest::Test
     @exclude = File.join(@git_dir, "info", "exclude")
     @git_version = git(@main, "--version")[/\d+(\.\d+)+/]
     # A fake unison keeps the version check independent of the installed Unison.
-    @env = { "PATH" => path_with(unison: Wt::Dependencies::TESTED_UNISON) }
+    @env = {"PATH" => path_with(unison: Wt::Dependencies::TESTED_UNISON)}
   end
 
   def test_all_checks_pass_after_init_from_the_main_and_a_linked_worktree
@@ -43,16 +43,16 @@ class DoctorTest < Minitest::Test
     code, out, err = wt("doctor", "--json", dir: @main, env: @env)
 
     assert_equal [0, ""], [code, err]
-    assert_equal({ "ok" => true, "checks" => [
-                   { "name" => "ruby", "status" => "ok", "message" => RUBY_VERSION },
-                   { "name" => "git", "status" => "ok", "message" => @git_version },
-                   { "name" => "unison", "status" => "ok", "message" => "2.54.0" },
-                   { "name" => "repository", "status" => "ok",
-                     "message" => "main worktree #{@main}, Git directory #{@git_dir}" },
-                   { "name" => "state", "status" => "ok", "message" => @state },
-                   { "name" => "config", "status" => "ok", "message" => "shared paths: CLAUDE.md, handoff.md, memory" },
-                   { "name" => "exclude", "status" => "ok", "message" => @exclude }
-                 ] }, JSON.parse(out))
+    assert_equal({"ok" => true, "checks" => [
+      {"name" => "ruby", "status" => "ok", "message" => RUBY_VERSION},
+      {"name" => "git", "status" => "ok", "message" => @git_version},
+      {"name" => "unison", "status" => "ok", "message" => "2.54.0"},
+      {"name" => "repository", "status" => "ok",
+       "message" => "main worktree #{@main}, Git directory #{@git_dir}"},
+      {"name" => "state", "status" => "ok", "message" => @state},
+      {"name" => "config", "status" => "ok", "message" => "shared paths: CLAUDE.md, handoff.md, memory"},
+      {"name" => "exclude", "status" => "ok", "message" => @exclude}
+    ]}, JSON.parse(out))
 
     File.write(@exclude, "")
     code, out, err = wt("doctor", "--json", dir: @main, env: @env)
@@ -60,9 +60,9 @@ class DoctorTest < Minitest::Test
 
     assert_equal [20, ""], [code, err]
     refute report["ok"]
-    assert_equal({ "name" => "exclude", "status" => "failed",
-                   "message" => "#{@exclude} has no /CLAUDE.md, /handoff.md, /memory: run 'wt init'" },
-                 report["checks"].last)
+    assert_equal({"name" => "exclude", "status" => "failed",
+                   "message" => "#{@exclude} has no /CLAUDE.md, /handoff.md, /memory: run 'wt init'"},
+      report["checks"].last)
   end
 
   # Linux file names are bytes: a JSON document cannot carry the ones that are not UTF-8.
@@ -75,7 +75,7 @@ class DoctorTest < Minitest::Test
     assert_equal [0, ""], [code, err]
     assert_predicate out, :valid_encoding?
     assert_equal "main worktree #{sandbox}/caf� repo, Git directory #{sandbox}/caf� repo/.git",
-                 JSON.parse(out)["checks"].find { it["name"] == "repository" }["message"]
+      JSON.parse(out)["checks"].find { it["name"] == "repository" }["message"]
     # The text output keeps the bytes of the name as they are.
     assert_includes wt("doctor", dir: main, env: @env)[1].b, "main worktree #{sandbox}/caf\xE9 repo,".b
   end
@@ -133,10 +133,10 @@ class DoctorTest < Minitest::Test
   def test_invalid_configuration_fails
     wt("init", dir: @main, env: @env)
 
-    { "version: 1\npaths: [memory]\ncolour: red\n" => "#{@config}: unknown key \"colour\"",
-      "version: 1\npaths: [memory\n" => "#{@config}: invalid configuration: ",
-      "version: 1\npaths: [.git, ../up]\n" =>
-        "invalid shared paths: .git: has a '.git' segment; ../up: has a '..' segment" }.each do |yaml, message|
+    {"version: 1\npaths: [memory]\ncolour: red\n" => "#{@config}: unknown key \"colour\"",
+     "version: 1\npaths: [memory\n" => "#{@config}: invalid configuration: ",
+     "version: 1\npaths: [.git, ../up]\n" =>
+        "invalid shared paths: .git: has a '.git' segment; ../up: has a '..' segment"}.each do |yaml, message|
       File.write(@config, yaml)
       code, out, = wt("doctor", dir: @main, env: @env)
 
@@ -170,7 +170,7 @@ class DoctorTest < Minitest::Test
   def test_missing_unison_fails_and_the_other_checks_still_run
     wt("init", dir: @main, env: @env)
 
-    code, out, err = wt("doctor", dir: @main, env: { "PATH" => path_with })
+    code, out, err = wt("doctor", dir: @main, env: {"PATH" => path_with})
 
     assert_equal [20, ""], [code, err]
     assert_includes out, "failed   unison: unison: command not found\n"
@@ -180,22 +180,22 @@ class DoctorTest < Minitest::Test
   def test_missing_git_fails_and_skips_the_checks_that_need_it
     empty = Dir.mktmpdir("empty", sandbox)
 
-    code, out, err = wt("doctor", dir: @main, env: { "PATH" => empty })
+    code, out, err = wt("doctor", dir: @main, env: {"PATH" => empty})
 
     assert_equal [20, ""], [code, err]
     assert_equal ["ok       ruby: #{RUBY_VERSION}\n", "failed   git: git: command not found\n",
-                  "failed   unison: unison: command not found\n"], out.lines
+      "failed   unison: unison: command not found\n"], out.lines
   end
 
   def test_untested_unison_version_is_a_warning_and_exits_with_0
     wt("init", dir: @main, env: @env)
 
-    code, out, err = wt("doctor", dir: @main, env: { "PATH" => path_with(unison: "2.99.1") })
+    code, out, err = wt("doctor", dir: @main, env: {"PATH" => path_with(unison: "2.99.1")})
 
     assert_equal [0, ""], [code, err]
     assert_includes out, "warning  unison: 2.99.1 (wt is tested with Unison 2.54.0)\n"
 
-    report = JSON.parse(wt("doctor", "--json", dir: @main, env: { "PATH" => path_with(unison: "2.99.1") })[1])
+    report = JSON.parse(wt("doctor", "--json", dir: @main, env: {"PATH" => path_with(unison: "2.99.1")})[1])
 
     assert report["ok"]
     assert_equal "warning", report["checks"][2]["status"]
@@ -205,8 +205,8 @@ class DoctorTest < Minitest::Test
     bare = File.join(sandbox, "bare.git")
     git(sandbox, "init", "-q", "--bare", bare)
 
-    { bare => "bare Git repositories are not supported: #{bare}",
-      sandbox => "not a Git repository: #{sandbox}" }.each do |dir, message|
+    {bare => "bare Git repositories are not supported: #{bare}",
+     sandbox => "not a Git repository: #{sandbox}"}.each do |dir, message|
       code, out, = wt("doctor", dir:, env: @env)
 
       assert_equal 20, code

@@ -51,7 +51,7 @@ module Wt
     # A path that does not exist yet is valid. The content of a directory is not inspected.
     def self.on_disk_rejection(relative, prefixes, main_worktree)
       link = prefixes.find { File.symlink?(File.join(main_worktree, it)) }
-      return link == relative ? "is a symbolic link" : "is inside the symbolic link #{link}" if link
+      return (link == relative) ? "is a symbolic link" : "is inside the symbolic link #{link}" if link
 
       special = prefixes.find do
         full = File.join(main_worktree, it)
@@ -59,7 +59,7 @@ module Wt
       end
       return unless special
 
-      special == relative ? "is a special file" : "is inside the special file #{special}"
+      (special == relative) ? "is a special file" : "is inside the special file #{special}"
     end
 
     # A shared path and a worktree must not overlap in either direction: a path around a worktree
@@ -73,7 +73,7 @@ module Wt
           next unless other.start_with?("#{root}/")
 
           # Below the main worktree the short name is enough; elsewhere only the full path says where.
-          name = root == repository.main_worktree ? other.delete_prefix("#{root}/") : other
+          name = (root == repository.main_worktree) ? other.delete_prefix("#{root}/") : other
           return "contains the worktree #{name}" if other == shared || other.start_with?("#{shared}/")
           return "is inside the worktree #{name}" if shared.start_with?("#{other}/")
         end
@@ -91,7 +91,7 @@ module Wt
       # Compared as bytes: a tracked name may not be valid UTF-8.
       tracked = result.stdout.b.split("\0")
       entry = prefixes.find { tracked.include?(it.b) }
-      return entry == relative ? "is tracked by Git" : "is inside #{entry}, which is tracked by Git" if entry
+      return (entry == relative) ? "is tracked by Git" : "is inside #{entry}, which is tracked by Git" if entry
 
       "contains files tracked by Git" if tracked.any? { it.start_with?("#{relative}/".b) }
     end

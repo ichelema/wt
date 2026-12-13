@@ -59,7 +59,7 @@ module Wt
     # under the threads that read them, and lose the status.
     def run(*command, chdir: nil, env: {})
       program, *arguments = command
-      options = chdir ? { chdir: } : {}
+      options = chdir ? {chdir:} : {}
       self.class.holding_signals do
         # A lone string would be split into words, or handed to a shell: the [program, argv0] form never is.
         Open3.popen3(GIT_LOCAL_ENV.merge(env), [program, program], *arguments, **options) do |stdin, stdout, stderr, process|
