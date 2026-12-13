@@ -52,9 +52,10 @@ project/
 │   ├── worktrees/
 │   │   └── <nome>/wt-pair-id   # marcatore della generazione: unico file di `wt` fuori da unison/
 │   ├── hooks/
-│   │   └── post-checkout       # adattatore installato da `wt init` (sezione 9)
+│   │   └── post-checkout       # hook: una riga che esegue l'adattatore, scritta da `wt init` (sezione 9)
 │   └── unison/                 # unica directory amministrativa
 │       ├── config.yml          # configurazione del progetto (YAML)
+│       ├── post-checkout       # adattatore dell'hook (script sh), scritto da `wt init` (sezione 9)
 │       ├── sync.lock           # lock comune
 │       ├── pairs/
 │       │   ├── <pair-id-A>/    # stato isolato della coppia A: è il valore di UNISON
