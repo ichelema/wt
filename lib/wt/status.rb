@@ -1,0 +1,136 @@
+# frozen_string_literal: true
+
+module Wt
+  # `wt status` (WT_PLAN.md, section 3): the last result of every pair, the worktrees that are not
+  # registered or are missing, and the pending changes, without propagating anything. The pending
+  # changes are the simulation of `wt sync --dry-run`, which runs on a copy of the archives (section
+  # 14, E34): the replicas, the archives, the registry and the results stay as they are.
+  #
+  # A conflict or an error is known when the last result of a pair says so or the simulation finds
+  # it now; the exit code is the worse of the two. A missing pair is shown with its last result, which
+  # does not count: nothing can bring that worktree back (decisions of the user of 2026-12-13).
+  class Status
+    # A usable worktree that Git lists: +id+ and +last+ are its pair and the last result of the pair,
+    # or nil; +live+ is the simulation (Sync::PairReport), nil when a refusal stopped it.
+    Entry = Data.define(:worktree, :id, :last, :live)
+
+    # A registered pair without its worktree (removed, prunable or created again on the same path),
+    # or a worktree that Git lists but that cannot be used, with no pair (+id+ nil).
+    Missing = Data.define(:worktree, :id, :last)
+
+    # +errors+ are the messages of what stopped a part of the report: a refusal before Unison, an
+    # unreadable results.json, after which +results+ is false: no last result is known. +message+
+    # explains a code other than 0.
+    Report = Data.define(:main, :entries, :unregistered, :missing, :errors, :results, :code, :message) do
+      # SyncReport words the simulated pairs as a simulation.
+      def dry_run = true
+    end
+
+    LAST_CODES = {"ok" => EXIT_OK, "conflict" => EXIT_CONFLICT, "error" => EXIT_ERROR}.freeze
+
+    # +worktree+ limits the report and the exit code to the pair of that worktree (--worktree).
+    def initialize(worktree: nil)
+      @worktree = worktree
+    end
+
+    def run
+      Sync.locked { |repository, config| status(repository, config) }
+    rescue SystemCallError => e
+      raise Error, "cannot read the status: #{e.message}"
+    end
+
+    private
+
+    def status(repository, config)
+      @repository = repository
+      @pairs = Pairs.new(repository)
+      registered = @pairs.all
+      errors = []
+      results = begin
+        @pairs.results
+      rescue Error => e
+        errors << e.message
+        nil
+      end
+      target, usable = @worktree ? target(@worktree, registered) : [nil, true]
+      live = if usable
+        begin
+          Sync.new(all: target.nil?, dry_run: true, worktree: target).run_locked(repository, config)
+        rescue Error => e
+          errors << e.message
+          nil
+        end
+      end
+      current = current_pairs
+      last = ->(id) { id && results&.[](id) }
+      entries = (live&.pairs || []).map { Entry.new(worktree: it.worktree, id: it.id, last: last.call(it.id), live: it) }
+      # A pair the simulation did not run keeps its last result: a refusal stopped every pair, or
+      # D14 found files of its own in a worktree whose pair never saved a base.
+      current.each do |id, worktree|
+        entries << Entry.new(worktree:, id:, last: last.call(id), live: nil) unless entries.any? { it.id == id }
+      end
+      missing = missing(registered, current, results || {})
+      if target
+        entries.select! { same?(it.worktree, target) }
+        missing.select! { same?(it.worktree, target) }
+      end
+      finish(entries:, unregistered: live&.unregistered || [], missing:, errors:, live:, results: !results.nil?)
+    end
+
+    # The pairs whose worktree is the registered instance, by id, in the order of Git.
+    def current_pairs
+      @repository.linked_worktrees.select(&:usable?).filter_map do |worktree|
+        pair = begin
+          @pairs.find(worktree.path)
+        rescue Error
+          nil
+        end
+        [pair.id, pair.worktree] if pair
+      end.to_h
+    end
+
+    def missing(registered, current, results)
+      gone = registered.reject { current.key?(it.id) }.map { Missing.new(worktree: it.worktree, id: it.id, last: results[it.id]) }
+      unusable = @repository.linked_worktrees.reject(&:usable?).map(&:path).reject do |path|
+        registered.any? { same?(it.worktree, path) }
+      end
+      gone + unusable.map { Missing.new(worktree: it, id: nil, last: nil) }
+    end
+
+    # The worktree that --worktree names, as Git or the registry spells it, and whether it is a
+    # usable linked worktree. A path that exists is compared after File.realpath, like the paths of
+    # Git; one that does not, as an absolute path. Compared as bytes: a name may not be valid UTF-8.
+    def target(argument, registered)
+      given = begin
+        File.realpath(argument)
+      rescue SystemCallError
+        File.expand_path(argument)
+      end
+      shown = argument.dup.force_encoding(Encoding::UTF_8)
+      main = @repository.main_worktree
+      raise Error, "the main worktree has no pair: #{shown}" if same?(given, main)
+
+      linked = @repository.linked_worktrees.find { same?(it.path, given) }
+      return [linked.path, linked.usable?] if linked
+
+      pair = registered.find { same?(it.worktree, given) }
+      return [pair.worktree, false] if pair
+
+      raise Error, "not a linked worktree of #{main}: #{shown}"
+    end
+
+    def same?(path, other) = path.b == other.b
+
+    def finish(entries:, unregistered:, missing:, errors:, live:, results:)
+      last = entries.map { LAST_CODES.fetch(it.last&.outcome, EXIT_OK) }.max || EXIT_OK
+      code = [last, live&.code || EXIT_OK, errors.any? ? EXIT_ERROR : EXIT_OK].max
+      message = if errors.any? then errors.first
+      elsif code == EXIT_OK then nil
+      elsif live&.code == code then live.message
+      elsif code == EXIT_ERROR then "the last synchronization of a pair ended with an error"
+      else "the last synchronization of a pair ended with a conflict"
+      end
+      Report.new(main: @repository.main_worktree, entries:, unregistered:, missing:, errors:, results:, code:, message:)
+    end
+  end
+end

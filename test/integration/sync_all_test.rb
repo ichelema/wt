@@ -523,8 +523,10 @@ class SyncAllTest < Minitest::Test
     clean = add_worktree(@main, File.join(sandbox, "clean"), "--detach")
     write_file(@main, "memory/new.md", "new\n")
     write_file(second, "memory/second.md", "second\n")
-    # A simulation rewrites the archives and their fingerprint (E22), never the pairs and the results.
-    unchanged = -> { [shared(@main, first, second, clean), registry["pairs"].map { it.slice("id", "worktree") }, results] }
+    # A simulation runs on copies of the archives (E34): the replicas, the archives with their dates,
+    # the registry with their fingerprint and the results stay as they are; no copy is left.
+    archives = -> { Dir.glob(File.join(@state, "pairs", "*", "ar*")).sort.to_h { [it, [File.binread(it), File.mtime(it)]] } }
+    unchanged = -> { [shared(@main, first, second, clean), archives.call, registry, results, File.exist?(File.join(@state, "tmp"))] }
     before = unchanged.call
 
     code, out, err = wt("sync", "--all", "--dry-run", dir: @main)

@@ -53,6 +53,13 @@ class SyncTest < Minitest::Test
 
   def registry = File.exist?(registry_path) ? JSON.parse(File.read(registry_path))["pairs"] : []
 
+  # The base of every pair: the archives with their dates, the registry with their fingerprint, and
+  # whether a copy of a simulation is left (E34).
+  def bases
+    archives = Dir.glob(File.join(@state, "pairs", "*", "ar*")).sort.to_h { [it, [File.binread(it), File.mtime(it)]] }
+    [archives, registry, File.exist?(File.join(@state, "tmp"))]
+  end
+
   def marker(tree = @tree) = File.join(git(tree, "rev-parse", "--absolute-git-dir").chomp, "wt-pair-id")
 
   # Writes +files+ ({ relative => content }) in every directory of +dirs+.
@@ -379,6 +386,7 @@ class SyncTest < Minitest::Test
     tree = shared(@tree)
     results = File.read(results_path)
     results_mtime = File.mtime(results_path)
+    base = bases
     status, stdout, stderr = sync("--dry-run")
 
     assert_equal [0, ""], [status, stderr], stdout
@@ -388,6 +396,7 @@ class SyncTest < Minitest::Test
     assert_equal hub, shared(@main)
     assert_equal tree, shared(@tree)
     assert_equal [results, results_mtime], [File.read(results_path), File.mtime(results_path)]
+    assert_equal base, bases
 
     status, stdout, stderr = sync
 
@@ -406,6 +415,7 @@ class SyncTest < Minitest::Test
     hub = shared(@main)
     tree = shared(@tree)
     results = File.read(results_path)
+    base = bases
     status, stdout, stderr = sync("--dry-run")
 
     assert_equal 10, status
@@ -415,6 +425,7 @@ class SyncTest < Minitest::Test
     assert_equal hub, shared(@main)
     assert_equal tree, shared(@tree)
     assert_equal results, File.read(results_path)
+    assert_equal base, bases
   end
 
   def assert_registered(stdout)

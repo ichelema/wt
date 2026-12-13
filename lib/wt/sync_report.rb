@@ -5,18 +5,13 @@ require "shellwords"
 module Wt
   # The output of `wt sync`: one line per event in the format of WT_PLAN.md, section 5, or one JSON
   # document. --quiet keeps only what needs an action: conflicts, errors, worktrees to attach.
+  # `wt status` uses the lines of a pair and of the worktrees to attach.
   module SyncReport
     def self.lines(report, quiet:)
       lines = report.pairs.flat_map { pair_lines(report, it, quiet) }
-      report.unregistered.each do |entry|
-        reasons = []
-        reasons << "its shared files differ from the hub: #{entry.paths.join(", ")}" if entry.paths.any?
-        reasons << "the permissions differ from the hub: #{entry.permissions.join(", ")}" if entry.permissions.any?
-        lines << "[UNREGISTERED] #{name(report, entry.worktree)}: #{reasons.join("; ")}"
-        lines << "  action: #{attach(entry)}"
-      end
+      lines.concat(unregistered_lines(report))
       unless quiet
-        report.skipped.each { lines << "[SKIPPED] #{name(report, it)}: missing or prunable worktree, not synchronized" }
+        report.skipped.each { lines << "[SKIPPED] #{short_name(report, it)}: missing or prunable worktree, not synchronized" }
         lines << "All replicas hold the same files after #{report.passes} #{(report.passes == 1) ? "pass" : "passes"}" if report.converged
       end
       lines
@@ -42,8 +37,9 @@ module Wt
       }
     end
 
+    # +report+ answers main and dry_run.
     def self.pair_lines(report, pair, quiet)
-      name = name(report, pair.worktree)
+      name = short_name(report, pair.worktree)
       lines = []
       lines << "[REGISTERED] #{name}: new pair #{pair.id}" if pair.registered && !quiet
       lines << "[PENDING] #{name}: not registered yet; wt sync will register it" if pair.would_register && !quiet
@@ -59,8 +55,18 @@ module Wt
       lines
     end
 
+    # +report+ answers main and unregistered.
+    def self.unregistered_lines(report)
+      report.unregistered.flat_map do |entry|
+        reasons = []
+        reasons << "its shared files differ from the hub: #{entry.paths.join(", ")}" if entry.paths.any?
+        reasons << "the permissions differ from the hub: #{entry.permissions.join(", ")}" if entry.permissions.any?
+        ["[UNREGISTERED] #{short_name(report, entry.worktree)}: #{reasons.join("; ")}", "  action: #{attach(entry)}"]
+      end
+    end
+
     # Below the main worktree the short name is enough; elsewhere only the full path says where.
-    def self.name(report, worktree)
+    def self.short_name(report, worktree)
       prefix = "#{report.main}/".b
       worktree.b.start_with?(prefix) ? worktree.b.delete_prefix(prefix).force_encoding(worktree.encoding) : worktree
     end
@@ -73,7 +79,5 @@ module Wt
       escaped = path.valid_encoding? ? Shellwords.escape(path) : Shellwords.escape(path.b).force_encoding(Encoding::UTF_8)
       "wt attach #{escaped}"
     end
-
-    private_class_method :pair_lines, :name, :attach
   end
 end

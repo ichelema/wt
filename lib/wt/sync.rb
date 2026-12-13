@@ -38,40 +38,55 @@ module Wt
     # other than 0.
     Report = Data.define(:main, :all, :dry_run, :pairs, :unregistered, :skipped, :passes, :converged, :code, :message)
 
-    def initialize(all: false, dry_run: false)
-      @all = all
-      @dry_run = dry_run
-    end
-
-    def run
+    # Runs the block under the lock with the repository and the configuration, both read again under
+    # it. The same lock for `wt sync` and `wt status`: neither reads the state while the other writes it.
+    def self.locked
       # Dir.pwd raises when the current directory was removed: it is read here, where the error is reported.
       dir = Dir.pwd
       repository = Repository.discover(dir)
       config = load_config(repository)
       Lock.hold(repository.lock_path, timeout: config.lock_timeout_seconds) do
         repository = Repository.discover(dir, runner: repository.runner)
-        @repository = repository
-        @config = load_config(repository)
-        @pairs = Pairs.new(repository)
-        if @all || repository.toplevel == repository.main_worktree
-          all_pairs
-        else
-          one_pair(repository.toplevel)
-        end
+        yield repository, load_config(repository)
       end
-    rescue SystemCallError => e
-      raise Error, "cannot synchronize: #{e.message}"
     end
 
-    private
-
-    def load_config(repository)
+    def self.load_config(repository)
       unless File.file?(repository.config_path)
         raise Error, "wt is not initialized in this repository: run 'wt init'"
       end
 
       Config.load(repository.config_path)
     end
+
+    private_class_method :load_config
+
+    # +worktree+ names the one pair to run, whatever the current directory is (`wt status --worktree`).
+    def initialize(all: false, dry_run: false, worktree: nil)
+      @all = all
+      @dry_run = dry_run
+      @worktree = worktree
+    end
+
+    def run
+      Sync.locked { |repository, config| run_locked(repository, config) }
+    rescue SystemCallError => e
+      raise Error, "cannot synchronize: #{e.message}"
+    end
+
+    # The work of #run, for a caller that already holds the lock.
+    def run_locked(repository, config)
+      @repository = repository
+      @config = config
+      @pairs = Pairs.new(repository)
+      @pairs.remove_copies
+      if @worktree then one_pair(@worktree)
+      elsif @all || repository.toplevel == repository.main_worktree then all_pairs
+      else one_pair(repository.toplevel)
+      end
+    end
+
+    private
 
     def main = @repository.main_worktree
 

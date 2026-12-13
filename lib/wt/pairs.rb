@@ -17,6 +17,10 @@ module Wt
   class Pairs
     Pair = Data.define(:id, :worktree, :dir)
 
+    # The last result of a pair, as #record saved it: +time+ in UTC, +outcome+ "ok", "conflict" or
+    # "error", +conflicts+ and +errors+ as [path, reason] with a nil path for the whole pair.
+    Result = Data.define(:time, :outcome, :conflicts, :errors)
+
     MARKER = "wt-pair-id"
     ARCHIVE = /\Aar\h{32}\z/
 
@@ -31,6 +35,34 @@ module Wt
 
     # The last result of every pair, for `wt status` (WT_PLAN.md, section 3).
     def results_path = File.join(@repository.state_dir, "state", "results.json")
+
+    # The copies of the archives that a simulation runs on (decision of the user of 2026-12-13).
+    def copies_dir = File.join(@repository.state_dir, "tmp")
+
+    # Every registered generation, in the order of the registry.
+    def all = read.map { pair(it) }
+
+    # The last result of every pair by id. Raises Error when the file or one of its entries is not
+    # what Pairs#record writes: `wt status` must not report as fine what it cannot read.
+    def results
+      return {} unless File.exist?(results_path)
+
+      data = JSON.parse(File.read(results_path))
+      entries = data["pairs"] if data.is_a?(Hash) && data["version"] == 1
+      raise ArgumentError unless entries.is_a?(Hash)
+
+      entries.to_h { |id, entry| [id, result(entry)] }
+    rescue JSON::ParserError, ArgumentError, KeyError
+      raise Error, "#{results_path}: invalid results; the next wt sync writes it again"
+    rescue SystemCallError => e
+      raise Error, "cannot read #{results_path}: #{e.message}"
+    end
+
+    # Removes the copies that a simulation killed without its cleanup left behind (kill -9): nothing
+    # reads them again. Called under the lock, where no other simulation runs.
+    def remove_copies
+      FileUtils.rm_rf(copies_dir)
+    end
 
     # The pair of +worktree+, or nil when the worktree is not the registered instance.
     def find(worktree)
@@ -83,8 +115,11 @@ module Wt
     # warning and with exit status 0, when its archives are missing or unreadable: the deletions
     # since the last synchronization would come back (section 14, E20 and E21). So the archives must
     # be the ones the last run left, and their fingerprint is saved after every run that ended with
-    # an exit status.
+    # an exit status. A simulation runs on a copy of the archives (section 14, E34): the archives,
+    # their fingerprint and the registry stay as they are, so the base does not move.
     def synchronize(pair, paths:, simulate: false, confirmbigdel: true)
+      return simulation(pair, paths:, confirmbigdel:) if simulate
+
       check_archives(pair)
       # Unison saves its archives also when a signal makes it stop with 3 (E25): a signal to wt waits
       # for the end of Unison and for the fingerprint of the archives it saved.
@@ -141,12 +176,72 @@ module Wt
       Pair.new(id: entry["id"], worktree: decode(entry["worktree"]), dir: File.join(pairs_dir, entry["id"]))
     end
 
+    # An entry of results.json as #record writes it; anything else raises ArgumentError or KeyError.
+    def result(entry)
+      raise ArgumentError unless entry.is_a?(Hash)
+
+      outcome = entry.fetch("outcome")
+      time = entry.fetch("time")
+      raise ArgumentError unless %w[ok conflict error].include?(outcome) && time.is_a?(String)
+
+      Result.new(time:, outcome:, conflicts: reasons(entry.fetch("conflicts"), whole_pair: false),
+        errors: reasons(entry.fetch("errors"), whole_pair: true))
+    end
+
+    # [path, reason] pairs; a nil path, for the whole pair, only where +whole_pair+ allows it.
+    def reasons(list, whole_pair:)
+      raise ArgumentError unless list.is_a?(Array)
+
+      list.map do |item|
+        raise ArgumentError unless item.is_a?(Hash)
+
+        path = item.fetch("path")
+        reason = item.fetch("reason")
+        valid_path = path.is_a?(String) || (path.nil? && whole_pair)
+        raise ArgumentError unless reason.is_a?(String) && valid_path
+
+        [path && decode(path), reason]
+      end
+    end
+
+    # Copies the archives of +pair+ into a new directory under tmp/, checks the fingerprint of the
+    # copy, runs the simulation on it and removes it. Unison needs only the archives there (E34).
+    # The fingerprint is the one of the copy: archives saved between a check of the originals and
+    # the copy (a Unison that outlived a killed wt) would go unseen. Signals wait for the cleanup; a
+    # kill -9 leaves the copy to remove_copies.
+    def simulation(pair, paths:, confirmbigdel:)
+      Runner.holding_signals do
+        copy = copy_archives(pair)
+        check_archives(pair, dir: copy)
+        @unison.sync(pair_dir: copy, roots: [@repository.main_worktree, pair.worktree], paths:, simulate: true,
+          confirmbigdel:)
+      ensure
+        remove_copies
+      end
+    end
+
+    def copy_archives(pair)
+      Dir.mkdir(copies_dir, 0o700) unless File.directory?(copies_dir)
+      copy = File.join(copies_dir, SecureRandom.hex(8))
+      Dir.mkdir(copy, 0o700)
+      Dir.mkdir(File.join(copy, "backup"), 0o700)
+      Dir.children(pair.dir).grep(ARCHIVE).each do |name|
+        File.open(File.join(copy, name), File::WRONLY | File::CREAT | File::EXCL, 0o600) do |target|
+          File.open(File.join(pair.dir, name), "rb") { IO.copy_stream(it, target) }
+        end
+      end
+      copy
+    rescue SystemCallError => e
+      raise Error, "pair #{pair.id} (#{pair.worktree}): cannot copy the archives for the simulation: #{e.message}"
+    end
+
     # Unison names its archives after the two roots and the host name: for another main worktree it
     # finds none and starts from scratch (E26). So the hub must be the one of the saved fingerprint.
-    def check_archives(pair)
+    # +dir+ holds the archives to check: the directory of the pair, or the copy of a simulation.
+    def check_archives(pair, dir: pair.dir)
       entry = read.find { it["id"] == pair.id } || {}
       moved = entry.key?("hub") && entry["hub"] != encode(@repository.main_worktree)
-      return if !moved && !entry["unverified"] && archives(pair) == (entry["archives"] || {})
+      return if !moved && !entry["unverified"] && archives(pair, dir) == (entry["archives"] || {})
 
       reason = if entry["unverified"] then "the last run of Unison was killed without an exit status"
       elsif moved then "the main worktree moved since the last synchronization"
@@ -173,9 +268,9 @@ module Wt
       write(entries)
     end
 
-    # The SHA-256 of every archive of the pair, by file name.
-    def archives(pair)
-      Dir.children(pair.dir).grep(ARCHIVE).sort.to_h { [it, Digest::SHA256.file(File.join(pair.dir, it)).hexdigest] }
+    # The SHA-256 of every archive of the pair in +dir+, by file name.
+    def archives(pair, dir = pair.dir)
+      Dir.children(dir).grep(ARCHIVE).sort.to_h { [it, Digest::SHA256.file(File.join(dir, it)).hexdigest] }
     rescue SystemCallError => e
       raise Error, "pair #{pair.id} (#{pair.worktree}): cannot read the state directory: #{e.message}; recovery needed"
     end
