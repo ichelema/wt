@@ -145,13 +145,17 @@ controllale di nuovo prima di usarle in una decisione.
   i comandi): il prompt dell'agente in Trinity vietava ogni operazione Git che cambia stato, e GPT
   lo metteva sopra l'eccezione scritta in `subagents/review.md`. Dal commit `d836add` di Trinity
   l'eccezione è anche nel prompt dell'agente; vale dalle sessioni nuove, perché la mod
-  `litellm-bridge` legge il prompt all'avvio. Il 2026-12-13, nella stessa sessione, con il
-  worktree di review creato dall'orchestratore e passato come ultimo argomento, il reviewer GPT ha
-  eseguito i test ma è uscito tre volte senza chiamare `SubagentHandback`, anche dopo due richieste
-  esplicite: nessun report. Da provare in una sessione nuova. Nel prompt
-  del reviewer non anticipare il rifiuto: il 2026-12-13 l'avviso gli ha offerto l'uscita. Con
-  `context: fork` la skill `trinity:linear` ereditava l'alias LiteLLM del chiamante e l'API
-  rispondeva 404: dal commit `d41e35e` di Trinity la skill ha `model: sonnet`.
+  `litellm-bridge` legge il prompt all'avvio. Nel prompt del reviewer non anticipare il rifiuto:
+  il 2026-12-13 l'avviso gli ha offerto l'uscita. Con `context: fork` la skill `trinity:linear`
+  ereditava l'alias LiteLLM del chiamante e l'API rispondeva 404: dal commit `d41e35e` di Trinity
+  la skill ha `model: sonnet`.
+- Il limite d'uso del piano ChatGPT Plus (finestra di 300 minuti) fa rispondere ogni chiamata GPT
+  via LiteLLM con `usage_limit_reached` e l'ora di reset (`resets_at`). La mod `litellm-bridge`
+  scrive l'errore come testo dell'agente («[litellm-bridge] LiteLLM senza risposta: …»,
+  `hooks/register.ts`), e la notifica del task dice solo che manca il report. Il 2026-12-13 il
+  reviewer GPT ha lavorato 5 minuti, poi le sue 12 risposte sono state questo errore, e due
+  `SendMessage` non sono serviti. Quando un agente `litellm-bridge` finisce senza report, cerca
+  `usage_limit_reached` nel file `<output-file>` della notifica prima di mandargli un messaggio.
 - `ruby -i -pe` con un errore nello script ha lasciato vuoto `lib/wt/pairs.rb` (2026-12-12):
   cambia il codice con Edit o Write.
 - Strumenti per le prove (controllato il 2026-12-12):

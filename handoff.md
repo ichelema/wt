@@ -42,9 +42,10 @@ progetto in [memory/indice.md](memory/indice.md).
      quindi non soddisfa T22 così com'è. Il confronto con `Wt::Manifest` è l'altra strada.
    - Un worktree non registrato si segnala con lo stesso controllo D14 di `Sync#divergences`
      (contenuto, tipo e permessi).
-4. La review con `litellm-bridge:reviewer` (GPT) non ha consegnato un report il 2026-12-13
-   (`memory/ambiente.md`, «Git e altri strumenti»): riprovala in questa sessione nuova, dopo il
-   commit `d836add` di Trinity, oppure usa un reviewer Claude con GPT come verify.
+4. La review con `litellm-bridge:reviewer` (GPT) del 2026-12-13 si è fermata per il limite d'uso
+   di 5 ore del piano ChatGPT Plus, non per un difetto del reviewer (`memory/ambiente.md`, «Git e
+   altri strumenti»): GPT si può usare di nuovo come reviewer. Se un agente `litellm-bridge`
+   finisce senza report, cerca `usage_limit_reached` nel suo file di output.
 
 ## Decisioni che servono all'utente
 
