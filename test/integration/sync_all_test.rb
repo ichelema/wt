@@ -397,6 +397,23 @@ class SyncAllTest < Minitest::Test
     refute_path_exists locked
   end
 
+  # The directory of a locked worktree removed and made again as a plain directory: Git does not
+  # call it prunable, but it has no .git file and Git does not answer there for that worktree (E17).
+  def test_a_locked_worktree_whose_directory_was_made_again_is_skipped
+    first, locked = trees("first", "locked")
+    synchronized(first, locked)
+    git(@main, "worktree", "lock", locked)
+    FileUtils.rm_rf(locked)
+    write_file(locked, "memory/a.md", "a plain directory\n")
+    write_file(@main, "memory/a.md", "hub\n")
+
+    code, out, err = wt("sync", "--all", dir: @main)
+
+    assert_equal [0, ""], [code, err], out
+    assert_includes out, "[SKIPPED] #{locked}: missing or prunable worktree, not synchronized\n"
+    assert_equal ["hub\n", "a plain directory\n"], [first, locked].map { File.read(File.join(it, "memory/a.md")) }
+  end
+
   # One pass: the file of the second worktree is pending for the hub, not for the first worktree.
   def test_dry_run_all_shows_one_pass_and_changes_nothing
     first, second = trees("first", "second")
