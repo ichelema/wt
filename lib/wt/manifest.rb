@@ -1,0 +1,42 @@
+# frozen_string_literal: true
+
+require "digest"
+
+module Wt
+  # The shared files of one replica, read without changing anything: the type and the content of
+  # every entry under the shared paths (WT_PLAN.md, sections 6 and 8). Two replicas hold the same
+  # files when their manifests are equal; timestamps do not count.
+  module Manifest
+    # Returns { relative path => entry }, with the paths as bytes: a name may not be valid UTF-8.
+    # An entry is ["file", SHA-256], ["directory"], ["link", target] or ["other"]. A shared path that
+    # does not exist has no entry.
+    def self.of(root, paths)
+      entries = {}
+      paths.each { add(entries, root.b, it.b) }
+      entries
+    end
+
+    # The entries named .git: a Git repository, or the .git file of a worktree or a submodule.
+    def self.git_entries(manifest)
+      manifest.keys.select { File.basename(it).casecmp?(".git") }
+    end
+
+    def self.add(entries, root, relative)
+      full = File.join(root, relative)
+      stat = File.lstat(full)
+      entry = if stat.symlink? then ["link", File.readlink(full).b]
+              elsif stat.directory? then ["directory"]
+              elsif stat.file? then ["file", Digest::SHA256.file(full).hexdigest]
+              else ["other"]
+              end
+      entries[relative] = entry
+      Dir.children(full).sort.each { add(entries, root, File.join(relative, it.b)) } if stat.directory?
+    rescue Errno::ENOENT, Errno::ENOTDIR
+      # Removed while wt reads it: the next comparison sees the replica as it is then.
+    rescue SystemCallError => e
+      raise Error, "cannot read #{full.dup.force_encoding(Encoding::UTF_8).scrub}: #{e.message}"
+    end
+
+    private_class_method :add
+  end
+end

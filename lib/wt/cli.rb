@@ -13,11 +13,13 @@ module Wt
     COMMANDS = [
       Command.new("init", "", "Set up wt in this repository"),
       Command.new("doctor", "[--json]", "Check the dependencies, the configuration and the state"),
+      Command.new("sync", "[--all] [--dry-run] [--json] [--quiet]", "Synchronize the shared files with the main worktree"),
       Command.new("help", "[command]", "Show help for wt or for a command"),
       Command.new("version", "[--json]", "Show the version of wt")
     ].to_h { [it.name, it] }.freeze
 
-    JSON_HELP = { "doctor" => "Print the checks as JSON", "version" => "Print the version as JSON" }.freeze
+    JSON_HELP = { "doctor" => "Print the checks as JSON", "sync" => "Print the result as JSON",
+                  "version" => "Print the version as JSON" }.freeze
 
     MAIN_USAGE = "wt <command> [options]"
 
@@ -82,6 +84,18 @@ module Wt
       failed ? EXIT_ERROR : EXIT_OK
     end
 
+    def run_sync(args, options)
+      no_arguments!(args)
+      report = Sync.new(all: options.fetch(:all, false), dry_run: options.fetch(:dry_run, false)).run
+      if options[:json]
+        @output.json(SyncReport.json(report))
+      else
+        SyncReport.lines(report, quiet: options[:quiet]).each { @output.text(it) }
+        @output.error(report.message) if report.message
+      end
+      report.code
+    end
+
     def run_version(args, options)
       no_arguments!(args)
       if options[:json]
@@ -101,6 +115,11 @@ module Wt
           p.separator "#{command.summary}."
           p.separator ""
           p.separator "Options:"
+        end
+        if command&.name == "sync"
+          p.on("--all", "Synchronize every worktree, until they converge") { options[:all] = true }
+          p.on("--dry-run", "Show the pending changes without changing any file") { options[:dry_run] = true }
+          p.on("--quiet", "Show only conflicts and errors") { options[:quiet] = true }
         end
         p.on("--json", JSON_HELP[command.name]) { options[:json] = true } if JSON_HELP.key?(command&.name)
         p.on("-h", "--help", "Show this help") { options[:help] = true }

@@ -55,9 +55,13 @@ module GitSandbox
   end
 
   # A repository on the branch main with one empty commit, so that worktrees can be added.
+  # After a commit Git starts its maintenance in the background, which creates and removes
+  # .git/objects/maintenance.lock while a snapshot reads .git: it stays off.
   def create_repo(name = "main")
     path = File.join(sandbox, name)
     git(sandbox, "init", "-q", "-b", "main", path)
+    git(path, "config", "maintenance.auto", "false")
+    git(path, "config", "gc.auto", "0")
     git(path, "commit", "-q", "--allow-empty", "-m", "initial commit")
     path
   end

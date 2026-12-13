@@ -129,10 +129,11 @@ module Wt
     end
 
     # The lines that say why Unison stopped, with the line that follows one ending in ":" (the
-    # cause). Never the content of a file: Unison does not print it.
+    # cause, or the first path that confirmbigdel protects). Never the content of a file: Unison
+    # does not print it.
     def diagnostic(err, out)
       all = (err + out).split(/[\r\n]+/)
-      lines = all.each_index.select { all[it].match?(/\A(Fatal error|Error|Aborting)/) }
+      lines = all.each_index.select { all[it].match?(/\A(Fatal error|Error|Aborting|The following paths have been completely emptied)/) }
                  .map { all[it].end_with?(":") && all[it + 1] ? "#{all[it]} #{all[it + 1]}" : all[it] }
       lines = err.lines.last(1) if lines.empty?
       utf8(lines.map(&:strip).join("\n"))

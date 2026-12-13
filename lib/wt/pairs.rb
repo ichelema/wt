@@ -29,6 +29,9 @@ module Wt
 
     def pairs_dir = File.join(@repository.state_dir, "pairs")
 
+    # The last result of every pair, for `wt status` (WT_PLAN.md, section 3).
+    def results_path = File.join(@repository.state_dir, "state", "results.json")
+
     # The pair of +worktree+, or nil when the worktree is not the registered instance.
     def find(worktree)
       worktree = linked_worktree(worktree)
@@ -85,6 +88,27 @@ module Wt
         settle(pair, result.status, started: File.size?(log).to_i > size)
         result
       end
+    end
+
+    # Saves the result of the last synchronization of +pair+: +outcome+ is "ok", "conflict" or
+    # "error", +conflicts+ and +errors+ hold [path, reason] pairs, with a nil path for an error of
+    # the whole pair. The paths are kept in Base64, like the worktrees of the registry. The file only
+    # reports: an unreadable one is written again from scratch, it never blocks a synchronization.
+    def record(pair, outcome:, code:, conflicts:, errors:)
+      results = begin
+        data = File.exist?(results_path) ? JSON.parse(File.read(results_path)) : {}
+        data.is_a?(Hash) && data["pairs"].is_a?(Hash) ? data["pairs"] : {}
+      rescue JSON::ParserError, SystemCallError
+        {}
+      end
+      results[pair.id] = {
+        "worktree" => encode(pair.worktree), "time" => Time.now.utc.strftime("%Y-%m-%dT%H:%M:%SZ"),
+        "outcome" => outcome, "code" => code,
+        # A reason may quote a file name that is not valid UTF-8, and JSON text is UTF-8.
+        "conflicts" => conflicts.map { |path, reason| { "path" => encode(path), "reason" => reason.scrub } },
+        "errors" => errors.map { |path, reason| { "path" => path && encode(path), "reason" => reason.scrub } }
+      }
+      write_file(results_path, "#{JSON.pretty_generate('version' => 1, 'pairs' => results)}\n")
     end
 
     private

@@ -1,0 +1,69 @@
+# frozen_string_literal: true
+
+require "shellwords"
+
+module Wt
+  # The output of `wt sync`: one line per event in the format of WT_PLAN.md, section 5, or one JSON
+  # document. --quiet keeps only what needs an action: conflicts, errors, worktrees to attach.
+  module SyncReport
+    def self.lines(report, quiet:)
+      lines = report.pairs.flat_map { pair_lines(report, it, quiet) }
+      report.unregistered.each do |entry|
+        lines << "[UNREGISTERED] #{name(report, entry.worktree)}: its shared files differ from the hub: " \
+                 "#{entry.paths.join(', ')}"
+        lines << "  action: #{attach(entry)}"
+      end
+      unless quiet
+        report.skipped.each { lines << "[SKIPPED] #{name(report, it)}: missing or prunable worktree, not synchronized" }
+        lines << "All replicas hold the same files after #{report.passes} #{report.passes == 1 ? 'pass' : 'passes'}" if report.converged
+      end
+      lines
+    end
+
+    def self.json(report)
+      {
+        ok: report.code == EXIT_OK, code: report.code, all: report.all, dry_run: report.dry_run,
+        passes: report.passes, converged: report.converged, message: report.message,
+        pairs: report.pairs.map do |pair|
+          {
+            worktree: pair.worktree, id: pair.id, registered: pair.registered, would_register: pair.would_register,
+            outcome: pair.outcome,
+            conflicts: pair.conflicts.map { |path, reason| { path:, reason: } },
+            errors: pair.errors.map { |path, reason| { path:, reason: } },
+            pending: pair.pending.map { |path, change| { path:, change: } }
+          }
+        end,
+        unregistered: report.unregistered.map { { worktree: it.worktree, paths: it.paths, action: attach(it) } },
+        skipped: report.skipped.map { { worktree: it, reason: "missing or prunable worktree" } }
+      }
+    end
+
+    def self.pair_lines(report, pair, quiet)
+      name = name(report, pair.worktree)
+      lines = []
+      lines << "[REGISTERED] #{name}: new pair #{pair.id}" if pair.registered && !quiet
+      lines << "[PENDING] #{name}: not registered yet; wt sync will register it" if pair.would_register && !quiet
+      pair.errors.each { |path, reason| lines << "[ERROR] #{name}: #{path ? "#{path}: " : ''}#{reason}" }
+      pair.conflicts.each { |path, reason| lines << "[CONFLICT] #{name}: #{path} (#{reason})" }
+      lines << "[PARTIAL] #{name}: other non-conflicting paths synchronized" if pair.conflicts.any? && !report.dry_run
+      return lines if quiet
+
+      pair.pending.each { |path, change| lines << "[PENDING] #{name}: #{change} #{path}" }
+      if pair.outcome == "ok"
+        lines << "[OK] #{name}: #{report.dry_run ? 'nothing to synchronize' : 'synchronization complete'}"
+      end
+      lines
+    end
+
+    # Below the main worktree the short name is enough; elsewhere only the full path says where.
+    def self.name(report, worktree)
+      worktree.b.start_with?("#{report.main}/".b) ? worktree.b.delete_prefix("#{report.main}/".b).force_encoding(worktree.encoding) : worktree
+    end
+
+    # `wt attach` comes with phase 4 (WT_PLAN.md, section 3).
+    # Escaped as bytes: a name may not be valid UTF-8.
+    def self.attach(entry) = "wt attach #{Shellwords.escape(entry.worktree.b).force_encoding(Encoding::UTF_8)}"
+
+    private_class_method :pair_lines, :name, :attach
+  end
+end
