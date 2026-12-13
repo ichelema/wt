@@ -9,6 +9,9 @@ require_relative "git_sandbox"
 # Include it with GitSandbox, which provides the sandbox and its HOME.
 module WtCommand
   ROOT = File.expand_path("../..", __dir__)
+  # With COVERAGE set, exe/wt measures its own coverage (test/support/coverage_child.rb). An option
+  # of ruby and not RUBYOPT, which would reach the environment of wt.
+  COVERAGE_OPTIONS = (ENV["COVERAGE"] ? ["-r", File.join(ROOT, "test", "support", "coverage_child.rb")] : []).freeze
 
   # Returns [exit status, stdout, stderr].
   def wt(*args, dir:, env: {})
@@ -57,7 +60,7 @@ module WtCommand
     dirs.uniq.join(File::PATH_SEPARATOR)
   end
 
-  def wt_command(*args) = [RbConfig.ruby, "-I", File.join(ROOT, "lib"), File.join(ROOT, "exe", "wt"), *args]
+  def wt_command(*args) = [RbConfig.ruby, *COVERAGE_OPTIONS, "-I", File.join(ROOT, "lib"), File.join(ROOT, "exe", "wt"), *args]
 
   # The first executable +program+ in the PATH of the test process, or nil.
   def find_program(program)

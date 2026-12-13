@@ -7,6 +7,7 @@ GEM
   remote: https://rubygems.org/
   specs:
     ast (2.4.3)
+    docile (1.4.1)
     drb (2.3.0)
     json (3.2.0)
     language_server-protocol (3.17.0.6)
@@ -56,6 +57,12 @@ GEM
       rubocop (~> 1.89)
       rubocop-ast (>= 1.44.0, < 2.0)
     ruby-progressbar (1.13.0)
+    simplecov (0.22.0)
+      docile (~> 1.1)
+      simplecov-html (~> 0.11)
+      simplecov_json_formatter (~> 0.1)
+    simplecov-html (0.13.2)
+    simplecov_json_formatter (0.1.4)
     standard (1.57.0)
       language_server-protocol (~> 3.17.0.2)
       lint_roller (~> 1.0)
@@ -89,12 +96,14 @@ DEPENDENCIES
   rubocop (~> 1.91.0)
   rubocop-performance (~> 1.26.1)
   rubocop-thread_safety (~> 0.8.0)
+  simplecov (~> 0.22)
   standard (~> 1.57.0)
   wt-sync!
 
 CHECKSUMS
   ast (2.4.3)
   bundler (4.1.1) sha256=7a76aebebc2e476cbc1e11314200d7fe83c7398d6930f1d048e4d3dd2d0e93e3
+  docile (1.4.1)
   drb (2.3.0) sha256=f9565086a6f73af41499c3ccc051dc5211a8e085816eaae61802105cb42e6118
   json (3.2.0)
   language_server-protocol (3.17.0.6)
@@ -120,6 +129,9 @@ CHECKSUMS
   rubocop-performance (1.26.1)
   rubocop-thread_safety (0.8.0)
   ruby-progressbar (1.13.0)
+  simplecov (0.22.0)
+  simplecov-html (0.13.2)
+  simplecov_json_formatter (0.1.4)
   standard (1.57.0)
   standard-custom (1.0.2)
   standard-performance (1.9.0)

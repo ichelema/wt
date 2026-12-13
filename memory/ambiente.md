@@ -19,13 +19,22 @@ controllale di nuovo prima di usarle in una decisione.
 
 - Ruby 4.0.7 è la versione globale di mise (`~/.config/mise/config.toml`), con RubyGems 4.0.20.
   mise ha anche Ruby 3.1.7, 3.2.11, 3.3.13 e 3.4.12. Il progetto fissa Ruby 4.0.7 in `mise.toml`.
-- Suite completa e RuboCop, dalla radice del progetto o di un worktree (la prima volta serve
-  `mise exec -- bundle install`):
+- Suite completa con la coverage, e RuboCop, dalla radice del progetto o di un worktree (la prima
+  volta serve `mise exec -- bundle install`):
 
   ```sh
-  mise exec -- bundle exec rake
+  COVERAGE=1 mise exec -- bundle exec rake
   mise exec -- bundle exec rubocop
   ```
+
+  `COVERAGE=1` misura righe e branch di `lib/` con SimpleCov (`test/support/coverage.rb`), anche
+  nei processi `exe/wt` dei test di integrazione (`test/support/coverage_child.rb`). Sotto il 98 %
+  delle righe, o sotto il 90 % in un file, il comando esce con 2. Dopo la suite elenca i file
+  sotto il 100 % con le righe scoperte; report HTML in `coverage/index.html`. Senza `COVERAGE` la
+  suite gira uguale, senza misura.
+- `bundle install` toglie la piattaforma `ruby` dalla sezione `PLATFORMS` di `Gemfile.lock`
+  (2026-12-13, aggiungendo le gem di RuboCop e SimpleCov): rimettila con
+  `mise exec -- bundle lock --add-platform ruby --local`.
 - Default gem di Ruby 4.0.7, cioè librerie consegnate dentro Ruby, da non dichiarare: `optparse`
   0.8.1, `yaml` 0.4.0, `psych` 5.3.1, `json` 2.18.0, `open3` 0.2.1, `fileutils` 1.8.0, `digest`
   3.2.1, `tempfile` 0.3.1, `shellwords` 0.2.2, `time` 0.4.2, `securerandom` 0.4.1 (controllata il

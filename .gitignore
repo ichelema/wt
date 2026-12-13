@@ -3,3 +3,5 @@
 # Temporary files of a review worktree: ignored, so that `git worktree remove` deletes them.
 .review-tmp/
 *.gem
+# Report of COVERAGE=1 (test/support/coverage.rb).
+/coverage/
