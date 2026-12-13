@@ -16,6 +16,7 @@ module Wt
       Command.new("sync", "[--all] [--dry-run] [--json] [--quiet]", "Synchronize the shared files with the main worktree"),
       Command.new("status", "[--worktree <path>] [--json] [--quiet]",
         "Show the last results, the pending changes and the worktrees to attach"),
+      Command.new("attach", "[<path>]", "Register a linked worktree and synchronize it with the main worktree"),
       Command.new("help", "[command]", "Show help for wt or for a command"),
       Command.new("version", "[--json]", "Show the version of wt")
     ].to_h { [it.name, it] }.freeze
@@ -28,6 +29,13 @@ module Wt
     SIMULATION_NOTE = ["Pending changes are simulated one pair at a time, against the main worktree: two",
       "linked worktrees that changed the same file show two pending updates, and the conflict",
       "between them shows only in 'wt sync --all'."].freeze
+
+    # The first synchronization of a new pair is a union (WT_PLAN.md, sections 7 and 8).
+    ATTACH_NOTE = ["<path> is a linked worktree of the repository of the current directory; without it, the",
+      "worktree of the current directory. A worktree without a pair, created again on the same path or",
+      "whose pair needs recovery gets a new pair, and its first synchronization is a union: a file on",
+      "one side only is copied, a file that differs stays as it is and is a conflict, nothing is",
+      "deleted. A registered pair is synchronized as 'wt sync' does. In the main worktree it does nothing."].freeze
 
     MAIN_USAGE = "wt <command> [options]"
 
@@ -77,7 +85,19 @@ module Wt
       result = Init.new.run
       @output.text("#{result.created ? "Initialized wt in" : "wt is already initialized in"} #{result.state_dir}")
       @output.text("Shared paths: #{result.paths.join(", ")}")
+      hook_lines(result.hook).each { @output.text(it) }
       EXIT_OK
+    end
+
+    # A hook that wt does not own, or the folder of core.hooksPath, gets the line by hand (decisions
+    # of the user of 2026-12-13).
+    def hook_lines(hook)
+      case hook.state
+      when :installed then return ["Installed the post-checkout hook: #{hook.file}"]
+      when :present then return ["The post-checkout hook runs wt: #{hook.file}"]
+      end
+      why = (hook.state == :hooks_path) ? "core.hooksPath is set: wt did not write a hook." : "#{hook.file} is not the hook of wt: wt left it as it is."
+      ["#{why} To attach new worktrees, #{hook.action}", *("  #{hook.line}" if hook.line)]
     end
 
     def run_doctor(args, options)
@@ -102,6 +122,12 @@ module Wt
     def run_status(args, options)
       no_arguments!(args)
       print_report(StatusReport, options) { Status.new(worktree: options[:worktree]).run }
+    end
+
+    def run_attach(args, options)
+      raise UsageError, "unexpected argument '#{args[1]}'" if args.size > 1
+
+      print_report(SyncReport, options) { Sync.new(attach: true, worktree: args.first).run }
     end
 
     # Prints the report that the block returns with +format+ (SyncReport, StatusReport), as lines or
@@ -158,6 +184,10 @@ module Wt
         if %w[sync status].include?(command&.name)
           p.separator ""
           SIMULATION_NOTE.each { p.separator(it) }
+        end
+        if command&.name == "attach"
+          p.separator ""
+          ATTACH_NOTE.each { p.separator(it) }
         end
         # OptionParser adds its own --help, --version and completion switches, which call exit.
         p.base.long.clear

@@ -54,7 +54,7 @@ check "INIT maiuscolo" 64 "unknown command 'INIT'" "$V/cwd" INIT
 
 section "B. flusso principale"
 R="$V/repo"; newrepo "$R"; mkdir -p "$R/memory" "$R/src/memory" "$R/sub/dir"; echo "# hub" > "$R/CLAUDE.md"; echo n > "$R/memory/n.md"; echo c > "$R/src/memory/c.rb"
-git -C "$R" worktree add -q -b feature "$R/.claude/worktrees/feature"; F="$R/.claude/worktrees/feature"
+git -C "$R" -c core.hooksPath=/dev/null worktree add -q -b feature "$R/.claude/worktrees/feature"; F="$R/.claude/worktrees/feature"
 U="$R/.git/unison"; X="$R/.git/info/exclude"
 check "doctor prima di init" 20 "does not exist: run 'wt init'" "$R" doctor
 expect "doctor non crea lo stato" test ! -e "$U"
@@ -75,7 +75,7 @@ expect "exclude: /notes.md aggiunta una volta" test "$(grep -c '^/notes.md$' "$X
 check "doctor dal main" 0 "ok       exclude: $REAL/repo/.git/info/exclude" "$R" doctor
 check "doctor dal worktree" 0 "ok       repository: main worktree $REAL/repo, Git directory $REAL/repo/.git" "$F" doctor
 ( cd "$R" && wtenv wt doctor --json ) > "$V/doctor.json" 2>/dev/null
-expect "doctor --json letto da un parser" "$RB/ruby" -rjson -e 'd = JSON.parse(File.read(ARGV[0])); exit(d["ok"] == true && d["checks"].map { |c| c["name"] } == %w[ruby git unison repository state config exclude] && d["checks"].all? { |c| c["status"] == "ok" } ? 0 : 1)' "$V/doctor.json"
+expect "doctor --json letto da un parser" "$RB/ruby" -rjson -e 'd = JSON.parse(File.read(ARGV[0])); exit(d["ok"] == true && d["checks"].map { |c| c["name"] } == %w[ruby git unison repository state config exclude hook] && d["checks"].all? { |c| c["status"] == "ok" } ? 0 : 1)' "$V/doctor.json"
 check "doctor --json due volte" 0 '"ok":true' "$R" doctor --json --json
 
 section "C. errori"
@@ -162,17 +162,17 @@ expect "exclude: /j.md aggiunta" test "$(grep -c '^/j.md$' "$X")" = 1
 K="$V/race"; newrepo "$K"
 for i in 1 2 3 4 5; do ( cd "$K" && wtenv wt init >"$V/race.$i.out" 2>"$V/race.$i.err"; echo "exit=$?" >> "$V/race.$i.out" ) & done; wait
 expect "cinque init insieme: tutti 0, uno solo crea" test "$(cat "$V"/race.?.out | grep -c '^exit=0$')" = 5 -a "$(cat "$V"/race.?.out | grep -c '^Initialized')" = 1 -a -z "$(cat "$V"/race.?.err)"
-expect "cinque init insieme: tre righe in exclude, nessun file temporaneo" test "$(wtlines "$K/.git/info/exclude")" = 3 -a "$(names "$K/.git/unison")" = "config.yml conflicts pairs state sync.lock "
+expect "cinque init insieme: tre righe in exclude, nessun file temporaneo" test "$(wtlines "$K/.git/info/exclude")" = 3 -a "$(names "$K/.git/unison")" = "config.yml conflicts pairs post-checkout state sync.lock "
 check "doctor dopo i cinque init" 0 "ok       exclude" "$K" doctor
 
 section "E. T18 sulla superficie, senza locale"
 T="$V/repo con spazi ünï"; newrepo "$T"
-git -C "$T" worktree add -q --detach "$V/wörk tree α"
-git -C "$T" worktree add -q --detach "$V/before move"; git -C "$T" worktree move "$V/before move" "$V/after move ü"
-git -C "$T" worktree add -q --detach "$V/new
+git -C "$T" -c core.hooksPath=/dev/null worktree add -q --detach "$V/wörk tree α"
+git -C "$T" -c core.hooksPath=/dev/null worktree add -q --detach "$V/before move"; git -C "$T" worktree move "$V/before move" "$V/after move ü"
+git -C "$T" -c core.hooksPath=/dev/null worktree add -q --detach "$V/new
 line"
-git -C "$T" worktree add -q --detach "$V/gone"; mv "$V/gone" "$V/gone.moved-away"
-git -C "$T" worktree add -q --detach "$T/trees/inside göne"; mv "$T/trees/inside göne" "$V/inside-gone.moved-away"
+git -C "$T" -c core.hooksPath=/dev/null worktree add -q --detach "$V/gone"; mv "$V/gone" "$V/gone.moved-away"
+git -C "$T" -c core.hooksPath=/dev/null worktree add -q --detach "$T/trees/inside göne"; mv "$T/trees/inside göne" "$V/inside-gone.moved-away"
 check "init dal worktree spostato, percorso non ASCII" 0 "Initialized wt in $REAL/repo con spazi ünï/.git/unison" "$V/after move ü" init
 check "doctor dal worktree con Unicode" 0 "ok       repository: main worktree $REAL/repo con spazi ünï" "$V/wörk tree α" doctor
 check "doctor dal worktree con un a capo nel nome" 0 "ok       exclude" "$V/new
@@ -188,7 +188,7 @@ check "percorsi condivisi non ASCII" 0 "Shared paths: nötes.md, dir ü" "$T" in
 touch "$T/nötes.md"; mkdir -p "$T/dir ü"; touch "$T/dir ü/f" "$T/visible.md"
 expect "Git ignora i percorsi non ASCII condivisi" test "$(git -C "$T" -c core.quotePath=false status --short --untracked-files=all | tr '\n' ' ')" = "?? visible.md "
 check "doctor con percorsi non ASCII" 0 "ok       config: shared paths: nötes.md, dir ü" "$T" doctor
-B8="$V/$(printf 'caf\xe9 repo')"; newrepo "$B8"; git -C "$B8" worktree add -q --detach "$V/$(printf 'w\xff tree')"
+B8="$V/$(printf 'caf\xe9 repo')"; newrepo "$B8"; git -C "$B8" -c core.hooksPath=/dev/null worktree add -q --detach "$V/$(printf 'w\xff tree')"
 check "nome con byte non UTF-8: init" 0 "Initialized wt in" "$B8" init
 check "nome con byte non UTF-8: doctor" 0 "ok       exclude" "$V/$(printf 'w\xff tree')" doctor
 expect "nome con byte non UTF-8: l'output testuale conserva il byte" grep -q "$(printf 'caf\xe9 repo')" "$V/out"
@@ -196,7 +196,7 @@ check "nome con byte non UTF-8: doctor --json" 0 '"ok":true' "$B8" doctor --json
 cp "$V/out" "$V/doctor8.json"
 expect "nome con byte non UTF-8: JSON valido con U+FFFD" "$RB/ruby" -rjson -e 't = File.read(ARGV[0], encoding: "UTF-8"); exit(t.valid_encoding? && JSON.parse(t)["checks"][3]["message"].include?("caf� repo") ? 0 : 1)' "$V/doctor8.json"
 printf 'version: 1\npaths:\n  - memory\n  - .claude\n' > "$B8/.git/unison/config.yml"
-git -C "$B8" worktree add -q --detach "$B8/.claude/worktrees/$(printf 'x\xfe')"
+git -C "$B8" -c core.hooksPath=/dev/null worktree add -q --detach "$B8/.claude/worktrees/$(printf 'x\xfe')"
 check "nome con byte non UTF-8: errore di allowlist in JSON" 20 '"status":"failed"' "$B8" doctor --json
 check "nome con byte non UTF-8: errore di allowlist in init" 20 ".claude: contains the worktree .claude/worktrees/" "$B8" init
 

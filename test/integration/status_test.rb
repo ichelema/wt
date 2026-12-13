@@ -24,7 +24,8 @@ class StatusTest < Minitest::Test
   LAST_CONFLICT = "the last synchronization of a pair ended with a conflict"
   UNREGISTERED = "a worktree with its own shared files is not registered: run 'wt attach' for it"
   RECOVERY = "the Unison archives changed or disappeared since the last synchronization; recovery needed, " \
-             "nothing was synchronized"
+             "nothing was synchronized; 'wt attach %s' starts a new base: a union, where a file deleted since the " \
+             "last synchronization comes back and a file changed on one side only becomes a conflict"
 
   def setup
     @main = create_repo("repo")
@@ -214,7 +215,7 @@ class StatusTest < Minitest::Test
     code, out, err = status
 
     assert_equal [20, "wt: synchronization failed\n"], [code, err]
-    assert_equal [last_line(first, "ok"), "[ERROR] #{first}: pair #{id} (#{first}): #{RECOVERY}",
+    assert_equal [last_line(first, "ok"), "[ERROR] #{first}: pair #{id} (#{first}): #{format(RECOVERY, Shellwords.escape(first))}",
       last_line(second, "ok"), "[OK] #{second}: nothing to synchronize"], out.lines(chomp: true)
     assert_equal before, state
   end

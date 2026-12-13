@@ -82,9 +82,11 @@ module GitSandbox
     git(repo, "commit", "-q", "-m", "add #{relative}")
   end
 
-  # options go before the path: "--detach", or "-b" and a branch name.
+  # options go before the path: "--detach", or "-b" and a branch name. The hook post-checkout that
+  # wt init installs does not run: the worktree stays without a pair whatever wt the PATH holds, as
+  # the tests of the other commands expect. test/integration/post_checkout_test.rb runs the hook.
   def add_worktree(repo, path, *options)
-    git(repo, "worktree", "add", "-q", *options, path)
+    git(repo, "-c", "core.hooksPath=#{File::NULL}", "worktree", "add", "-q", *options, path)
     path
   end
 

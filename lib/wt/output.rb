@@ -1,10 +1,19 @@
 # frozen_string_literal: true
 
 require "json"
+require "shellwords"
 
 module Wt
   # Writes results to stdout, as text or as JSON, and errors to stderr.
   class Output
+    # The command that attaches +worktree+, written so that a shell reads the path back. A UTF-8 name
+    # is escaped by characters: by bytes, "è" would become two escaped bytes that are not valid
+    # UTF-8. Only a name that is not valid UTF-8 is escaped by bytes.
+    def self.attach_command(worktree)
+      escaped = worktree.valid_encoding? ? Shellwords.escape(worktree) : Shellwords.escape(worktree.b).force_encoding(Encoding::UTF_8)
+      "wt attach #{escaped}"
+    end
+
     def initialize(stdout: $stdout, stderr: $stderr)
       @stdout = stdout
       @stderr = stderr

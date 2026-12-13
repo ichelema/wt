@@ -9,10 +9,12 @@ class InitTest < Minitest::Test
   include WtCommand
 
   DEFAULT_PATHS = "Shared paths: CLAUDE.md, handoff.md, memory\n"
+  STATE = %w[config.yml conflicts pairs post-checkout state sync.lock].freeze
 
   def setup
     @main = create_repo
     @state = File.join(@main, ".git", "unison")
+    @hook = File.join(@main, ".git", "hooks", "post-checkout")
     @config = File.join(@state, "config.yml")
     @exclude = File.join(@main, ".git", "info", "exclude")
     @holders = []
@@ -33,19 +35,20 @@ class InitTest < Minitest::Test
     subdirectory = File.join(linked, "sub")
     Dir.mkdir(subdirectory)
 
-    assert_equal [0, "Initialized wt in #{@state}\n#{DEFAULT_PATHS}", ""], wt("init", dir: @main)
-    assert_equal %w[config.yml conflicts pairs state sync.lock], Dir.children(@state).sort
+    assert_equal [0, "Initialized wt in #{@state}\n#{DEFAULT_PATHS}Installed the post-checkout hook: #{@hook}\n", ""],
+      wt("init", dir: @main)
+    assert_equal STATE, Dir.children(@state).sort
     assert_equal Wt::Config.default, Wt::Config.load(@config)
     assert_equal [0o700, 0o700, 0o700, 0o700], mode(@state, "pairs", "conflicts", "state")
     assert_equal [0o600, 0o600], mode(@config, File.join(@state, "sync.lock"))
 
     File.write(@config, "version: 1\npaths:\n  - notes.md\nlock_timeout_seconds: 7\n")
-    again = [0, "wt is already initialized in #{@state}\nShared paths: notes.md\n", ""]
+    again = [0, "wt is already initialized in #{@state}\nShared paths: notes.md\nThe post-checkout hook runs wt: #{@hook}\n", ""]
 
     assert_equal again, wt("init", dir: subdirectory)
     assert_equal again, wt("init", dir: @main)
     assert_equal "version: 1\npaths:\n  - notes.md\nlock_timeout_seconds: 7\n", File.read(@config)
-    assert_equal %w[config.yml conflicts pairs state sync.lock], Dir.children(@state).sort
+    assert_equal STATE, Dir.children(@state).sort
     assert_equal %w[.git sub], Dir.children(linked).sort
     assert_empty Dir.children(subdirectory)
     refute_includes Dir.children(git(linked, "rev-parse", "--absolute-git-dir").chomp), "unison"
@@ -70,7 +73,8 @@ class InitTest < Minitest::Test
     FileUtils.mkdir_p(@state)
     File.write(@config, "version: 1\npaths:\n  - memory/sub\n  - memory\n")
 
-    assert_equal [0, "wt is already initialized in #{@state}\nShared paths: memory\n", ""], wt("init", dir: @main)
+    assert_equal [0, "wt is already initialized in #{@state}\nShared paths: memory\nInstalled the post-checkout hook: #{@hook}\n", ""],
+      wt("init", dir: @main)
     assert_equal "/memory\n", File.read(@exclude).lines.last
     assert_includes wt("doctor", dir: @main)[1], "ok       config: shared paths: memory\n"
   end
@@ -147,7 +151,10 @@ class InitTest < Minitest::Test
     FileUtils.rm_rf(add_worktree(main, File.join(main, "trees/göne"), "--detach"))
     state = File.join(main, ".git", "unison")
 
-    assert_equal [0, "Initialized wt in #{state}\n#{DEFAULT_PATHS}", ""], wt("init", dir: linked)
+    hook = File.join(main, ".git", "hooks", "post-checkout")
+
+    assert_equal [0, "Initialized wt in #{state}\n#{DEFAULT_PATHS}Installed the post-checkout hook: #{hook}\n", ""],
+      wt("init", dir: linked)
 
     File.write(File.join(state, "config.yml"), "version: 1\npaths:\n  - nötes.md\n  - trees\n")
 
@@ -156,7 +163,8 @@ class InitTest < Minitest::Test
 
     File.write(File.join(state, "config.yml"), "version: 1\npaths:\n  - nötes.md\n")
 
-    assert_equal [0, "wt is already initialized in #{state}\nShared paths: nötes.md\n", ""], wt("init", dir: main)
+    assert_equal [0, "wt is already initialized in #{state}\nShared paths: nötes.md\nThe post-checkout hook runs wt: #{hook}\n", ""],
+      wt("init", dir: main)
     assert_equal "/nötes.md\n", File.readlines(File.join(main, ".git", "info", "exclude")).last
 
     code, out, err = wt("doctor", dir: linked)
