@@ -121,13 +121,24 @@ module Wt
     end
 
     # :same when the hub and +worktrees+ hold the same files twice in a row; :changed when they were
-    # the same and a replica changed while wt read them again; :different otherwise.
+    # the same and a replica changed while wt read them again; :different otherwise. The paths
+    # that differ, or that changed, stay in @differences for the message of the exit code 11.
     def compare(worktrees)
       roots = [main, *worktrees]
       first = roots.map { Manifest.of(it, paths) }
-      return :different unless first.uniq.size == 1
+      unless first.uniq.size == 1
+        @differences = differences(first)
+        return :different
+      end
 
-      roots.map { Manifest.of(it, paths) } == first ? :same : :changed
+      second = roots.map { Manifest.of(it, paths) }
+      @differences = first.zip(second).flat_map { differences(it) }.uniq
+      @differences.empty? ? :same : :changed
+    end
+
+    # The paths whose entry is not the same in every manifest of +manifests+.
+    def differences(manifests)
+      manifests.flat_map(&:keys).uniq.reject { |path| manifests.map { it[path] }.uniq.size == 1 }.map { utf8(it) }
     end
 
     # The checks before any write (sections 4 and 8): the rules of the allowlist in every replica,
@@ -266,15 +277,21 @@ module Wt
                       elsif unregistered.any?
                         [EXIT_CONFLICT, "a worktree with its own shared files is not registered: run 'wt attach' for it"]
                       elsif state == :changed
-                        [EXIT_NOT_CONVERGED, "a replica changed while wt compared the replicas: not converged"]
+                        [EXIT_NOT_CONVERGED, "a replica changed while wt compared the replicas: not converged: #{differing}"]
                       elsif state == :different
-                        [EXIT_NOT_CONVERGED, "the replicas still differ after #{passes} passes (max_passes)"]
+                        [EXIT_NOT_CONVERGED, "the replicas still differ after #{passes} passes (max_passes): #{differing}"]
                       else
                         [EXIT_OK, nil]
                       end
       # A worktree left to attach holds other files: the replicas do not all agree.
       converged = state && state == :same && unregistered.empty?
       Report.new(main:, all:, dry_run: @dry_run, pairs:, unregistered:, skipped:, passes:, converged:, code:, message:)
+    end
+
+    # The first paths that compare found different, so that the user knows where to look.
+    def differing
+      shown = @differences.first(5).join(", ")
+      @differences.size > 5 ? "#{shown} and #{@differences.size - 5} more" : shown
     end
 
     def conflict_message(all)

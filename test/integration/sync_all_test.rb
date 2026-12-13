@@ -214,7 +214,7 @@ class SyncAllTest < Minitest::Test
 
     code, out, err = wt("sync", "--all", dir: @main)
 
-    assert_equal [11, "wt: the replicas still differ after 1 passes (max_passes)\n"], [code, err]
+    assert_equal [11, "wt: the replicas still differ after 1 passes (max_passes): memory/a.md\n"], [code, err]
     assert_equal "[OK] #{first}: synchronization complete\n[OK] #{second}: synchronization complete\n", out
     assert_equal ["a\n", "from second\n", "from second\n"],
                  [first, @main, second].map { File.read(File.join(it, "memory/a.md")) }
@@ -293,7 +293,8 @@ class SyncAllTest < Minitest::Test
     code = Dir.chdir(@main) { Wt::CLI.run(%w[sync --all], stdout: out, stderr: err) }
     ChangeWhileComparing.action = nil
 
-    assert_equal [11, "wt: a replica changed while wt compared the replicas: not converged\n"], [code, err.string]
+    assert_equal [11, "wt: a replica changed while wt compared the replicas: not converged: memory/late.md\n"],
+                 [code, err.string]
     refute_includes out.string, "All replicas"
     assert_equal 6, calls, "one pass, two readings of three replicas"
     assert_equal ["b\n", "b\n"], [first, second].map { File.read(File.join(it, "memory/b.md")) }
