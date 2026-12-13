@@ -398,6 +398,10 @@ class SyncAllTest < Minitest::Test
                  files(@main))
     assert_equal({ "memory" => :directory, "memory/a.md" => "second\n", "memory/b.md" => "b\n",
                    "memory/c.md" => "c\n" }, files(second))
+    # The conflict stopped the passes: the replicas did not converge, and JSON says it with false.
+    code, out, = wt("sync", "--all", "--json", dir: @main)
+
+    assert_equal [10, 1, false], [code, *JSON.parse(out).values_at("passes", "converged")]
   end
 
   # A prunable worktree, and a locked one whose directory is gone (E17: Git does not call it prunable).

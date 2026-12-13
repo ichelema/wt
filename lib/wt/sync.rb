@@ -302,8 +302,9 @@ module Wt
                       else
                         [EXIT_OK, nil]
                       end
-      # A worktree left to attach holds other files: the replicas do not all agree.
-      converged = state && state == :same && unregistered.empty?
+      # For every --all that is not a simulation the answer is yes or no: a conflict or an error that
+      # stopped the passes is a no, and so is a worktree left to attach, which holds other files.
+      converged = (state == :same && unregistered.empty? if all && !@dry_run)
       Report.new(main:, all:, dry_run: @dry_run, pairs:, unregistered:, skipped:, passes:, converged:, code:, message:)
     end
 
