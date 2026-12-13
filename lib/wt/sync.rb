@@ -24,6 +24,9 @@ module Wt
         else "ok"
         end
       end
+
+      # The exit code that the result of this pair alone gives (WT_PLAN.md, section 3).
+      def code = { "error" => EXIT_ERROR, "conflict" => EXIT_CONFLICT }.fetch(outcome, EXIT_OK)
     end
 
     # A worktree without a pair whose shared files differ from the hub: wt leaves it alone (D14).
@@ -176,8 +179,7 @@ module Wt
                        pending: [], errors: [[nil, e.message]])
       end
       unless @dry_run
-        code = { "error" => EXIT_ERROR, "conflict" => EXIT_CONFLICT }.fetch(report.outcome, EXIT_OK)
-        @pairs.record(pair, outcome: report.outcome, code:, conflicts: report.conflicts, errors: report.errors)
+        @pairs.record(pair, outcome: report.outcome, code: report.code, conflicts: report.conflicts, errors: report.errors)
       end
       report
     end
@@ -224,8 +226,11 @@ module Wt
     def change(pair, path, reason)
       return "create" if reason.start_with?("would create")
 
-      present = [main, pair.worktree].map { File.exist?(File.join(it.b, path.b)) || File.symlink?(File.join(it.b, path.b)) }
-      present.all? ? "update" : "delete"
+      present = [main, pair.worktree].all? do |root|
+        full = File.join(root.b, path.b)
+        File.exist?(full) || File.symlink?(full)
+      end
+      present ? "update" : "delete"
     end
 
     def finish(pairs:, unregistered:, skipped:, all: false, passes: nil, state: nil)

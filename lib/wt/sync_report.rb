@@ -57,7 +57,8 @@ module Wt
 
     # Below the main worktree the short name is enough; elsewhere only the full path says where.
     def self.name(report, worktree)
-      worktree.b.start_with?("#{report.main}/".b) ? worktree.b.delete_prefix("#{report.main}/".b).force_encoding(worktree.encoding) : worktree
+      prefix = "#{report.main}/".b
+      worktree.b.start_with?(prefix) ? worktree.b.delete_prefix(prefix).force_encoding(worktree.encoding) : worktree
     end
 
     # `wt attach` comes with phase 4 (WT_PLAN.md, section 3).
