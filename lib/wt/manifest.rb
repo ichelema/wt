@@ -22,6 +22,10 @@ module Wt
     end
 
     def self.add(entries, root, relative)
+      # The temporary files of a transfer: Unison never propagates them (section 14, E32).
+      name = File.basename(relative)
+      return if name.start_with?(".unison.") && name.end_with?(".unison.tmp")
+
       full = File.join(root, relative)
       stat = File.lstat(full)
       entry = if stat.symlink? then ["link", File.readlink(full).b]

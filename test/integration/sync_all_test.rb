@@ -171,6 +171,21 @@ class SyncAllTest < Minitest::Test
     [@main, *trees].each { assert_equal expected, files(it), it }
   end
 
+  # A transfer that a signal stopped leaves .unison.<name>.<hash>.unison.tmp in a replica. Unison
+  # never propagates these names (section 14, E32): they do not count in the comparison.
+  def test_a_temporary_file_of_unison_does_not_stop_the_convergence
+    first, second = trees("first", "second")
+    synchronized(first, second)
+    write_file(second, "memory/.unison.big.bin.0123456789abcdef0123456789abcdef.unison.tmp", "half\n")
+    write_file(first, "memory/.unison.tmp", "half\n")
+
+    code, out, err = wt("sync", "--all", dir: @main)
+
+    assert_equal [0, ""], [code, err], out
+    assert_match(/^All replicas hold the same files after 1 pass\n\z/, out)
+    refute_path_exists File.join(@main, "memory/.unison.tmp")
+  end
+
   def test_the_passes_stop_at_max_passes_without_losing_data
     first, second = trees("first", "second")
     synchronized(first, second)
