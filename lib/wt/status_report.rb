@@ -13,7 +13,7 @@ module Wt
         lines.concat(SyncReport.pair_lines(report, entry.live, quiet)) if entry.live
       end
       lines.concat(SyncReport.unregistered_lines(report))
-      report.missing.each { lines << missing_line(report, it) } unless quiet
+      report.missing.each { lines.concat(missing_lines(report, it)) } unless quiet
       lines
     end
 
@@ -44,22 +44,27 @@ module Wt
       last = entry.last
       return quiet ? [] : ["[LAST] #{name}: no result yet"] if last.nil?
 
-      lines = quiet ? [] : ["[LAST] #{name}: #{last.time} #{last.outcome}"]
-      last.errors.each { |path, reason| lines << "[LAST ERROR] #{name}: #{"#{path}: " if path}#{reason}" }
-      last.conflicts.each { |path, reason| lines << "[LAST CONFLICT] #{name}: #{path} (#{reason})" }
-      lines
+      (quiet ? [] : ["[LAST] #{name}: #{last.time} #{last.outcome}"]) + detail_lines(name, last)
     end
 
-    def self.missing_line(report, missing)
+    # The errors and the conflicts of a last result, with their paths.
+    def self.detail_lines(name, last)
+      last.errors.map { |path, reason| "[LAST ERROR] #{name}: #{"#{path}: " if path}#{reason}" } +
+        last.conflicts.map { |path, reason| "[LAST CONFLICT] #{name}: #{path} (#{reason})" }
+    end
+
+    # The [MISSING] line, then the paths of the last result of the pair, which do not count.
+    def self.missing_lines(report, missing)
       name = SyncReport.short_name(report, missing.worktree)
-      return "[MISSING] #{name}: missing or prunable worktree, not registered" if missing.id.nil?
+      return ["[MISSING] #{name}: missing or prunable worktree, not registered"] if missing.id.nil?
 
       last = if !report.results then "last result unknown"
       elsif missing.last.is_a?(Pairs::InvalidResult) then "last result not valid"
       elsif missing.last then "last result #{missing.last.time} #{missing.last.outcome}"
       else "no result yet"
       end
-      "[MISSING] #{name}: pair #{missing.id} has no usable worktree (removed, prunable or created again); #{last}"
+      details = (report.results && missing.last.is_a?(Pairs::Result)) ? detail_lines(name, missing.last) : []
+      ["[MISSING] #{name}: pair #{missing.id} has no usable worktree (removed, prunable or created again); #{last}", *details]
     end
 
     def self.last_json(last)
@@ -72,6 +77,6 @@ module Wt
       }
     end
 
-    private_class_method :last_lines, :missing_line, :last_json
+    private_class_method :last_lines, :detail_lines, :missing_lines, :last_json
   end
 end

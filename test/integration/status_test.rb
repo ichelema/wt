@@ -308,6 +308,7 @@ class StatusTest < Minitest::Test
     assert_equal [last_line(kept, "ok"), "[OK] #{kept}: nothing to synchronize",
       "[MISSING] #{gone}: pair #{ids[0]} has no usable worktree (removed, prunable or created again); " \
       "last result #{results.fetch(ids[0])["time"]} conflict",
+      "[LAST CONFLICT] #{gone}: memory/a.md (contents changed on both sides)",
       "[MISSING] #{pruned}: pair #{ids[1]} has no usable worktree (removed, prunable or created again); " \
       "last result #{results.fetch(ids[1])["time"]} ok",
       "[MISSING] #{never}: missing or prunable worktree, not registered"], out.lines(chomp: true)
@@ -361,9 +362,12 @@ class StatusTest < Minitest::Test
 
     code, out, err = status("--worktree", gone)
 
+    # The paths of the last conflict come with it, without effect on the code (finding #8 of the
+    # review of PR #5).
     assert_equal [0, ""], [code, err]
     assert_equal ["[MISSING] #{gone}: pair #{id} has no usable worktree (removed, prunable or created again); " \
-                  "last result #{results.fetch(id)["time"]} conflict"], out.lines(chomp: true)
+                  "last result #{results.fetch(id)["time"]} conflict",
+      "[LAST CONFLICT] #{gone}: memory/a.md (contents changed on both sides)"], out.lines(chomp: true)
   end
 
   # The registry and Git hold real paths, also for a worktree whose directory is gone (section 14,
