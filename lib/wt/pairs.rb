@@ -17,6 +17,10 @@ module Wt
   class Pairs
     Pair = Data.define(:id, :worktree, :dir)
 
+    # The archives of a pair are not the ones its last run left: only `wt attach` starts a new base
+    # (WT_PLAN.md, section 7; decision of the user of 2026-12-13).
+    class RecoveryNeeded < Error; end
+
     # The last result of a pair, as #record saved it: +time+ in UTC, +outcome+ "ok", "conflict" or
     # "error", +conflicts+ and +errors+ as [path, reason] with a nil path for the whole pair.
     Result = Data.define(:time, :outcome, :conflicts, :errors)
@@ -92,6 +96,16 @@ module Wt
     def synchronized?(pair)
       entry = read.find { it["id"] == pair.id }
       !entry.nil? && !(entry["archives"] || {}).empty?
+    end
+
+    # Whether the archives of +pair+ are the ones its last run left, as #synchronize checks them. A
+    # pair that never ran has no archive to differ. An error that is not a recovery (a state directory
+    # that wt may not read) raises.
+    def verified?(pair)
+      check_archives(pair)
+      true
+    rescue RecoveryNeeded
+      false
     end
 
     # Registers a new generation for +worktree+ and returns its pair. The writes go in this order:
@@ -172,8 +186,6 @@ module Wt
       write_file(results_path, "#{JSON.pretty_generate("version" => 1, "pairs" => results)}\n")
     end
 
-    private
-
     # The path that Git lists for the linked worktree at +dir+. A symbolic link or a final slash is
     # another spelling of the same worktree: compared as written, the main worktree would get a pair
     # and one worktree two entries. Compared as bytes: a name may not be valid UTF-8. A prunable
@@ -189,6 +201,8 @@ module Wt
     rescue SystemCallError => e
       raise Error, "not a usable linked worktree of #{@repository.main_worktree}: #{e.message}"
     end
+
+    private
 
     def pair(entry)
       Pair.new(id: entry["id"], worktree: decode(entry["worktree"]), dir: File.join(pairs_dir, entry["id"]))
@@ -246,6 +260,8 @@ module Wt
     end
 
     def copy_archives(pair)
+      raise recovery(pair, "the state directory of the pair disappeared") unless File.directory?(pair.dir)
+
       Dir.mkdir(copies_dir, 0o700) unless File.directory?(copies_dir)
       copy = File.join(copies_dir, SecureRandom.hex(8))
       Dir.mkdir(copy, 0o700)
@@ -272,7 +288,15 @@ module Wt
       elsif moved then "the main worktree moved since the last synchronization"
       else "the Unison archives changed or disappeared since the last synchronization"
       end
-      raise Error, "pair #{pair.id} (#{pair.worktree}): #{reason}; recovery needed, nothing was synchronized"
+      raise recovery(pair, reason)
+    end
+
+    # The message names the way out and what it costs: without a base the union cannot tell a change
+    # made on one side from a conflict (section 14, E30).
+    def recovery(pair, reason)
+      RecoveryNeeded.new("pair #{pair.id} (#{pair.worktree}): #{reason}; recovery needed, nothing was synchronized; " \
+        "'#{Output.attach_command(pair.worktree)}' starts a new base: a union, where a file deleted since the last " \
+        "synchronization comes back and a file changed on one side only becomes a conflict")
     end
 
     # After a run with an exit status the archives are the ones Unison saved: their fingerprint is
@@ -296,6 +320,11 @@ module Wt
     # The SHA-256 of every archive of the pair in +dir+, by file name.
     def archives(pair, dir = pair.dir)
       Dir.children(dir).grep(ARCHIVE).sort.to_h { [it, Digest::SHA256.file(File.join(dir, it)).hexdigest] }
+    rescue Errno::ENOENT => e
+      # Archives that disappeared with their directory are archives that disappeared.
+      raise recovery(pair, "the state directory of the pair disappeared") if dir == pair.dir && !File.exist?(dir)
+
+      raise Error, "pair #{pair.id} (#{pair.worktree}): cannot read the state directory: #{e.message}; recovery needed"
     rescue SystemCallError => e
       raise Error, "pair #{pair.id} (#{pair.worktree}): cannot read the state directory: #{e.message}; recovery needed"
     end

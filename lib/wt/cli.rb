@@ -16,6 +16,7 @@ module Wt
       Command.new("sync", "[--all] [--dry-run] [--json] [--quiet]", "Synchronize the shared files with the main worktree"),
       Command.new("status", "[--worktree <path>] [--json] [--quiet]",
         "Show the last results, the pending changes and the worktrees to attach"),
+      Command.new("attach", "[<path>]", "Register a linked worktree and synchronize it with the main worktree"),
       Command.new("help", "[command]", "Show help for wt or for a command"),
       Command.new("version", "[--json]", "Show the version of wt")
     ].to_h { [it.name, it] }.freeze
@@ -28,6 +29,13 @@ module Wt
     SIMULATION_NOTE = ["Pending changes are simulated one pair at a time, against the main worktree: two",
       "linked worktrees that changed the same file show two pending updates, and the conflict",
       "between them shows only in 'wt sync --all'."].freeze
+
+    # The first synchronization of a new pair is a union (WT_PLAN.md, sections 7 and 8).
+    ATTACH_NOTE = ["<path> is a linked worktree of the repository of the current directory; without it, the",
+      "worktree of the current directory. A worktree without a pair, created again on the same path or",
+      "whose pair needs recovery gets a new pair, and its first synchronization is a union: a file on",
+      "one side only is copied, a file that differs stays as it is and is a conflict, nothing is",
+      "deleted. A registered pair is synchronized as 'wt sync' does. In the main worktree it does nothing."].freeze
 
     MAIN_USAGE = "wt <command> [options]"
 
@@ -104,6 +112,12 @@ module Wt
       print_report(StatusReport, options) { Status.new(worktree: options[:worktree]).run }
     end
 
+    def run_attach(args, options)
+      raise UsageError, "unexpected argument '#{args[1]}'" if args.size > 1
+
+      print_report(SyncReport, options) { Sync.new(attach: true, worktree: args.first).run }
+    end
+
     # Prints the report that the block returns with +format+ (SyncReport, StatusReport), as lines or
     # as JSON, and returns its exit code.
     def print_report(format, options)
@@ -158,6 +172,10 @@ module Wt
         if %w[sync status].include?(command&.name)
           p.separator ""
           SIMULATION_NOTE.each { p.separator(it) }
+        end
+        if command&.name == "attach"
+          p.separator ""
+          ATTACH_NOTE.each { p.separator(it) }
         end
         # OptionParser adds its own --help, --version and completion switches, which call exit.
         p.base.long.clear

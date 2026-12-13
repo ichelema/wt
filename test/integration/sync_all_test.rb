@@ -616,7 +616,9 @@ class SyncAllTest < Minitest::Test
 
     assert_equal [20, "wt: synchronization failed\n"], [code, err]
     assert_equal "[ERROR] #{first}: pair #{id} (#{first}): the Unison archives changed or disappeared since the last " \
-                 "synchronization; recovery needed, nothing was synchronized\n" \
+                 "synchronization; recovery needed, nothing was synchronized; 'wt attach #{Shellwords.escape(first)}' " \
+                 "starts a new base: a union, where a file deleted since the last synchronization comes back and a " \
+                 "file changed on one side only becomes a conflict\n" \
                  "[OK] #{second}: synchronization complete\n", out
     assert_equal ["a\n", "hub\n"], [first, second].map { File.read(File.join(it, "memory/a.md")) }
     assert_equal [["error", 20], ["ok", 0]],

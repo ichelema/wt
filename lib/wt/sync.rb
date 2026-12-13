@@ -65,13 +65,17 @@ module Wt
     private_class_method :load_config
 
     # +worktree+ names the one pair to run, whatever the current directory is (`wt status --worktree`).
-    def initialize(all: false, dry_run: false, worktree: nil)
+    # +attach+ runs `wt attach` for +worktree+, or for the worktree of the current directory.
+    def initialize(all: false, dry_run: false, worktree: nil, attach: false)
       @all = all
       @dry_run = dry_run
       @worktree = worktree
+      @attach = attach
     end
 
     def run
+      return main_report if @attach && attach_to_main?
+
       Sync.locked { |repository, config| run_locked(repository, config) }
     rescue SystemCallError => e
       raise Error, "cannot synchronize: #{e.message}"
@@ -82,7 +86,8 @@ module Wt
       @repository = repository
       @config = config
       @pairs = Pairs.new(repository)
-      if @worktree then one_pair(@worktree)
+      if @attach then attach(@worktree || repository.toplevel)
+      elsif @worktree then one_pair(@worktree)
       elsif @all || repository.toplevel == repository.main_worktree then all_pairs
       else one_pair(repository.toplevel)
       end
@@ -105,6 +110,42 @@ module Wt
       return finish(pairs: [], unregistered: [target], skipped: []) if target.is_a?(Unregistered)
 
       report = target.is_a?(PairReport) ? target : sync_pair(*target.first(2))
+      finish(pairs: [report], unregistered: [], skipped: [])
+    end
+
+    # The main worktree has no pair: `wt attach` there takes no lock and writes nothing, also where
+    # wt init never ran. Dir.pwd raises when the current directory was removed.
+    def attach_to_main?
+      @repository = Repository.discover(Dir.pwd)
+      target = @worktree || @repository.toplevel
+      File.realpath(target.b).b == main.b
+    rescue SystemCallError
+      # A path that does not exist is not the main worktree: the check under the lock reports it.
+      false
+    end
+
+    def main_report
+      Report.new(main:, all: false, dry_run: false, pairs: [], unregistered: [], skipped: [], passes: nil,
+        converged: nil, code: EXIT_OK, message: "the main worktree has no pair: nothing to attach")
+    end
+
+    # `wt attach` (WT_PLAN.md, sections 3, 7 and 8): the explicit registration, without the check of
+    # D14. A pair whose archives are the ones its last run left is kept and synchronized; any other
+    # instance gets a new generation, whose first run is a union: nothing is deleted, a file on one
+    # side only is copied, a file that differs stays as it is and is a conflict. The generation it
+    # replaces, in recovery or not, keeps its directory: no generation reads the archives of another.
+    def attach(argument)
+      worktree = @pairs.linked_worktree(argument)
+      begin
+        check([main, worktree])
+      rescue Error => e
+        record_refusal(worktree, e)
+        raise
+      end
+      pair = @pairs.find(worktree)
+      report = if pair && @pairs.verified?(pair) then sync_pair(pair, false)
+      else sync_pair(@pairs.register(worktree), true)
+      end
       finish(pairs: [report], unregistered: [], skipped: [])
     end
 

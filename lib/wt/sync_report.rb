@@ -1,7 +1,5 @@
 # frozen_string_literal: true
 
-require "shellwords"
-
 module Wt
   # The output of `wt sync`: one line per event in the format of WT_PLAN.md, section 5, or one JSON
   # document. --quiet keeps only what needs an action: conflicts, errors, worktrees to attach.
@@ -73,14 +71,7 @@ module Wt
       worktree.b.start_with?(prefix) ? worktree.b.delete_prefix(prefix).force_encoding(worktree.encoding) : worktree
     end
 
-    # `wt attach` comes with phase 4 (WT_PLAN.md, section 3). A UTF-8 name is escaped by characters:
-    # by bytes, "è" would become two escaped bytes that are not valid UTF-8. Only a name that is not
-    # valid UTF-8 is escaped by bytes.
-    def self.attach(entry)
-      path = entry.worktree
-      escaped = path.valid_encoding? ? Shellwords.escape(path) : Shellwords.escape(path.b).force_encoding(Encoding::UTF_8)
-      "wt attach #{escaped}"
-    end
+    def self.attach(entry) = Output.attach_command(entry.worktree)
 
     private_class_method :attach
   end
