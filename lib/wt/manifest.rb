@@ -38,9 +38,12 @@ module Wt
     rescue Errno::ENOENT, Errno::ENOTDIR
       # Removed while wt reads it: the next comparison sees the replica as it is then.
     rescue SystemCallError => e
-      raise Error, "cannot read #{full.dup.force_encoding(Encoding::UTF_8).scrub}: #{e.message}"
+      # The message of the system quotes the binary path: as it is, it does not mix with UTF-8 text.
+      raise Error, "cannot read #{utf8(full)}: #{utf8(e.message)}"
     end
 
-    private_class_method :add
+    def self.utf8(text) = text.dup.force_encoding(Encoding::UTF_8).scrub
+
+    private_class_method :add, :utf8
   end
 end

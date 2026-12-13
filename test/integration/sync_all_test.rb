@@ -226,6 +226,29 @@ class SyncAllTest < Minitest::Test
     File.chmod(0o700, private) if private && File.exist?(private)
   end
 
+  # The same with a name that is not ASCII: the message of the system is binary text, and wt must
+  # not mix it with UTF-8 (one line and 20, never a backtrace), also with --json and for one pair.
+  def test_an_unreadable_entry_with_a_name_that_is_not_ascii_is_an_error_of_its_pair
+    broken, healthy = trees("broken", "healthy")
+    synchronized(broken, healthy)
+    private = File.join(broken, "memory/privé")
+    Dir.mkdir(private)
+    File.chmod(0o000, private)
+    write_file(healthy, "memory/new.md", "new\n")
+
+    code, out, err = wt("sync", "--all", dir: @main)
+
+    assert_equal [20, "wt: synchronization failed\n"], [code, err], out
+    assert_match(/^\[ERROR\] #{Regexp.escape(broken)}: cannot read .*privé.*Permission denied/, out.dup.force_encoding("UTF-8"))
+    assert_equal "new\n", File.read(File.join(@main, "memory/new.md"))
+    code, out, err = wt("sync", "--json", dir: broken)
+
+    assert_equal [20, ""], [code, err]
+    assert_includes JSON.parse(out)["message"], "Permission denied"
+  ensure
+    File.chmod(0o700, private) if private && File.exist?(private)
+  end
+
   def test_the_passes_stop_at_max_passes_without_losing_data
     first, second = trees("first", "second")
     synchronized(first, second)
