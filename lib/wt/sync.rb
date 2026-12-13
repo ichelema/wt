@@ -283,14 +283,22 @@ module Wt
     def emptied_files_only?(pair, result)
       return false unless result.aborted && result.emptied.any?
 
+      roots = [main, pair.worktree]
+      # A replica left without any shared path keeps the protection: `git clean -fdx` in a worktree
+      # removes every ignored file at once (decision of the user of 2026-12-13).
+      return false if roots.any? { |root| paths.none? { entry(root, it) } }
+
       result.emptied.all? do |path|
-        entries = [main, pair.worktree].map do |root|
-          File.lstat(File.join(root.b, path.b))
-        rescue Errno::ENOENT
-          nil
-        end
+        entries = roots.map { entry(it, path) }
         entries.any? && entries.none? { it&.directory? }
       end
+    end
+
+    # The entry at +path+ under +root+, without following a link, or nil when there is none.
+    def entry(root, path)
+      File.lstat(File.join(root.b, path.b))
+    rescue Errno::ENOENT
+      nil
     end
 
     # What went wrong with the run as a whole, or nil. A run is fine only with status 0, or with

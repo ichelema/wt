@@ -212,6 +212,20 @@ class SyncTest < Minitest::Test
     refute_path_exists File.join(@tree, "CLAUDE.md")
   end
 
+  # A worktree that loses every shared path at once (git clean -fdx removes the ignored files) keeps
+  # the protection of confirmbigdel: nothing is deleted in the hub (decision of the user of 2026-12-13).
+  def test_a_worktree_that_loses_every_shared_path_keeps_the_protection
+    File.write(File.join(@state, "config.yml"), "version: 1\npaths: [CLAUDE.md, handoff.md]\n")
+    synchronized("CLAUDE.md" => "rules\n", "handoff.md" => "next\n")
+    git(@tree, "clean", "-fdxq")
+
+    status, stdout, = sync
+
+    assert_equal 20, status, stdout
+    assert_includes stdout, "confirmbigdel"
+    assert_equal ["rules\n", "next\n"], [read(@main, "CLAUDE.md"), read(@main, "handoff.md")]
+  end
+
   # T09 on a shared path that is a single file: once confirmbigdel lets it through, a deletion on
   # one side and a change on the other are a conflict, as in memory/.
   def test_delete_modify_of_a_shared_path_that_is_a_file_is_a_conflict
