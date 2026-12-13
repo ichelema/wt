@@ -593,18 +593,13 @@ class StatusTest < Minitest::Test
       out.lines(chomp: true)
   end
 
+  # A file that is not the JSON that Pairs#record writes is an error of every pair.
   def test_results_that_are_not_valid_are_an_error_and_stay_as_they_are
     tree = trees("tree").first
     synchronized
-    id = pair_id(tree)
-    entry = results.fetch(id)
     message = "#{results_path}: invalid results; the next wt sync writes it again"
-    with = ->(changed) { JSON.generate("version" => 1, "pairs" => {id => changed}) }
-    invalid = ["not json\n", JSON.generate("version" => 2, "pairs" => {}), with.call(entry.merge("outcome" => "unknown")),
-      with.call(entry.merge("conflicts" => [{"path" => "*not base64*", "reason" => "x"}])), with.call(entry.except("time")),
-      with.call(entry.merge("errors" => [{"path" => nil}]))]
 
-    invalid.each do |content|
+    ["not json\n", JSON.generate("version" => 2, "pairs" => {}), JSON.generate("version" => 1, "pairs" => [])].each do |content|
       File.write(results_path, content)
       code, out, err = status
 
@@ -616,6 +611,57 @@ class StatusTest < Minitest::Test
 
     assert_equal 0, wt("sync", dir: tree).first
     assert_equal 0, status.first
+  end
+
+  # An entry that is not what Pairs#record writes is an error of its pair only, and the next sync
+  # leaves it out (decision of the user of 2026-12-13; findings #3, #4 and #7 of the review of PR #5).
+  def test_an_entry_that_is_not_valid_is_an_error_of_its_pair_only
+    first, second = trees("first", "second")
+    synchronized
+    id = pair_id(second)
+    entry = results.fetch(id)
+    message = "#{results_path}: the last result of pair #{id} is not valid; the next wt sync writes it again"
+    invalid = [entry.merge("outcome" => "unknown"), entry.merge("conflicts" => [{"path" => "*not base64*", "reason" => "x"}]),
+      entry.except("time"), entry.merge("time" => "not a date"), entry.merge("errors" => [{"path" => nil}]), "not an entry"]
+
+    invalid.each do |changed|
+      File.write(results_path, JSON.generate("version" => 1, "pairs" => results.merge(id => changed)))
+      before = File.read(results_path)
+      code, out, err = status
+
+      assert_equal [20, "wt: #{message}\n"], [code, err], changed.inspect
+      assert_equal ["[ERROR] #{message}", last_line(first, "ok"), "[OK] #{first}: nothing to synchronize",
+        "[OK] #{second}: nothing to synchronize"], out.lines(chomp: true), changed.inspect
+      assert_equal [0, ""], status("--worktree", first).values_at(0, 2), changed.inspect
+      assert_equal before, File.read(results_path)
+    end
+
+    # The sync of the other pair rewrites the file without the entry that is not valid.
+    assert_equal 0, wt("sync", dir: first).first
+    assert_equal [pair_id(first)], results.keys
+    assert_equal [0, ""], status.values_at(0, 2)
+  end
+
+  # The entry of a removed worktree that is not valid does not count, as its last result would
+  # not; the next sync leaves it out, and the recovery that the message promises is true.
+  def test_an_entry_that_is_not_valid_of_a_removed_worktree
+    kept = trees("kept").first
+    gone = trees("gone").first
+    synchronized
+    id = pair_id(gone)
+    File.write(results_path, JSON.generate("version" => 1, "pairs" => results.merge(id => {"outcome" => "ok"})))
+    git(@main, "worktree", "remove", "--force", gone)
+
+    code, out, err = status
+
+    assert_equal [0, ""], [code, err]
+    assert_includes out, "[MISSING] #{gone}: pair #{id} has no usable worktree (removed, prunable or created again); " \
+                          "last result not valid\n"
+
+    assert_equal 0, wt("sync", "--all", dir: @main).first
+    assert_equal [pair_id(kept)], results.keys
+    assert_includes status[1], "[MISSING] #{gone}: pair #{id} has no usable worktree (removed, prunable or created again); " \
+                               "no result yet\n"
   end
 
   # A results.json that wt cannot read is an error too: no last result is known, none is shown.

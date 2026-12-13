@@ -74,6 +74,8 @@ module Wt
         entries.select! { same?(it.worktree, target) }
         missing.select! { same?(it.worktree, target) }
       end
+      # An entry that is not valid is an error of its pair, when the pair is shown and present.
+      entries.each { errors << it.last.message if it.last.is_a?(Pairs::InvalidResult) }
       finish(entries:, unregistered: live&.unregistered || [], missing:, errors:, live:, results: !results.nil?)
     end
 
@@ -131,7 +133,7 @@ module Wt
     def same?(path, other) = path.b == other.b
 
     def finish(entries:, unregistered:, missing:, errors:, live:, results:)
-      last = entries.map { LAST_CODES.fetch(it.last&.outcome, EXIT_OK) }.max || EXIT_OK
+      last = entries.filter_map { LAST_CODES[it.last.outcome] if it.last.is_a?(Pairs::Result) }.max || EXIT_OK
       code = [last, live&.code || EXIT_OK, errors.any? ? EXIT_ERROR : EXIT_OK].max
       message = if errors.any? then errors.first
       elsif code == EXIT_OK then nil

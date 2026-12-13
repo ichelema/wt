@@ -21,6 +21,13 @@ module Wt
     # "error", +conflicts+ and +errors+ as [path, reason] with a nil path for the whole pair.
     Result = Data.define(:time, :outcome, :conflicts, :errors)
 
+    # An entry of results.json that is not what #record writes: an error of its pair only (decision
+    # of the user of 2026-12-13). The next #record leaves it out of the file.
+    InvalidResult = Data.define(:message)
+
+    # The time of a result, as #record writes it.
+    TIME = /\A\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z\z/
+
     MARKER = "wt-pair-id"
     ARCHIVE = /\Aar\h{32}\z/
 
@@ -42,14 +49,21 @@ module Wt
     # Every registered generation, in the order of the registry.
     def all = read.map { pair(it) }
 
-    # The last result of every pair by id. Raises Error when the file or one of its entries is not
-    # what Pairs#record writes: `wt status` must not report as fine what it cannot read.
+    # The last result of every pair by id: a Result, or an InvalidResult for an entry that is not
+    # what #record writes. Raises Error when the file itself is not: `wt status` must not report as
+    # fine what it cannot read.
     def results
       data = JSON.parse(File.read(results_path))
       entries = data["pairs"] if data.is_a?(Hash) && data["version"] == 1
       raise ArgumentError unless entries.is_a?(Hash)
 
-      entries.to_h { |id, entry| [id, result(entry)] }
+      entries.to_h do |id, entry|
+        [id, begin
+          result(entry)
+        rescue ArgumentError, KeyError
+          InvalidResult.new(message: "#{results_path}: the last result of pair #{id} is not valid; the next wt sync writes it again")
+        end]
+      end
     rescue Errno::ENOENT
       # Only a file that is not there is an empty state; File.exist? says false also when wt cannot
       # enter state/, and an unreadable state would pass for a state without results.
@@ -138,7 +152,8 @@ module Wt
     # Saves the result of the last synchronization of +pair+: +outcome+ is "ok", "conflict" or
     # "error", +conflicts+ and +errors+ hold [path, reason] pairs, with a nil path for an error of
     # the whole pair. The paths are kept in Base64, like the worktrees of the registry. The file only
-    # reports: an unreadable one is written again from scratch, it never blocks a synchronization.
+    # reports: an unreadable one is written again from scratch, it never blocks a synchronization,
+    # and an entry that is not valid is left out (InvalidResult).
     def record(pair, outcome:, code:, conflicts:, errors:)
       results = begin
         data = File.exist?(results_path) ? JSON.parse(File.read(results_path)) : {}
@@ -146,6 +161,7 @@ module Wt
       rescue JSON::ParserError, SystemCallError
         {}
       end
+      results = results.select { |_, entry| valid_result?(entry) }
       results[pair.id] = {
         "worktree" => encode(pair.worktree), "time" => Time.now.utc.strftime("%Y-%m-%dT%H:%M:%SZ"),
         "outcome" => outcome, "code" => code,
@@ -184,10 +200,17 @@ module Wt
 
       outcome = entry.fetch("outcome")
       time = entry.fetch("time")
-      raise ArgumentError unless %w[ok conflict error].include?(outcome) && time.is_a?(String)
+      raise ArgumentError unless %w[ok conflict error].include?(outcome) && time.is_a?(String) && time.match?(TIME)
 
       Result.new(time:, outcome:, conflicts: reasons(entry.fetch("conflicts"), whole_pair: false),
         errors: reasons(entry.fetch("errors"), whole_pair: true))
+    end
+
+    def valid_result?(entry)
+      result(entry)
+      true
+    rescue ArgumentError, KeyError
+      false
     end
 
     # [path, reason] pairs; a nil path, for the whole pair, only where +whole_pair+ allows it.

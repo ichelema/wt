@@ -36,9 +36,9 @@ module Wt
     end
 
     # A worktree that a simulation would register has no pair, so no last result either; after an
-    # unreadable results.json no last result is known.
+    # unreadable results.json no last result is known; an entry that is not valid is an [ERROR].
     def self.last_lines(report, entry, quiet)
-      return [] if entry.id.nil? || !report.results
+      return [] if entry.id.nil? || !report.results || entry.last.is_a?(Pairs::InvalidResult)
 
       name = SyncReport.short_name(report, entry.worktree)
       last = entry.last
@@ -55,6 +55,7 @@ module Wt
       return "[MISSING] #{name}: missing or prunable worktree, not registered" if missing.id.nil?
 
       last = if !report.results then "last result unknown"
+      elsif missing.last.is_a?(Pairs::InvalidResult) then "last result not valid"
       elsif missing.last then "last result #{missing.last.time} #{missing.last.outcome}"
       else "no result yet"
       end
@@ -62,7 +63,7 @@ module Wt
     end
 
     def self.last_json(last)
-      return if last.nil?
+      return unless last.is_a?(Pairs::Result)
 
       {
         time: last.time, outcome: last.outcome,
