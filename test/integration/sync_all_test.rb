@@ -276,6 +276,21 @@ class SyncAllTest < Minitest::Test
     assert_equal ["mine.md"], Dir.children(File.join(other, "memory"))
   end
 
+  # A refusal before Unison synchronizes no pair: it is the last result of every pair, whichever
+  # replica causes it (decision of the user of 2026-12-13).
+  def test_a_refusal_of_sync_all_is_the_last_result_of_every_pair
+    first, second = trees("first", "second")
+    synchronized(first, second)
+    git(second, "init", "-q", "memory/tool")
+
+    code, out, = wt("sync", "--all", dir: @main)
+
+    assert_equal 20, code, out
+    results = JSON.parse(File.read(File.join(@state, "state", "results.json")))["pairs"]
+
+    assert_equal [["error", 20], ["error", 20]], [first, second].map { results[pair_id(it)].values_at("outcome", "code") }
+  end
+
   def test_the_passes_stop_at_max_passes_without_losing_data
     first, second = trees("first", "second")
     synchronized(first, second)

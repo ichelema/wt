@@ -96,7 +96,13 @@ module Wt
     def all_pairs
       usable, unusable = @repository.linked_worktrees.partition(&:usable?)
       worktrees = usable.map(&:path)
-      manifests, unreadable = check([main, *worktrees], isolate: true)
+      manifests, unreadable = begin
+        check([main, *worktrees], isolate: true)
+      rescue Error => e
+        # No pair ran: the refusal is the last result of every pair (decision of the user of 2026-12-13).
+        worktrees.each { record_refusal(it, e) }
+        raise
+      end
       resolved = worktrees.map { unreadable.key?(it) ? unreadable_report(it, unreadable[it]) : resolve(it, manifests) }
       unregistered, resolved = resolved.partition { it.is_a?(Unregistered) }
       targets = resolved.grep(Array)
