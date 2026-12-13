@@ -25,17 +25,23 @@ progetto in [memory/indice.md](memory/indice.md).
 
 1. Se non li hai già fatti, esegui i passi 1–6 di «Come riprendere il lavoro» in
    [CLAUDE.md](CLAUDE.md). Il recall non serve finché le issue della fase 4 non esistono.
-2. La fase 4 «Gestione dei worktree» non ha ancora issue (decisioni D18–D20: si creano una fase
-   per volta). Leggi la riga della fase 4 nella roadmap di `WT_PLAN.md` (sezione 10), le sezioni 8
-   e 9 e i test T02, T15, T16, T20, T27 e T35. Proponi all'utente l'elenco delle issue, una per
-   comando o componente: `wt attach` (con gli argomenti non UTF-8, decisione del 2026-12-12),
-   `wt list`, `wt remove`, adattatore Git `post-checkout`, cancellazione delle coppie ritirate e
-   orfane. Un elenco nuovo richiede la conferma dell'utente (D20).
-3. Dopo la conferma l'utente crea ogni issue con
-   `/trinity:workflow:0_create-issue <descrizione>`; assegna ognuna alla milestone
-   «4 — Gestione dei worktree» con la skill `trinity:linear`. Poi proponi i lotti (al massimo due
-   issue ciascuno) e il passo 0 del primo.
-4. Punti lasciati dal lotto 3c che toccano la fase 4:
+2. L'elenco delle issue della fase 4 «Gestione dei worktree» è confermato (decisione del
+   2026-12-13 in `memory/decisioni.md`), in questo ordine: `wt attach` (con gli argomenti non
+   UTF-8, decisione del 2026-12-12), adattatore Git `post-checkout`, cancellazione delle coppie
+   ritirate e orfane, `wt remove`, `wt list`. Controlla in Linear quali issue esistono già nella
+   milestone «4 — Gestione dei worktree». Leggi la riga della fase 4 nella roadmap di `WT_PLAN.md`
+   (sezione 10), le sezioni 8 e 9 e i test T02, T15, T16, T20, T27 e T35.
+3. L'utente crea ogni issue che manca con `/trinity:workflow:0_create-issue <descrizione>`:
+   proponi il comando con la descrizione. Assegna ogni issue alla milestone
+   «4 — Gestione dei worktree» con la skill `trinity:linear`. Poi proponi i lotti (`wt attach` +
+   `post-checkout`, poi cancellazione + `wt remove`, poi `wt list`) e il passo 0 del primo.
+4. Punti che toccano la fase 4, lasciati dal lotto 3c o trovati nel codice il 2026-12-13:
+   - `lib/wt/init.rb` non installa ancora l'hook `post-checkout`: la issue dell'adattatore cambia
+     anche `wt init`.
+   - `Pairs#register` (`lib/wt/pairs.rb`) toglie dal registro la voce vecchia dello stesso
+     percorso, ma lascia `pairs/<id vecchio>/` sul disco: è una coppia ritirata da cancellare.
+   - La sezione 14 di `WT_PLAN.md` elenca come non provato lo stato d'uscita di `git worktree add`
+     quando `post-checkout` fallisce: T27 lo chiede, serve una prova nuova nel primo lotto.
    - `wt status` mostra una coppia orfana con `[MISSING]` e non la conta nel codice: la fase 4 la
      cancella alla prima operazione (sezione 8, «Rimozione», punto 6).
    - Il messaggio di un worktree non registrato suggerisce `wt attach <path>`, che nasce nella
@@ -46,4 +52,4 @@ progetto in [memory/indice.md](memory/indice.md).
 
 ## Decisioni che servono all'utente
 
-- L'elenco delle issue della fase 4 (passo 2).
+Nessuna.
