@@ -177,6 +177,16 @@ class UnisonUnitTest < Minitest::Test
     refute_includes run_unison.last.first.first, "-confirmbigdel=false"
   end
 
+  # Unison prints the names it copies: "Aborting..." inside a name is not the line of an abort.
+  def test_aborting_inside_a_file_name_is_not_an_abort
+    result, = run_unison(status: 0, stdout: "[BGN] Copying memory/Aborting... notes.md from /hub to /tree\n",
+                         stderr: "Synchronization complete at 10:00:00  (1 item transferred, 0 skipped, 0 failed)\n")
+
+    refute result.aborted
+    assert_predicate result, :success?
+    assert run_unison(status: 3, stdout: "Aborting...\n").first.aborted
+  end
+
   # Section 14, E32: after a signal Unison ends stderr with "Terminated!", below the failed paths.
   def test_terminated_after_a_signal_is_not_a_part_of_the_failed_name
     result, = run_unison(status: 3, stderr: <<~TEXT, stdout: "Failed [memory/big.bin]: Aborted by user request\n")
