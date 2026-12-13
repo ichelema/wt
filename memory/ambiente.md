@@ -81,6 +81,10 @@ controllale di nuovo prima di usarle in una decisione.
     `Encoding::CompatibilityError`. `Wt::Repository.realpath` rimette la codifica del percorso di
     partenza.
   - `String#split` solleva su una stringa che non è valida in UTF-8: dividi i byte con `String#b`.
+  - Il messaggio di un `SystemCallError` sollevato su un percorso binario (`String#b`) è binario:
+    unirlo a testo UTF-8 non ASCII solleva `Encoding::CompatibilityError`, che non è un
+    `SystemCallError` e arriva fino all'utente come backtrace (review della PR #4). Porta il
+    messaggio a UTF-8 con `force_encoding` e `scrub` dove nasce l'errore (`Wt::Manifest`).
 - La suite gira con il locale UTF-8 dell'utente: non vede i difetti che compaiono con `LC_ALL=C`.
   Un test che li copre passa `"LC_ALL" => "C"` a `exe/wt`.
 - Psych 5.3.1 (provato il 2026-12-12): `YAML.safe_load` tiene l'ultimo valore di una chiave
@@ -131,7 +135,10 @@ controllale di nuovo prima di usarle in una decisione.
   i comandi): il prompt dell'agente in Trinity vietava ogni operazione Git che cambia stato, e GPT
   lo metteva sopra l'eccezione scritta in `subagents/review.md`. Dal commit `d836add` di Trinity
   l'eccezione è anche nel prompt dell'agente; vale dalle sessioni nuove, perché la mod
-  `litellm-bridge` legge il prompt all'avvio. Da provare con la prossima review GPT. Nel prompt
+  `litellm-bridge` legge il prompt all'avvio. Il 2026-12-13, nella stessa sessione, con il
+  worktree di review creato dall'orchestratore e passato come ultimo argomento, il reviewer GPT ha
+  eseguito i test ma è uscito tre volte senza chiamare `SubagentHandback`, anche dopo due richieste
+  esplicite: nessun report. Da provare in una sessione nuova. Nel prompt
   del reviewer non anticipare il rifiuto: il 2026-12-13 l'avviso gli ha offerto l'uscita. Con
   `context: fork` la skill `trinity:linear` ereditava l'alias LiteLLM del chiamante e l'API
   rispondeva 404: dal commit `d41e35e` di Trinity la skill ha `model: sonnet`.
