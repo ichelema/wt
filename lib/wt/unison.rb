@@ -30,6 +30,17 @@ module Wt
     RECORD = /\A {2}(skipped|failed): /
     EMPTIED = "The following paths have been completely emptied in one replica:"
 
+    # Unison 2.54.0 keeps the name of a root only up to its first line break in the header of an
+    # archive: the next run finds a mismatch, deletes the archive and starts from scratch, so a
+    # deletion comes back (section 14, E35). A carriage return, a tab and the other bytes keep it.
+    def self.check_root(root)
+      return unless root.b.include?("\n")
+
+      shown = root.b.gsub("\n", "\\n").force_encoding(Encoding::UTF_8)
+      raise Error, "#{shown}: wt does not synchronize a directory whose path contains a line break " \
+                   "(Unison would lose its archives at every run)"
+    end
+
     def initialize(runner: Runner.new)
       @runner = runner
     end
@@ -44,6 +55,8 @@ module Wt
       end
       # Without a -path Unison synchronizes the whole roots (WT_PLAN.md, section 4).
       raise Error, "no shared paths to synchronize" if paths.empty?
+
+      roots.each { Unison.check_root(it) }
 
       # Unison drops the white space at the end of a root, and would synchronize another directory
       # (section 14, E23): the final slash keeps the name whole.

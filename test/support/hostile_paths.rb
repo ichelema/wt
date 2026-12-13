@@ -7,10 +7,13 @@ require_relative "wt_command"
 # wt runs. Include it with GitSandbox and WtCommand.
 module HostilePaths
   # +dir+ is where wt runs and +main+ the main worktree of its repository. +refusal+ is nil when wt
-  # works there, otherwise a part of the reason why it exits with 20.
-  Case = Data.define(:name, :main, :dir, :refusal)
+  # works there, otherwise a part of the reason why it exits with 20. +unison_refusal+ is the same
+  # for the commands that run Unison only.
+  Case = Data.define(:name, :main, :dir, :refusal, :unison_refusal) do
+    def initialize(name:, main:, dir:, refusal:, unison_refusal: nil) = super
+  end
 
-  NAMES = %i[non_ascii not_utf8 space_and_newline nested_worktree superproject submodule removed_cwd].freeze
+  NAMES = %i[non_ascii not_utf8 space newline nested_worktree superproject submodule removed_cwd].freeze
 
   def hostile_case(name) = send(:"hostile_#{name}")
 
@@ -34,9 +37,17 @@ module HostilePaths
     Case.new(:not_utf8, main, add_worktree(main, File.join(sandbox, "w\xE9rk"), "--detach"), nil)
   end
 
-  def hostile_space_and_newline
+  # Spaces, one of them at the end of a name: Unison drops the white space at the end of a root (E23).
+  def hostile_space
+    main = create_repo("two words main")
+    Case.new(:space, main, add_worktree(main, File.join(sandbox, "linked tree "), "--detach"), nil)
+  end
+
+  # Unison loses the archives of a root with a line break (E35): the commands that run it refuse.
+  def hostile_newline
     main = create_repo("two words\nmain")
-    Case.new(:space_and_newline, main, add_worktree(main, File.join(sandbox, "linked\ntree "), "--detach"), nil)
+    Case.new(:newline, main, add_worktree(main, File.join(sandbox, "linked\ntree "), "--detach"), nil,
+      "whose path contains a line break")
   end
 
   # A linked worktree created inside the directory of another linked worktree.

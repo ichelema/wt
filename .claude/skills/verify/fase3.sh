@@ -157,12 +157,20 @@ expect "nessuna cancellazione nell'hub" test "$(ls "$R/memory" | sort | tr '\n' 
 expect "CLAUDE.md diverso: conflitto, tutti e due intatti" test "$(cat "$R/CLAUDE.md")-$(cat "$F/CLAUDE.md")" = "pending-# other"
 
 section "I. nomi ostili dei worktree, senza locale (E23)"
-for name in "spazio finale " $'tab finale\t' $'a capo finale\n' $'a capo\nnel nome' $'caf\xe9' "caffè ñ"; do
+for name in "spazio finale " $'tab finale\t' $'ritorno\rnel nome' $'caf\xe9' "caffè ñ"; do
   W="$R/.claude/worktrees/$name"; git -C "$R" worktree add -q --detach "$W"
   label=$(printf '%q' "$name")
   drive "register $label" 0 "" register "$R" "$W"
   drive "sync $label" 0 '"status":0' sync "$R" "$W"
   expect "file nel worktree giusto $label" test -s "$W/memory/new.md"
+done
+# E35 (ICH-724): Unison would lose the archives of a root with a line break at every run.
+for name in $'a capo finale\n' $'a capo\nnel nome'; do
+  W="$R/.claude/worktrees/$name"; git -C "$R" worktree add -q --detach "$W"
+  label=$(printf '%q' "$name")
+  drive "register $label" 0 "" register "$R" "$W"
+  drive "sync $label: codice 20 prima di Unison" 20 "whose path contains a line break" sync "$R" "$W"
+  expect "nessun file nel worktree $label" test ! -e "$W/memory"
 done
 expect "nessuna cartella creata da Unison con il nome tagliato" bash -c "! test -e '$R/.claude/worktrees/spazio finale' && ! test -e '$R/.claude/worktrees/tab finale' && ! test -e '$R/.claude/worktrees/a capo finale'"
 
@@ -315,9 +323,10 @@ section "R. ambiente ostile sulla superficie (senza locale)"
 H="$V/f3/caf"$'\xe9'" repo ünï"; newrepo "$H"; mkdir -p "$H/memory"; echo é > "$H/memory/é.md"; check "init nel repository ostile" 0 "" "$H" init
 git -C "$H" worktree add -q --detach "$H/.claude/worktrees/w"$'\xe9'; git -C "$H" worktree add -q --detach "$H/.claude/worktrees/a capo"$'\n'"nel nome "
 check "sync nel worktree con nome non UTF-8" 0 "synchronization complete" "$H/.claude/worktrees/w"$'\xe9' sync
-check "sync --all --json con nomi ostili" 0 "" "$H" sync --all --json
-expect "JSON valido, U+FFFD al posto del byte non UTF-8, converged" json 'd["converged"] && d["pairs"].any? { _1["worktree"].include?("�") }'
-expect "il file è arrivato nel worktree con l'a capo nel nome" test -s "$H/.claude/worktrees/a capo"$'\n'"nel nome /memory/é.md"
+check "sync --all --json con nomi ostili: l'a capo nel nome è un errore della sua coppia (E35)" 20 "" "$H" sync --all --json
+expect "JSON valido, U+FFFD al posto del byte non UTF-8, il worktree non UTF-8 sincronizzato" json 'd["pairs"].any? { _1["worktree"].include?("�") && _1["outcome"] == "ok" } && d["pairs"].any? { _1["errors"].any? { |e| e["reason"].include?("contains a line break") } }'
+expect "il worktree con l'a capo nel nome non riceve file" test ! -e "$H/.claude/worktrees/a capo"$'\n'"nel nome /memory"
+git -C "$H" worktree remove --force "$H/.claude/worktrees/a capo"$'\n'"nel nome "
 git -C "$H" worktree add -q --detach "$H/.claude/worktrees/gone"; rm -rf "$H/.claude/worktrees/gone"
 check "worktree prunable: SKIPPED, codice 0" 0 "[SKIPPED] .claude/worktrees/gone: missing or prunable worktree" "$H" sync --all
 run "GIT_DIR di un altro worktree ereditata: sincronizza c" 0 "[OK] .claude/worktrees/c" "$S/.claude/worktrees/c" env GIT_DIR="$S/.git/worktrees/a" GIT_WORK_TREE="$WS/a" wt sync

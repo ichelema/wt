@@ -499,6 +499,23 @@ class SyncAllTest < Minitest::Test
     assert_equal ["hub\n", "a plain directory\n"], [first, locked].map { File.read(File.join(it, "memory/a.md")) }
   end
 
+  # E35: a linked worktree with a line break in its path is an error of its own pair, before any
+  # write: it is not registered, and the other pairs are synchronized.
+  def test_a_worktree_with_a_line_break_in_its_path_is_an_error_of_its_pair_only
+    first = trees("first").first
+    broken = add_worktree(@main, File.join(sandbox, "linked\ntree"), "--detach")
+    write_file(@main, "memory/a.md", "a\n")
+
+    code, out, err = wt("sync", "--all", dir: @main)
+
+    assert_equal [20, "wt: synchronization failed\n"], [code, err]
+    assert_includes out, "#{broken.gsub("\n", "\\n")}: wt does not synchronize a directory whose path contains a line break"
+    assert_equal "a\n", File.read(File.join(first, "memory/a.md"))
+    refute_path_exists File.join(broken, "memory")
+    refute_path_exists marker(broken)
+    assert_equal [first], registry["pairs"].map { it["worktree"].unpack1("m0").force_encoding(Encoding::UTF_8) }
+  end
+
   # One pass: the file of the second worktree is pending for the hub, not for the first worktree.
   def test_dry_run_all_shows_one_pass_and_changes_nothing
     first, second = trees("first", "second")

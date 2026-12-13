@@ -155,14 +155,17 @@ module Wt
     end
 
     # The checks before any write (sections 4 and 8): the rules of the allowlist in every replica,
-    # and no Git repository inside a shared path (decision of the user of 2026-12-13). Returns the
-    # manifests of the replicas by root, and the message of every linked worktree that wt could not
-    # read: with +isolate+ that is an error of its pair alone, the hub is always everybody's.
+    # no line break in the path of a replica, which Unison cannot keep in its archives (section 14,
+    # E35), and no Git repository inside a shared path (decisions of the user of 2026-12-13).
+    # Returns the manifests of the replicas by root, and the message of every linked worktree that
+    # wt could not read or cannot synchronize: with +isolate+ that is an error of its pair alone,
+    # the hub is always everybody's.
     def check(replicas, isolate: false)
       Allowlist.validate!(paths, @repository, replicas:)
       unreadable = {}
       manifests = replicas.filter_map do |root|
         manifest = begin
+          Unison.check_root(root)
           Manifest.of(root, paths)
         rescue Error => e
           raise unless isolate && root != main
