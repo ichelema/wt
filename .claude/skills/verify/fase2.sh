@@ -43,7 +43,7 @@ expect "help non elenca i comandi interni" bash -c "! grep -qE 'merge-helper|hoo
 check "help init" 0 "Usage: wt init" "$V/cwd" help init
 check "doctor --help" 0 "Print the checks as JSON" "$V/cwd" doctor --help
 check "nessun comando" 64 "wt: missing command" "$V/cwd"
-check "comando sconosciuto" 64 "wt: unknown command 'sync'" "$V/cwd" sync
+check "comando sconosciuto" 64 "wt: unknown command 'bogus'" "$V/cwd" bogus
 check "opzione sconosciuta" 64 "wt: invalid option: --bogus" "$V/cwd" --bogus
 check "version extra" 64 "unexpected argument 'extra'" "$V/cwd" version extra
 check "init extra" 64 "unexpected argument 'extra'" "$V/cwd" init extra

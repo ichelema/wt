@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Verify of the phase 3 batches on the installed gem. Batch 3a (PR #3, ICH-705 + ICH-706): the Unison
-# adapter and the pair generations have no command yet, so a program loads the installed gem with
-# `require "wt"`, as `wt sync` will, and drives Wt::Pairs; the overlapping paths go through wt init.
+# adapter and the pair generations had no command yet, so a program loads the installed gem with
+# `require "wt"` and drives Wt::Pairs; the overlapping paths go through wt init. Batch 3b (PR #4,
+# ICH-707 + ICH-708): groups L-S run wt sync from the command line.
 # Usage: fase3.sh <temporary dir with bin/ and gh/> <dir of the ruby binary>
 # One line per proof; the full capture only on a mismatch. See section 5 of SKILL.md.
 V=$1
@@ -177,6 +178,167 @@ cp "$V/f3/pairs.json.bak" "$R/.git/unison/state/pairs.json"
 drive "register del main worktree: codice 20" 20 "the main worktree has no pair" register "$R" "$R"
 N2="$V/f3/noinit"; newrepo "$N2"; git -C "$N2" worktree add -q --detach "$N2/wt"; mkdir -p "$N2/.git/unison"; printf 'version: 1\npaths: [memory]\n' > "$N2/.git/unison/config.yml"
 drive "register senza wt init: codice 20" 20 "run 'wt init'" register "$N2" "$N2/wt"
+
+# Batch 3b (PR #4, ICH-707 + ICH-708): wt sync on the installed gem, from the command line.
+# sums <dir>: one line with the type and the SHA-256 of every shared entry, to compare replicas.
+sums() { ( cd "$1" && find CLAUDE.md handoff.md memory -printf '%y %p\n' 2>/dev/null | LC_ALL=C sort | while read -r t p; do if [ "$t" = f ]; then echo "$t $p $(sha256sum < "$p" | cut -c1-16)"; else echo "$t $p"; fi; done ) | tr '\n' ' '; }
+same() { local first; first=$(sums "$1"); shift; for d in "$@"; do [ "$(sums "$d")" = "$first" ] || return 1; done; }
+json() { "$RB/ruby" -rjson -e "d = JSON.parse(File.read(ARGV[0], encoding: 'UTF-8')); exit(($1) ? 0 : 1)" "$V/out"; }
+S="$V/f3/s"; WS="$S/.claude/worktrees"; newrepo "$S"; mkdir -p "$S/memory/sub"; echo "# hub" > "$S/CLAUDE.md"; echo a > "$S/memory/a.md"; echo k > "$S/memory/keep.md"
+check "init del repository di sync" 0 "Initialized wt in" "$S" init
+git -C "$S" worktree add -q -b fa "$WS/a"; git -C "$S" worktree add -q -b fb "$WS/b"
+
+section "L. wt sync di una coppia (ICH-707)"
+gitstate() { for d in "$S" "$WS/a"; do git -C "$d" status --porcelain; git -C "$d" rev-parse HEAD; git -C "$d" rev-parse --abbrev-ref HEAD; done; }
+GIT0=$(gitstate)
+check "help sync" 0 "Usage: wt sync [--all] [--dry-run] [--json] [--quiet]" "$V/cwd" help sync
+check "sync --help" 0 "Show the pending changes without changing any file" "$V/cwd" sync --help
+check "help elenca sync" 0 "sync [--all] [--dry-run] [--json] [--quiet]" "$V/cwd" help
+check "sync in a: registrazione automatica" 0 "[REGISTERED] .claude/worktrees/a: new pair" "$WS/a" sync
+expect "a ha ricevuto le copie dell'hub" same "$S" "$WS/a"
+expect "marcatore e voce nel registro" bash -c "test -s '$S/.git/worktrees/a/wt-pair-id' && grep -q \"\$(cat '$S/.git/worktrees/a/wt-pair-id')\" '$S/.git/unison/state/pairs.json'"
+expect "b non toccato da sync in a" test ! -e "$WS/b/memory"
+check "sync ripetuto: niente da fare" 0 "[OK] .claude/worktrees/a: synchronization complete" "$WS/a" sync
+expect "nessuna riga REGISTERED la seconda volta" bash -c "! grep -q REGISTERED '$V/out'"
+echo a2 >> "$WS/a/memory/a.md"; mkdir -p "$WS/a/memory/sub/deep"; echo d > "$WS/a/memory/sub/deep/d.md"; rm "$WS/a/memory/keep.md"
+check "T04 T05: modifica, aggiunta in sottocartella e cancellazione verso l'hub" 0 "synchronization complete" "$WS/a" sync
+expect "hub uguale ad a" same "$S" "$WS/a"
+expect "keep.md cancellato nell'hub" test ! -e "$S/memory/keep.md"
+echo h >> "$S/CLAUDE.md"
+check "T03: modifica nell'hub verso a" 0 "" "$WS/a" sync
+expect "a ha la modifica dell'hub" grep -q '^h$' "$WS/a/CLAUDE.md"
+expect "results.json: ok, codice 0" bash -c "grep -q '\"outcome\": \"ok\"' '$S/.git/unison/state/results.json'"
+expect "T24: stato Git, HEAD e branch di hub e a come prima" test "$(gitstate)" = "$GIT0"
+
+section "M. --dry-run (T38, E30)"
+echo m >> "$WS/a/memory/a.md"; echo new > "$WS/a/memory/new.md"; rm "$S/memory/sub/deep/d.md"
+BEFORE_A=$(sums "$WS/a"); BEFORE_S=$(sums "$S"); RES=$(sha256sum < "$S/.git/unison/state/results.json")
+check "dry-run: modifica" 0 "[PENDING] .claude/worktrees/a: update memory/a.md" "$WS/a" sync --dry-run
+expect "dry-run: file nuovo" grep -qF "[PENDING] .claude/worktrees/a: create memory/new.md" "$V/out"
+expect "dry-run: cancellazione" grep -qF "[PENDING] .claude/worktrees/a: delete memory/sub/deep/d.md" "$V/out"
+expect "dry-run: repliche invariate" test "$(sums "$WS/a")$(sums "$S")" = "$BEFORE_A$BEFORE_S"
+expect "dry-run: results.json invariato" test "$(sha256sum < "$S/.git/unison/state/results.json")" = "$RES"
+check "dry-run --json" 0 "" "$WS/a" sync --dry-run --json
+expect "dry-run --json: tre cambi in attesa, dry_run true" json 'd["dry_run"] == true && d["pairs"][0]["pending"].map { _1["change"] }.sort == %w[create delete update]'
+check "il sync dopo propaga gli stessi cambi" 0 "synchronization complete" "$WS/a" sync
+expect "hub uguale ad a dopo il dry-run" same "$S" "$WS/a"
+check "dry-run senza cambi" 0 "[OK] .claude/worktrees/a: nothing to synchronize" "$WS/a" sync --dry-run
+
+section "N. conflitti senza merge (T08, T09, E30)"
+echo hub >> "$S/memory/a.md"; echo tree >> "$WS/a/memory/a.md"; echo other > "$WS/a/memory/other.md"
+check "T08: conflitto, codice 10" 10 "[CONFLICT] .claude/worktrees/a: memory/a.md (contents changed on both sides)" "$WS/a" sync
+expect "T08: PARTIAL e messaggio su stderr" bash -c "grep -qF '[PARTIAL]' '$V/out' && grep -qF 'wt: unresolved conflict' '$V/err'"
+expect "T08: originali intatti" bash -c "tail -1 '$S/memory/a.md' | grep -qx hub && tail -1 '$WS/a/memory/a.md' | grep -qx tree"
+expect "T08: l'altro file è passato" test -s "$S/memory/other.md"
+expect "results.json: conflict, codice 10" bash -c "grep -q '\"outcome\": \"conflict\"' '$S/.git/unison/state/results.json'"
+cp "$WS/a/memory/a.md" "$S/memory/a.md"
+check "conflitto risolto a mano: sync ok" 0 "synchronization complete" "$WS/a" sync
+rm "$S/memory/other.md"; echo changed >> "$WS/a/memory/other.md"
+check "T09: delete/modify, codice 10" 10 "memory/other.md (conflicting updates)" "$WS/a" sync
+expect "T09: il file modificato resta, l'hub resta senza" bash -c "test -s '$WS/a/memory/other.md' && test ! -e '$S/memory/other.md'"
+cp "$WS/a/memory/other.md" "$S/memory/other.md"; check "delete/modify risolto: ok" 0 "" "$WS/a" sync
+rm -r "$S/memory"; mkdir "$S/memory"
+check "memory svuotata nell'hub: confirmbigdel, codice 20" 20 "confirmbigdel" "$WS/a" sync
+expect "confirmbigdel: a intatto" test -s "$WS/a/memory/a.md"
+rmdir "$S/memory"; cp -r "$WS/a/memory" "$S/memory"
+check "dopo confirmbigdel la coppia non è bloccata" 0 "synchronization complete" "$WS/a" sync
+
+section "O. worktree non registrati (D14, T34, scelta 2)"
+mkdir -p "$WS/b/memory"; echo mine > "$WS/b/memory/mine.md"
+check "b con un file solo suo: codice 10" 10 "[UNREGISTERED] .claude/worktrees/b: its shared files differ from the hub: memory/mine.md" "$WS/b" sync
+expect "riga action con wt attach" grep -qF "  action: wt attach $REAL/f3/s/.claude/worktrees/b" "$V/out"
+expect "b non registrato e intatto" bash -c "test ! -e '$S/.git/worktrees/b/wt-pair-id' && test \"\$(ls '$WS/b/memory')\" = mine.md"
+git -C "$S" worktree add -q --detach "$WS/c"; mkdir -p "$WS/c/memory"; cp "$S/memory/a.md" "$WS/c/memory/a.md"
+echo hub2 >> "$S/CLAUDE.md"
+check "sync nell'hub = --all: c registrato, b segnalato, codice 10" 10 "[REGISTERED] .claude/worktrees/c: new pair" "$S" sync
+expect "a e c convergono con l'hub, b intatto" bash -c "grep -q hub2 '$WS/a/CLAUDE.md' && grep -q hub2 '$WS/c/CLAUDE.md' && test ! -e '$WS/b/CLAUDE.md'"
+expect "--all: il messaggio di b su stderr" grep -qF "is not registered: run 'wt attach'" "$V/err"
+check "dry-run --all con b: codice 10" 10 "[UNREGISTERED]" "$S" sync --all --dry-run
+rm "$WS/b/memory/mine.md"
+check "b senza file condivisi: registrato da --all, codice 0" 0 "[REGISTERED] .claude/worktrees/b: new pair" "$S" sync --all
+expect "a, b, c, hub uguali" same "$S" "$WS/a" "$WS/b" "$WS/c"
+
+section "P. --all e convergenza (ICH-708: T04, T11, max_passes)"
+check "--all senza cambi: 0 e riga di convergenza" 0 "All replicas hold the same files after 1 pass" "$WS/b" sync --all
+echo fromc > "$WS/c/memory/c.md"; echo froma > "$WS/a/memory/froma.md"
+check "T11: il cambio dell'ultimo worktree arriva al primo alla seconda passata" 0 "after 2 passes" "$S" sync
+expect "T04: tutti hanno c.md e froma.md" same "$S" "$WS/a" "$WS/b" "$WS/c"
+expect "T04: c.md arrivato in a" test -s "$WS/a/memory/c.md"
+printf 'version: 1\npaths:\n  - CLAUDE.md\n  - handoff.md\n  - memory\nmax_passes: 1\n' > "$S/.git/unison/config.yml"
+echo late > "$WS/c/memory/late.md"
+check "max_passes 1: codice 11" 11 "the replicas still differ after 1 passes (max_passes)" "$S" sync
+expect "max_passes 1: nessun dato perso" bash -c "test -s '$WS/c/memory/late.md' && test -s '$S/memory/late.md'"
+printf 'version: 1\npaths:\n  - CLAUDE.md\n  - handoff.md\n  - memory\n' > "$S/.git/unison/config.yml"
+check "di nuovo con 5 passate: converge" 0 "All replicas hold the same files" "$S" sync
+check "--json --all" 0 "" "$S" sync --all --json
+expect "--json --all: ok, converged, tre coppie nell'ordine di Git" json 'd["ok"] && d["converged"] && d["all"] && d["pairs"].map { File.basename(_1["worktree"]) } == %w[a b c]'
+expect "--json: niente su stderr" test ! -s "$V/err"
+check "--quiet --all senza problemi" 0 "" "$S" sync --all --quiet
+expect "--quiet: stdout e stderr vuoti" test ! -s "$V/out" -a ! -s "$V/err"
+echo q1 >> "$S/memory/a.md"; echo q2 >> "$WS/b/memory/a.md"
+check "--quiet con un conflitto: solo CONFLICT e PARTIAL" 10 "[CONFLICT] .claude/worktrees/b" "$S" sync --quiet
+expect "--quiet: niente OK" bash -c "! grep -q '^\[OK\]' '$V/out'"
+expect "conflitto con --all: avviso sugli altri worktree" grep -qF "other worktrees may still have different versions" "$V/err"
+cp "$S/memory/a.md" "$WS/b/memory/a.md"; check "conflitto risolto: converge" 0 "" "$S" sync
+
+section "Q. rifiuti prima di ogni scrittura"
+git -C "$WS/a" -c user.name=v -c user.email=v@e add -f memory/c.md; git -C "$WS/a" -c user.name=v -c user.email=v@e commit -q -m track
+BEFORE=$(sums "$S")$(sums "$WS/b")
+check "T17: percorso tracciato nel branch di a" 20 "contains files tracked by Git in $REAL/f3/s/.claude/worktrees/a" "$WS/b" sync --all
+expect "T17: repliche invariate" test "$(sums "$S")$(sums "$WS/b")" = "$BEFORE"
+git -C "$WS/a" -c user.name=v -c user.email=v@e rm -q --cached memory/c.md; git -C "$WS/a" -c user.name=v -c user.email=v@e commit -q -m untrack
+check "dopo il commit che lo toglie: ok" 0 "" "$S" sync
+git init -q "$S/memory/tool"
+check "repository annidato nell'hub: codice 20" 20 "memory/tool/.git is a Git repository inside a shared path" "$WS/a" sync
+expect "repository annidato: niente copiato in a" test ! -e "$WS/a/memory/tool"
+rm -rf "$S/memory/tool"; ln -s /etc "$WS/c/handoff.md"
+check "link simbolico nel worktree c: codice 20" 20 "is a symbolic link in $REAL/f3/s/.claude/worktrees/c" "$S" sync
+rm "$WS/c/handoff.md"
+printf 'version: 1\npaths: [CLAUDE.md, handoff.md, memory]\nlock_timeout_seconds: 0\n' > "$S/.git/unison/config.yml"
+flock "$S/.git/unison/sync.lock" sleep 3 & LOCKER=$!; sleep 0.3
+check "lock tenuto, timeout 0: codice 11" 11 "another wt process holds the lock" "$WS/a" sync
+printf 'version: 1\npaths: [CLAUDE.md, handoff.md, memory]\nlock_timeout_seconds: 30\n' > "$S/.git/unison/config.yml"
+T0=$(date +%s%N); check "lock tenuto, timeout 30: aspetta e riesce" 0 "synchronization complete" "$WS/a" sync; T1=$(date +%s%N)
+expect "ha aspettato il lock (più di 1,5 s)" test $(( (T1 - T0) / 1000000 )) -gt 1500
+wait $LOCKER
+for i in 1 2 3; do ( cd "$S" && wtenv wt sync --all >"$V/race.s$i.out" 2>"$V/race.s$i.err"; echo "exit=$?" >> "$V/race.s$i.out" ) & done; wait
+expect "T12: tre sync --all insieme, tutti 0" test "$(cat "$V"/race.s?.out | grep -c '^exit=0$')" = 3
+check "sync fuori da Git: codice 20" 20 "not a Git repository" "$V/cwd" sync
+N3="$V/f3/noinit3"; newrepo "$N3"
+check "sync senza wt init: codice 20" 20 "run 'wt init'" "$N3" sync
+check "sync extra: codice 64" 64 "unexpected argument 'extra'" "$WS/a" sync extra
+check "sync --bogus: codice 64" 64 "invalid option: --bogus" "$WS/a" sync --bogus
+check "sync --dry: nessuna abbreviazione" 64 "invalid option: --dry" "$WS/a" sync --dry
+check "sync --all --all: ripetuta, ok" 0 "" "$S" sync --all --all
+
+section "R. ambiente ostile sulla superficie (senza locale)"
+H="$V/f3/caf"$'\xe9'" repo ünï"; newrepo "$H"; mkdir -p "$H/memory"; echo é > "$H/memory/é.md"; check "init nel repository ostile" 0 "" "$H" init
+git -C "$H" worktree add -q --detach "$H/.claude/worktrees/w"$'\xe9'; git -C "$H" worktree add -q --detach "$H/.claude/worktrees/a capo"$'\n'"nel nome "
+check "sync nel worktree con nome non UTF-8" 0 "synchronization complete" "$H/.claude/worktrees/w"$'\xe9' sync
+check "sync --all --json con nomi ostili" 0 "" "$H" sync --all --json
+expect "JSON valido, U+FFFD al posto del byte non UTF-8, converged" json 'd["converged"] && d["pairs"].any? { _1["worktree"].include?("�") }'
+expect "il file è arrivato nel worktree con l'a capo nel nome" test -s "$H/.claude/worktrees/a capo"$'\n'"nel nome /memory/é.md"
+git -C "$H" worktree add -q --detach "$H/.claude/worktrees/gone"; rm -rf "$H/.claude/worktrees/gone"
+check "worktree prunable: SKIPPED, codice 0" 0 "[SKIPPED] .claude/worktrees/gone: missing or prunable worktree" "$H" sync --all
+run "GIT_DIR di un altro worktree ereditata: sincronizza c" 0 "[OK] .claude/worktrees/c" "$S/.claude/worktrees/c" env GIT_DIR="$S/.git/worktrees/a" GIT_WORK_TREE="$WS/a" wt sync
+expect "la riga parla di c, non di a" bash -c "! grep -q 'worktrees/a' '$V/out'"
+mkdir -p "$V/f3/gone"; ( cd "$V/f3/gone" && rmdir "$V/f3/gone" && wtenv wt sync ) >"$V/out" 2>"$V/err"; code=$?
+N=$((N + 1)); if [ $code = 20 ] && grep -q "^wt: .*No such file or directory" "$V/err" && ! grep -qE '\.rb:[0-9]+:in ' "$V/err"; then OKN=$((OKN + 1)); echo "ok  directory corrente cancellata: codice 20, una riga"; else ko "directory corrente cancellata: exit=$code"; fi
+
+section "S. Ctrl-C durante wt sync --all in tmux"
+# About 5 s of work with 6000 new files and three worktrees: the Ctrl-C lands in the middle.
+mkdir -p "$S/memory/bulk"; for i in $(seq 1 6000); do echo "$i" > "$S/memory/bulk/f$i.md"; done
+cat > "$V/f3/ctrlc.sh" <<EOF
+cd "$S" && env -i HOME="$V/home" PATH="$DEF" GEM_HOME="$V/gh" GEM_PATH="$V/gh" wt sync --all >/dev/null 2>"$V/f3/ctrlc.err"; echo "exit=\$?" > "$V/f3/ctrlc.code"
+EOF
+tmux -L wtverify new-session -d -s s -x 200 -y 30 "bash '$V/f3/ctrlc.sh'"; sleep 1.5
+tmux -L wtverify send-keys -t s C-c
+for _ in $(seq 1 300); do [ -s "$V/f3/ctrlc.code" ] && break; sleep 0.1; done; tmux -L wtverify kill-server 2>/dev/null
+N=$((N + 1)); if [ "$(cat "$V/f3/ctrlc.code")" = exit=130 ] && [ "$(cat "$V/f3/ctrlc.err")" = "wt: interrupted" ]; then OKN=$((OKN + 1)); echo "ok  Ctrl-C: una riga wt: interrupted, exit=130"; else echo "KO  Ctrl-C: $(cat "$V/f3/ctrlc.code" 2>/dev/null)"; sed 's/^/    err| /' "$V/f3/ctrlc.err" | head -8; fi
+expect "Ctrl-C a metà: non tutti i 6000 file sono già arrivati" test "$(ls "$WS/a/memory/bulk" "$WS/b/memory/bulk" "$WS/c/memory/bulk" 2>/dev/null | grep -c '^f')" -lt 18000
+check "dopo Ctrl-C la sincronizzazione riprende e converge" 0 "All replicas hold the same files" "$S" sync --all
+expect "6000 file in tutti i worktree" test "$(ls "$WS/a/memory/bulk" "$WS/b/memory/bulk" "$WS/c/memory/bulk" | grep -c '^f')" = 18000
+expect "results.json leggibile dopo Ctrl-C" "$RB/ruby" -rjson -e "JSON.parse(File.read('$S/.git/unison/state/results.json'))"
 
 section "K. HOME e ~/.unison"
 expect "la HOME di prova resta vuota" test -z "$(ls -A "$V/home")"
