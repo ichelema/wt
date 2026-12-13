@@ -40,8 +40,9 @@ progetto in [memory/indice.md](memory/indice.md).
      anche `wt init`.
    - `Pairs#register` (`lib/wt/pairs.rb`) toglie dal registro la voce vecchia dello stesso
      percorso, ma lascia `pairs/<id vecchio>/` sul disco: è una coppia ritirata da cancellare.
-   - La sezione 14 di `WT_PLAN.md` elenca come non provato lo stato d'uscita di `git worktree add`
-     quando `post-checkout` fallisce: T27 lo chiede, serve una prova nuova nel primo lotto.
+   - Create il 2026-12-13: ICH-727 (`wt attach`) e ICH-728 (adattatore `post-checkout`, bloccata
+     da ICH-727). Le decisioni prese alla creazione sono in `memory/decisioni.md`; la prova E37
+     (sezione 14) dice che cosa riceve l'hook e con quale codice esce `git worktree add`.
    - `wt status` mostra una coppia orfana con `[MISSING]` e non la conta nel codice: la fase 4 la
      cancella alla prima operazione (sezione 8, «Rimozione», punto 6).
    - Il messaggio di un worktree non registrato suggerisce `wt attach <path>`, che nasce nella
