@@ -366,6 +366,46 @@ class StatusTest < Minitest::Test
                   "last result #{results.fetch(id)["time"]} conflict"], out.lines(chomp: true)
   end
 
+  # The registry and Git hold real paths, also for a worktree whose directory is gone (section 14,
+  # E36): a path through a symbolic link, absolute or relative, names the same pair.
+  def test_worktree_through_a_symbolic_link_names_the_same_pair
+    kept = trees("kept").first
+    gone = trees("gone").first
+    synchronized
+    id = pair_id(gone)
+    link = File.join(sandbox, "link")
+    File.symlink(sandbox, link)
+    git(@main, "worktree", "remove", "--force", gone)
+    missing = "[MISSING] #{gone}: pair #{id} has no usable worktree (removed, prunable or created again); " \
+              "last result #{results.fetch(id)["time"]} ok"
+
+    [File.join(link, "gone"), "#{link}/gone/", "../link/gone", File.join(link, "kept", "..", "gone")].each do |path|
+      assert_equal [0, "#{missing}\n", ""], status("--worktree", path), path
+    end
+    code, out, err = status("--worktree", File.join(link, "kept"))
+
+    assert_equal [0, ""], [code, err]
+    assert_includes out, "[OK] #{kept}: nothing to synchronize\n"
+  end
+
+  # The same through a link with a name that is not ASCII, to a worktree whose name is not UTF-8:
+  # the argument comes as bytes, and the real path of the directory above it as UTF-8 text.
+  def test_worktree_through_a_link_to_a_name_that_is_not_utf8
+    gone = trees("gon\xE9").first
+    synchronized
+    id = pair_id(gone)
+    link = File.join(sandbox, "lïnk")
+    File.symlink(sandbox, link)
+    git(@main, "worktree", "remove", "--force", gone)
+
+    code, out, err = status("--worktree", "#{link}/gon\xE9".b)
+
+    refute_match BACKTRACE, err.b
+    assert_equal [0, ""], [code, err.b]
+    assert_equal "[MISSING] #{gone}: pair #{id} has no usable worktree (removed, prunable or created again); " \
+                 "last result #{results.fetch(id)["time"]} ok\n".b, out.b
+  end
+
   def test_worktree_refuses_the_main_worktree_an_unknown_path_and_a_missing_argument
     trees("tree")
     synchronized

@@ -98,14 +98,10 @@ module Wt
     end
 
     # The worktree that --worktree names, as Git or the registry spells it, and whether it is a
-    # usable linked worktree. A path that exists is compared after File.realpath, like the paths of
-    # Git; one that does not, as an absolute path. Compared as bytes: a name may not be valid UTF-8.
+    # usable linked worktree. The path is compared as a real path, like the paths of Git and of the
+    # registry (section 14, E36), and as bytes: a name may not be valid UTF-8.
     def target(argument, registered)
-      given = begin
-        File.realpath(argument)
-      rescue SystemCallError
-        File.expand_path(argument)
-      end
+      given = real_path(argument)
       shown = argument.dup.force_encoding(Encoding::UTF_8)
       main = @repository.main_worktree
       raise Error, "the main worktree has no pair: #{shown}" if same?(given, main)
@@ -117,6 +113,18 @@ module Wt
       return [pair.worktree, false] if pair
 
       raise Error, "not a linked worktree of #{main}: #{shown}"
+    end
+
+    # File.realpath of +path+. The directory of a removed worktree is gone: then the real path of
+    # the nearest directory above it that exists, followed by the rest of the path. A symbolic link
+    # on the way, or a "..", is resolved there as File.realpath does.
+    def real_path(path)
+      File.realpath(path)
+    rescue SystemCallError
+      parent = File.dirname(path)
+      raise if parent == path
+
+      File.expand_path(File.basename(path), real_path(parent))
     end
 
     def same?(path, other) = path.b == other.b
