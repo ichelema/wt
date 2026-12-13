@@ -370,6 +370,34 @@ class PostCheckoutTest < Minitest::Test
     assert_pair(tree)
   end
 
+  # core.hooksPath of one worktree (extensions.worktreeConfig): Git reads it, and resolves a relative
+  # value, in the worktree where the command runs; so do wt init and wt doctor (decision of the user
+  # of 2026-12-13). From the main worktree the hook of the common directory stays the one Git runs.
+  def test_a_hooks_path_of_one_worktree_is_read_where_wt_runs
+    write_file(@main, "memory/a.md", "a\n")
+    init
+    tree = add_worktree(@main, File.join(sandbox, "tree"), "--detach")
+    git(@main, "config", "extensions.worktreeConfig", "true")
+    git(tree, "config", "--worktree", "core.hooksPath", ".hooks")
+    file = File.join(tree, ".hooks", "post-checkout")
+
+    assert_includes init(tree), "core.hooksPath is set: wt did not write a hook. To attach new worktrees, add this line " \
+                                "to #{file} and make it executable:\n  #{LINE}\n"
+    refute_path_exists File.dirname(file)
+    code, out, = wt("doctor", dir: tree)
+
+    assert_equal 0, code, out
+    assert_includes out, "warning  hook: add this line to #{file} and make it executable: #{LINE}\n"
+    assert_includes wt("doctor", dir: @main)[1], "ok       hook: #{@hook}\n"
+    write_file(tree, ".hooks/post-checkout", "#!/bin/sh\n#{LINE}\n")
+    File.chmod(0o755, file)
+    other = File.join(sandbox, "other")
+
+    assert_equal 0, add(other, "--detach", dir: tree).first
+    assert_pair(other)
+    assert_includes wt("doctor", dir: tree)[1], "ok       hook: #{file}\n"
+  end
+
   def test_an_absolute_hooks_path_outside_the_repository_is_left_as_it_is
     global = FileUtils.mkdir_p(File.join(sandbox, "global-hooks")).first
     write_file(global, "pre-commit", "echo global\n")

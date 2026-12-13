@@ -124,10 +124,12 @@ module Wt
 
     def self.adapter_path(repository) = File.join(repository.state_dir, NAME)
 
-    # A relative core.hooksPath is read from the main worktree.
+    # Git reads core.hooksPath, and resolves a relative value, in the worktree where the command runs
+    # (section 14, E39): so does wt. Another worktree with its own core.hooksPath (git config
+    # --worktree) is not seen from here (decision of the user of 2026-12-13).
     def self.target(repository)
       dir = hooks_path(repository)
-      file = File.join(dir ? File.expand_path(dir, repository.main_worktree) : File.join(repository.git_common_dir, "hooks"), NAME)
+      file = File.join(dir ? File.expand_path(dir, repository.toplevel) : File.join(repository.git_common_dir, "hooks"), NAME)
       Target.new(file:, hooks_path: !dir.nil?, owned: !dir && !File.symlink?(File.dirname(file)))
     end
 
@@ -135,7 +137,7 @@ module Wt
 
     # The value of core.hooksPath, with "~" expanded by Git, or nil when it is not set.
     def self.hooks_path(repository)
-      result = repository.git("config", "--type=path", "--get", "core.hooksPath")
+      result = repository.git("config", "--type=path", "--get", "core.hooksPath", chdir: repository.toplevel)
       return result.stdout.delete_suffix("\n") if result.success?
       # Exit status 1: the key is not set.
       return if result.status == 1
