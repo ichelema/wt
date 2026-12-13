@@ -126,9 +126,13 @@ controllale di nuovo prima di usarle in una decisione.
 
 - Git 2.56.1. `flock` è in `/usr/bin/flock`.
 - Claude Code 2.1.346: i fatti provati sugli hook sono nelle sezioni 9 e 14 di `WT_PLAN.md`.
-- `litellm-bridge:reviewer` (review con un modello non-Claude) rifiuta `git fetch` e
-  `git worktree add` per le sue regole di sola lettura (visto il 2026-12-12): il worktree di review
-  va creato prima, detached allo SHA della PR, e il suo percorso va passato al reviewer. Con
+- `litellm-bridge:reviewer` (review con un modello non-Claude) rifiutava `git fetch` e
+  `git worktree add` (visto il 2026-12-12 e il 2026-12-13, la seconda volta senza nemmeno provare
+  i comandi): il prompt dell'agente in Trinity vietava ogni operazione Git che cambia stato, e GPT
+  lo metteva sopra l'eccezione scritta in `subagents/review.md`. Dal commit `d836add` di Trinity
+  l'eccezione è anche nel prompt dell'agente; vale dalle sessioni nuove, perché la mod
+  `litellm-bridge` legge il prompt all'avvio. Da provare con la prossima review GPT. Nel prompt
+  del reviewer non anticipare il rifiuto: il 2026-12-13 l'avviso gli ha offerto l'uscita. Con
   `context: fork` la skill `trinity:linear` ereditava l'alias LiteLLM del chiamante e l'API
   rispondeva 404: dal commit `d41e35e` di Trinity la skill ha `model: sonnet`.
 - `ruby -i -pe` con un errore nello script ha lasciato vuoto `lib/wt/pairs.rb` (2026-12-12):
