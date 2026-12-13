@@ -701,6 +701,28 @@ class StatusTest < Minitest::Test
     assert_equal [pair_id(tree)], registry.map { it["id"] }
   end
 
+  # A marker that wt cannot read leaves the pair of that worktree unverifiable, not missing, and an
+  # error of that pair only: the other pairs are simulated and synchronized (finding #5 of the
+  # review of PR #5).
+  def test_a_marker_that_cannot_be_read_is_an_error_of_its_pair_only
+    first, second = trees("first", "second")
+    synchronized
+    write_file(second, "memory/s.md", "second\n")
+    error = "[ERROR] #{first}: cannot read the marker of #{first}: Permission denied @ rb_sysopen - #{marker(first)}"
+    expected = [last_line(first, "ok"), error, last_line(second, "ok"), "[PENDING] #{second}: create memory/s.md"]
+    File.chmod(0o000, marker(first))
+    code, out, err = status
+    sync_code, sync_out, = wt("sync", "--all", dir: @main)
+    File.chmod(0o600, marker(first))
+
+    assert_equal [20, "wt: synchronization failed\n"], [code, err]
+    assert_equal expected, out.lines(chomp: true)
+    assert_equal 20, sync_code, sync_out
+    assert_includes sync_out, "#{error}\n"
+    assert_equal "second\n", File.read(File.join(@main, "memory/s.md"))
+    assert_equal "ok", results.fetch(pair_id(second))["outcome"]
+  end
+
   # A copy that a killed simulation left behind is removed by the next command, under the lock.
   def test_a_copy_left_behind_is_removed_by_status_and_by_sync
     tree = trees("tree").first

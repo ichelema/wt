@@ -119,7 +119,17 @@ module Wt
         worktrees.each { record_refusal(it, e) }
         raise
       end
-      resolved = worktrees.map { unreadable.key?(it) ? unreadable_report(it, unreadable[it]) : resolve(it, manifests) }
+      # A worktree that wt cannot read, or whose pair it cannot verify (an unreadable marker), is an
+      # error of its pair alone: the other pairs run.
+      resolved = worktrees.map do |worktree|
+        next unreadable_report(worktree, unreadable[worktree]) if unreadable.key?(worktree)
+
+        begin
+          resolve(worktree, manifests)
+        rescue Error => e
+          unreadable_report(worktree, e.message)
+        end
+      end
       unregistered, resolved = resolved.partition { it.is_a?(Unregistered) }
       targets = resolved.grep(Array)
       totals = {unregistered:, skipped: unusable.map(&:path), all: true}
@@ -213,7 +223,12 @@ module Wt
 
     # The report of a worktree whose shared files wt could not read: its pair, if any, is not run.
     def unreadable_report(worktree, message)
-      pair = @pairs.find(worktree)
+      pair = begin
+        @pairs.find(worktree)
+      rescue Error
+        # The pair cannot be verified: its result cannot be recorded either.
+        nil
+      end
       errors = [[nil, message]]
       @pairs.record(pair, outcome: "error", code: EXIT_ERROR, conflicts: [], errors:) if pair && !@dry_run
       PairReport.new(worktree:, id: pair&.id, registered: false, would_register: false, conflicts: [], errors:, pending: [])

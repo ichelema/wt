@@ -61,9 +61,13 @@ module Wt
           nil
         end
       end
-      current = current_pairs
+      current = current_pairs(registered)
       last = ->(id) { id && results&.[](id) }
-      entries = (live&.pairs || []).map { Entry.new(worktree: it.worktree, id: it.id, last: last.call(it.id), live: it) }
+      entries = (live&.pairs || []).map do |report|
+        # A pair that the simulation could not verify has no id in its report: the registry has it.
+        id = report.id || current.find { |_, worktree| same?(worktree, report.worktree) }&.first
+        Entry.new(worktree: report.worktree, id:, last: last.call(id), live: report)
+      end
       # A pair the simulation did not run keeps its last result: a refusal stopped every pair, or
       # D14 found files of its own in a worktree whose pair never saved a base.
       current.each do |id, worktree|
@@ -79,13 +83,15 @@ module Wt
       finish(entries:, unregistered: live&.unregistered || [], missing:, errors:, live:, results: !results.nil?)
     end
 
-    # The pairs whose worktree is the registered instance, by id, in the order of Git.
-    def current_pairs
+    # The pairs whose worktree is the registered instance, by id, in the order of Git. A pair whose
+    # marker wt cannot read is kept, from the registry: its worktree is there, only unverifiable,
+    # and the simulation reports the error.
+    def current_pairs(registered)
       @repository.linked_worktrees.select(&:usable?).filter_map do |worktree|
         pair = begin
           @pairs.find(worktree.path)
         rescue Error
-          nil
+          registered.find { same?(it.worktree, worktree.path) }
         end
         [pair.id, pair.worktree] if pair
       end.to_h
