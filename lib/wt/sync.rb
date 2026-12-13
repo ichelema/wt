@@ -77,7 +77,12 @@ module Wt
     def paths = @config.paths
 
     def one_pair(worktree)
-      manifests, = check([main, worktree])
+      manifests, = begin
+        check([main, worktree])
+      rescue Error => e
+        record_refusal(worktree, e)
+        raise
+      end
       target = resolve(worktree, manifests)
       return finish(pairs: [], unregistered: [target], skipped: []) if target.is_a?(Unregistered)
 
@@ -166,6 +171,19 @@ module Wt
         [root, manifest]
       end
       [manifests.to_h, unreadable]
+    end
+
+    # A check stopped the pair of +worktree+ before Unison: when the pair exists, that is its last
+    # result, as for a worktree that --all could not read (decision of the user of 2026-12-13).
+    def record_refusal(worktree, error)
+      pair = begin
+        @pairs.find(worktree)
+      rescue Error
+        nil
+      end
+      return unless pair && !@dry_run
+
+      @pairs.record(pair, outcome: "error", code: error.exit_code, conflicts: [], errors: [[nil, error.message]])
     end
 
     # The report of a worktree whose shared files wt could not read: its pair, if any, is not run.

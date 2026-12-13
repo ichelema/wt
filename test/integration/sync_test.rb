@@ -602,6 +602,20 @@ class SyncTest < Minitest::Test
     assert_empty registry
   end
 
+  # A check that stops the pair before Unison is the last result of the pair, as with --all: wt
+  # status must not show the success before it (decision of the user of 2026-12-13).
+  def test_an_error_before_unison_is_the_last_result_of_the_pair
+    synchronized("memory/a.md" => "a\n")
+    id = File.read(marker).chomp
+    git(@tree, "init", "-q", "memory/tool")
+
+    assert_equal 20, sync.first
+    result = results["pairs"][id]
+
+    assert_equal ["error", 20], result.values_at("outcome", "code")
+    assert_includes result["errors"].first["reason"], "is a Git repository inside a shared path"
+  end
+
   # With --json an error that stops wt before any pair is a JSON document too: a hook reads stdout.
   def test_json_prints_a_document_also_for_an_error_that_stops_wt
     File.write(File.join(@state, "config.yml"), "version: 1\npaths: [memory]\nlock_timeout_seconds: 0\n")
