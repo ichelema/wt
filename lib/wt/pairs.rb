@@ -39,6 +39,13 @@ module Wt
       pair(entry) if entry && marker(worktree) == "#{entry['id']}\n"
     end
 
+    # Whether a run of Unison with an exit status saved the archives of +pair+. Without them the
+    # next run is a first synchronization: a union with no base (section 14, E6d).
+    def synchronized?(pair)
+      entry = read.find { it["id"] == pair.id }
+      !entry.nil? && !(entry["archives"] || {}).empty?
+    end
+
     # Registers a new generation for +worktree+ and returns its pair. The writes go in this order:
     # the directory, the registry, the marker. A failed write takes back the directory and the
     # entry; an interruption leaves at most a directory that no entry names, never a generation

@@ -249,6 +249,33 @@ class SyncAllTest < Minitest::Test
     File.chmod(0o700, private) if private && File.exist?(private)
   end
 
+  # A pair registered and then stopped before its first run (a Ctrl-C of --all) has no base yet:
+  # its next run is still a union, so it gets the check of D14 and runs before the other pairs.
+  def test_a_pair_without_a_base_does_not_bring_back_a_deletion
+    existing, fresh = trees("existing", "fresh")
+    write_file(@main, "memory/x.md", "x\n")
+    write_file(@main, "memory/k.md", "k\n")
+    assert_equal 0, wt("sync", dir: existing).first
+    write_file(fresh, "memory/x.md", "x\n")
+    write_file(fresh, "memory/k.md", "k\n")
+    Wt::Pairs.new(Wt::Repository.discover(@main)).register(fresh)
+    File.delete(File.join(existing, "memory/k.md"))
+
+    code, out, err = wt("sync", "--all", dir: @main)
+
+    assert_equal [0, ""], [code, err], out
+    [@main, existing, fresh].each { assert_equal({ "memory" => :directory, "memory/x.md" => "x\n" }, files(it), it) }
+    # The same pair with a file of its own is left to wt attach and not touched.
+    other = trees("other").first
+    write_file(other, "memory/mine.md", "mine\n")
+    Wt::Pairs.new(Wt::Repository.discover(@main)).register(other)
+    code, out, = wt("sync", "--all", dir: @main)
+
+    assert_equal 10, code, out
+    assert_includes out, "[UNREGISTERED] #{other}: its shared files differ from the hub: memory/mine.md\n"
+    assert_equal ["mine.md"], Dir.children(File.join(other, "memory"))
+  end
+
   def test_the_passes_stop_at_max_passes_without_losing_data
     first, second = trees("first", "second")
     synchronized(first, second)

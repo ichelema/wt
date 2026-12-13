@@ -86,7 +86,7 @@ module Wt
       target = resolve(worktree, manifests)
       return finish(pairs: [], unregistered: [target], skipped: []) if target.is_a?(Unregistered)
 
-      report = target.is_a?(PairReport) ? target : sync_pair(*target)
+      report = target.is_a?(PairReport) ? target : sync_pair(*target.first(2))
       finish(pairs: [report], unregistered: [], skipped: [])
     end
 
@@ -101,15 +101,15 @@ module Wt
       unregistered, resolved = resolved.partition { it.is_a?(Unregistered) }
       targets = resolved.grep(Array)
       totals = { unregistered:, skipped: unusable.map(&:path), all: true }
-      # A new pair runs first: D14 compared its worktree with the hub as it is now, before another
-      # pair changes it. Its first run is a union with a worktree that has no file of its own, so
-      # the hub stays as it is; the next pass brings the changes of the other pairs, deletions too.
-      first = targets.select(&:last).to_h { |pair, registered| [pair.id, sync_pair(pair, registered)] }
+      # A pair without a base runs first: D14 compared its worktree with the hub as it is now, before
+      # another pair changes it. Its first run is a union with a worktree that has no file of its
+      # own, so the hub stays as it is; the next pass brings it the changes of the other pairs.
+      first = targets.select(&:last).to_h { |pair, registered, _| [pair.id, sync_pair(pair, registered)] }
       # In the order of Git; a simulation keeps the reports of the worktrees it would register.
       reports = resolved.map do |target|
         next target if target.is_a?(PairReport)
 
-        first.fetch(target.first.id) { sync_pair(*target) }
+        first.fetch(target.first.id) { sync_pair(*target.first(2)) }
       end
       return finish(**totals, pairs: reports) if @dry_run
 
@@ -121,7 +121,7 @@ module Wt
         break if passes >= @config.max_passes
 
         passes += 1
-        reports = targets.map { sync_pair(*it) }
+        reports = targets.map { sync_pair(*it.first(2)) }
       end
       finish(**totals, pairs: reports, passes:, state:)
     end
@@ -194,19 +194,21 @@ module Wt
       PairReport.new(worktree:, id: pair&.id, registered: false, would_register: false, conflicts: [], errors:, pending: [])
     end
 
-    # The pair of +worktree+, as [pair, registered]. A worktree without a pair is registered only
-    # when every shared file it holds is in the hub with the same content (D14); otherwise it comes
-    # back as Unregistered and is not touched. A simulation registers nothing: it comes back as the
-    # PairReport of what the registration would copy.
+    # The pair of +worktree+, as [pair, registered, without a base]. A worktree without a pair is
+    # registered only when every shared file it holds is in the hub as it is (D14); otherwise it
+    # comes back as Unregistered and is not touched. A pair that never saved archives (registered,
+    # then stopped before its first run) has no base either: it gets the same check. A simulation
+    # registers nothing: it comes back as the PairReport of what the registration would copy.
     def resolve(worktree, manifests)
       pair = @pairs.find(worktree)
-      return [pair, false] if pair
+      return [pair, false, false] if pair && @pairs.synchronized?(pair)
 
       divergent = divergent_paths(worktree, manifests.fetch(main), manifests.fetch(worktree))
       return Unregistered.new(worktree:, paths: divergent) if divergent.any?
+      return [pair, false, true] if pair
       return would_register(worktree, manifests) if @dry_run
 
-      [@pairs.register(worktree), true]
+      [@pairs.register(worktree), true, true]
     end
 
     # The shared entries of the worktree that are not in the hub as they are: type, content and
