@@ -14,12 +14,20 @@ module Wt
       Command.new("init", "", "Set up wt in this repository"),
       Command.new("doctor", "[--json]", "Check the dependencies, the configuration and the state"),
       Command.new("sync", "[--all] [--dry-run] [--json] [--quiet]", "Synchronize the shared files with the main worktree"),
+      Command.new("status", "[--worktree <path>] [--json] [--quiet]",
+        "Show the last results, the pending changes and the worktrees to attach"),
       Command.new("help", "[command]", "Show help for wt or for a command"),
       Command.new("version", "[--json]", "Show the version of wt")
     ].to_h { [it.name, it] }.freeze
 
     JSON_HELP = {"doctor" => "Print the checks as JSON", "sync" => "Print the result as JSON",
-                 "version" => "Print the version as JSON"}.freeze
+                 "status" => "Print the status as JSON", "version" => "Print the version as JSON"}.freeze
+
+    # The simulation compares every linked worktree with the main worktree, one pair at a time
+    # (decision of the user of 2026-12-13).
+    SIMULATION_NOTE = ["Pending changes are simulated one pair at a time, against the main worktree: two",
+      "linked worktrees that changed the same file show two pending updates, and the conflict",
+      "between them shows only in 'wt sync --all'."].freeze
 
     MAIN_USAGE = "wt <command> [options]"
 
@@ -86,8 +94,21 @@ module Wt
 
     def run_sync(args, options)
       no_arguments!(args)
-      report = begin
+      print_report(SyncReport, options) do
         Sync.new(all: options.fetch(:all, false), dry_run: options.fetch(:dry_run, false)).run
+      end
+    end
+
+    def run_status(args, options)
+      no_arguments!(args)
+      print_report(StatusReport, options) { Status.new(worktree: options[:worktree]).run }
+    end
+
+    # Prints the report that the block returns with +format+ (SyncReport, StatusReport), as lines or
+    # as JSON, and returns its exit code.
+    def print_report(format, options)
+      report = begin
+        yield
       rescue Error => e
         raise unless options[:json]
 
@@ -96,9 +117,9 @@ module Wt
         return e.exit_code
       end
       if options[:json]
-        @output.json(SyncReport.json(report))
+        @output.json(format.json(report))
       else
-        SyncReport.lines(report, quiet: options[:quiet]).each { @output.text(it) }
+        format.lines(report, quiet: options[:quiet]).each { @output.text(it) }
         @output.error(report.message) if report.message
       end
       report.code
@@ -127,10 +148,17 @@ module Wt
         if command&.name == "sync"
           p.on("--all", "Synchronize every worktree, until they converge") { options[:all] = true }
           p.on("--dry-run", "Show the pending changes without changing any file") { options[:dry_run] = true }
+        end
+        p.on("--worktree PATH", "Show only the pair of this linked worktree") { options[:worktree] = it } if command&.name == "status"
+        if %w[sync status].include?(command&.name)
           p.on("--quiet", "Show only conflicts and errors") { options[:quiet] = true }
         end
         p.on("--json", JSON_HELP[command.name]) { options[:json] = true } if JSON_HELP.key?(command&.name)
         p.on("-h", "--help", "Show this help") { options[:help] = true }
+        if %w[sync status].include?(command&.name)
+          p.separator ""
+          SIMULATION_NOTE.each { p.separator(it) }
+        end
         # OptionParser adds its own --help, --version and completion switches, which call exit.
         p.base.long.clear
       end

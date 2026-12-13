@@ -68,9 +68,10 @@ class HostilePathsTest < Minitest::Test
       code, out, err = wt_in(hostile, "sync")
 
       refute_match BACKTRACE, err
-      if hostile.refusal
+      refusal = hostile.refusal || hostile.unison_refusal
+      if refusal
         assert_equal [20, ""], [code, out]
-        assert_match(/\Awt: .*#{Regexp.escape(hostile.refusal)}.*\n\z/, err)
+        assert_match(/\Awt: .*#{Regexp.escape(refusal)}.*\n\z/, err)
       else
         assert_equal [0, ""], [code, err]
         assert_equal "a\n", File.read(File.join(hostile.dir, "memory/a.md"))
@@ -80,6 +81,15 @@ class HostilePathsTest < Minitest::Test
       report = JSON.parse(out.dup.force_encoding(Encoding::UTF_8))
 
       refute_match BACKTRACE, err
+      if hostile.unison_refusal
+        # The hub itself has a line break: no pair runs, and no worktree receives the file.
+        assert_equal [20, ""], [code, err]
+        assert_equal [false, 20], report.values_at("ok", "code")
+        assert_includes report["message"], hostile.unison_refusal
+        refute_path_exists File.join(hostile.dir, "memory")
+        return
+      end
+
       assert_equal [0, ""], [code, err]
       assert_equal [true, true, true], report.values_at("ok", "all", "converged")
       listed = git(hostile.main, "worktree", "list", "--porcelain", "-z").b.split("\0".b).grep(/\Aworktree /)

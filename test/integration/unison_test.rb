@@ -189,8 +189,7 @@ class UnisonTest < Minitest::Test
 
   # E23: Unison drops the white space at the end of a root and would synchronize another directory.
   def test_roots_with_hostile_names_work
-    ["root with space", "root è", "root\nbreak", "root\xE9", "space at the end ", "tab at the end\t",
-      "break at the end\n"].each_with_index do |name, index|
+    ["root with space", "root è", "root\xE9", "space at the end ", "tab at the end\t", "root\rreturn"].each_with_index do |name, index|
       base = File.join(sandbox, "case#{index}")
       hub = File.join(base, "hub")
       tree = File.join(base, name)
@@ -206,6 +205,26 @@ class UnisonTest < Minitest::Test
 
       assert_equal [["memory/b.md", "would create a file with nocreation or nocreationpartial set"]],
         sync(hub:, tree:, simulate: true).skipped, name.inspect
+    end
+  end
+
+  # E35: Unison keeps the name of a root only up to its line break in its archive, and starts from
+  # scratch at the next run. A root with a line break, anywhere in its path, never reaches Unison.
+  def test_roots_with_a_line_break_stop_before_unison
+    ["root\nbreak", "break at the end\n"].each_with_index do |name, index|
+      base = File.join(sandbox, "case#{index}")
+      write_file(File.join(base, "hub"), "memory/a.md", "a\n")
+      @pair = File.join(base, "pair")
+      FileUtils.mkdir_p(@pair)
+      [[File.join(base, "hub"), File.join(base, name)], [File.join(base, name), File.join(base, "hub")]].each do |hub, tree|
+        FileUtils.mkdir_p(tree)
+        error = assert_raises(Wt::Error, name.inspect) { sync(hub:, tree:) }
+
+        assert_equal 20, error.exit_code
+        assert_includes error.message, "#{File.join(base, name).gsub("\n", "\\n")}: wt does not synchronize a directory whose path contains a line break"
+        assert_empty Dir.children(@pair), "Unison ran"
+      end
+      refute_path_exists File.join(base, name, "memory")
     end
   end
 

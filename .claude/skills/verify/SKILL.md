@@ -170,7 +170,7 @@ ugrep -a -v '^ok  ' "$V/fase3.log"   # atteso: i titoli dei gruppi e la riga TOT
 | E | Conflitto (codice Unison 1), modifiche identiche, simulazione senza scritture |
 | F, G | T19: archivi spariti, corrotti o vuoti fermano con 20 prima di Unison; `confirmbigdel` non blocca la coppia |
 | H | Worktree ricreato sullo stesso percorso: generazione nuova, unione senza cancellazioni (E6c) |
-| I | Nomi di worktree con spazio, tabulazione o a capo finale, a capo nel nome, non UTF-8 (E23) |
+| I | Nomi di worktree con spazio o tabulazione finale, ritorno a capo nel nome, non UTF-8 (E23); con un a capo, finale o nel nome, rifiutati con 20 prima di Unison (E35) |
 | J | Errori di stato con 20 |
 | L | `wt sync` di una coppia: help, registrazione automatica, T03, T04, T05, `results.json`, T24 |
 | M | `--dry-run`: create, update e delete (E30), repliche e `results.json` invariati, JSON |
@@ -178,8 +178,10 @@ ugrep -a -v '^ok  ' "$V/fase3.log"   # atteso: i titoli dei gruppi e la riga TOT
 | O | Worktree non registrati: 10 con `wt attach`, registrazione da `--all` (T34) |
 | P | `--all`: T11 in due passate, `max_passes` con 11, `--json`, `--quiet`, conflitto con `--all` |
 | Q | Rifiuti con 20: T17 nel branch di un worktree, repository annidato, link; lock (11, attesa, T12); errori d'uso |
-| R | Senza locale: nomi non UTF-8 e con a capo, JSON con U+FFFD, worktree prunable, `GIT_DIR` ereditata, directory corrente cancellata |
+| R | Senza locale: nomi non UTF-8 sincronizzati e con a capo rifiutati nella sola loro coppia (E35), JSON con U+FFFD, worktree prunable, `GIT_DIR` ereditata, directory corrente cancellata |
 | S | Ctrl-C in tmux a metà di `wt sync --all` con 6000 file: 130, poi la sincronizzazione converge |
+| T | `wt status` (ICH-709): registrazione solo simulata, T22 (output, `.git/unison` e repliche invariati), modifiche in attesa poi propagate, conflitto della simulazione e dell'ultimo risultato, `--quiet`, `--worktree` (relativo, ripetuto, mancante, main, sconosciuto, senza valore), `--json` anche d'errore, worktree da registrare e mancanti, copia lasciata in `tmp/`, lock con 11, `GIT_DIR` ereditata, Ctrl-C in tmux durante la simulazione con 15000 file |
+| U | `wt sync --dry-run` con archivi veri invariati (E34); worktree con l'a capo nel nome come errore della sua coppia e hub con l'a capo rifiutato con 20 (ICH-724, E35) |
 | K | `HOME` di prova vuota e `~/.unison` invariato |
 
 ## Trappole

@@ -38,40 +38,57 @@ module Wt
     # other than 0.
     Report = Data.define(:main, :all, :dry_run, :pairs, :unregistered, :skipped, :passes, :converged, :code, :message)
 
-    def initialize(all: false, dry_run: false)
-      @all = all
-      @dry_run = dry_run
-    end
-
-    def run
+    # Runs the block under the lock with the repository and the configuration, both read again under
+    # it. The same lock for `wt sync` and `wt status`: neither reads the state while the other writes it.
+    # First it removes the copies that a killed simulation left: every command under the lock does.
+    def self.locked
       # Dir.pwd raises when the current directory was removed: it is read here, where the error is reported.
       dir = Dir.pwd
       repository = Repository.discover(dir)
       config = load_config(repository)
       Lock.hold(repository.lock_path, timeout: config.lock_timeout_seconds) do
         repository = Repository.discover(dir, runner: repository.runner)
-        @repository = repository
-        @config = load_config(repository)
-        @pairs = Pairs.new(repository)
-        if @all || repository.toplevel == repository.main_worktree
-          all_pairs
-        else
-          one_pair(repository.toplevel)
-        end
+        config = load_config(repository)
+        Pairs.new(repository).remove_copies
+        yield repository, config
       end
-    rescue SystemCallError => e
-      raise Error, "cannot synchronize: #{e.message}"
     end
 
-    private
-
-    def load_config(repository)
+    def self.load_config(repository)
       unless File.file?(repository.config_path)
         raise Error, "wt is not initialized in this repository: run 'wt init'"
       end
 
       Config.load(repository.config_path)
     end
+
+    private_class_method :load_config
+
+    # +worktree+ names the one pair to run, whatever the current directory is (`wt status --worktree`).
+    def initialize(all: false, dry_run: false, worktree: nil)
+      @all = all
+      @dry_run = dry_run
+      @worktree = worktree
+    end
+
+    def run
+      Sync.locked { |repository, config| run_locked(repository, config) }
+    rescue SystemCallError => e
+      raise Error, "cannot synchronize: #{e.message}"
+    end
+
+    # The work of #run, for a caller that already holds the lock.
+    def run_locked(repository, config)
+      @repository = repository
+      @config = config
+      @pairs = Pairs.new(repository)
+      if @worktree then one_pair(@worktree)
+      elsif @all || repository.toplevel == repository.main_worktree then all_pairs
+      else one_pair(repository.toplevel)
+      end
+    end
+
+    private
 
     def main = @repository.main_worktree
 
@@ -104,7 +121,17 @@ module Wt
         worktrees.each { record_refusal(it, e) }
         raise
       end
-      resolved = worktrees.map { unreadable.key?(it) ? unreadable_report(it, unreadable[it]) : resolve(it, manifests) }
+      # A worktree that wt cannot read, or whose pair it cannot verify (an unreadable marker), is an
+      # error of its pair alone: the other pairs run.
+      resolved = worktrees.map do |worktree|
+        next unreadable_report(worktree, unreadable[worktree]) if unreadable.key?(worktree)
+
+        begin
+          resolve(worktree, manifests)
+        rescue Error => e
+          unreadable_report(worktree, e.message)
+        end
+      end
       unregistered, resolved = resolved.partition { it.is_a?(Unregistered) }
       targets = resolved.grep(Array)
       totals = {unregistered:, skipped: unusable.map(&:path), all: true}
@@ -155,14 +182,17 @@ module Wt
     end
 
     # The checks before any write (sections 4 and 8): the rules of the allowlist in every replica,
-    # and no Git repository inside a shared path (decision of the user of 2026-12-13). Returns the
-    # manifests of the replicas by root, and the message of every linked worktree that wt could not
-    # read: with +isolate+ that is an error of its pair alone, the hub is always everybody's.
+    # no line break in the path of a replica, which Unison cannot keep in its archives (section 14,
+    # E35), and no Git repository inside a shared path (decisions of the user of 2026-12-13).
+    # Returns the manifests of the replicas by root, and the message of every linked worktree that
+    # wt could not read or cannot synchronize: with +isolate+ that is an error of its pair alone,
+    # the hub is always everybody's.
     def check(replicas, isolate: false)
       Allowlist.validate!(paths, @repository, replicas:)
       unreadable = {}
       manifests = replicas.filter_map do |root|
         manifest = begin
+          Unison.check_root(root)
           Manifest.of(root, paths)
         rescue Error => e
           raise unless isolate && root != main
@@ -195,7 +225,12 @@ module Wt
 
     # The report of a worktree whose shared files wt could not read: its pair, if any, is not run.
     def unreadable_report(worktree, message)
-      pair = @pairs.find(worktree)
+      pair = begin
+        @pairs.find(worktree)
+      rescue Error
+        # The pair cannot be verified: its result cannot be recorded either.
+        nil
+      end
       errors = [[nil, message]]
       @pairs.record(pair, outcome: "error", code: EXIT_ERROR, conflicts: [], errors:) if pair && !@dry_run
       PairReport.new(worktree:, id: pair&.id, registered: false, would_register: false, conflicts: [], errors:, pending: [])
@@ -241,11 +276,17 @@ module Wt
       false
     end
 
-    # The files the hub would copy into a worktree that a simulation found ready to register.
+    # The entries the hub would copy into a worktree that a simulation found ready to register. A
+    # directory is listed only when nothing is below it: the entries below one say it already.
     def would_register(worktree, manifests)
       hub = manifests.fetch(main)
       tree = manifests.fetch(worktree)
-      pending = hub.filter_map { |path, entry| [utf8(path), "create"] unless entry == ["directory"] || tree.key?(path) }
+      parents = hub.keys.to_h { [File.dirname(it), true] }
+      pending = hub.filter_map do |path, entry|
+        next if tree.key?(path) || (entry == ["directory"] && parents.key?(path))
+
+        [utf8(path), "create"]
+      end
       PairReport.new(worktree:, id: nil, registered: false, would_register: true, conflicts: [], errors: [], pending:)
     end
 

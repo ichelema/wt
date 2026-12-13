@@ -63,6 +63,21 @@ class CLITest < Minitest::Test
     assert_includes wt("doctor", "--help")[1], "--json"
   end
 
+  # The simulation compares one pair at a time: the help of both commands says where a conflict
+  # between two linked worktrees shows (decision of the user of 2026-12-13).
+  def test_help_for_status_and_sync_shows_the_options_and_the_limit_of_the_simulation
+    code, out, err = wt("help", "status")
+
+    assert_equal [0, ""], [code, err]
+    assert_includes out, "Usage: wt status [--worktree <path>] [--json] [--quiet]\n"
+    %w[--worktree --json --quiet].each { assert_includes out, it }
+    assert_match(/^  status \[--worktree <path>\] \[--json\] \[--quiet\] +Show the last results/, wt("help")[1])
+    [out, wt("help", "sync")[1]].each do |help|
+      assert_includes help, "linked worktrees that changed the same file show two pending updates, and the conflict\n" \
+                            "between them shows only in 'wt sync --all'.\n"
+    end
+  end
+
   def test_missing_command_prints_the_usage_on_stderr
     assert_usage_error [], "missing command"
     assert_includes wt.last, "Usage: wt <command> [options]"

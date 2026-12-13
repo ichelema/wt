@@ -499,6 +499,23 @@ class SyncAllTest < Minitest::Test
     assert_equal ["hub\n", "a plain directory\n"], [first, locked].map { File.read(File.join(it, "memory/a.md")) }
   end
 
+  # E35: a linked worktree with a line break in its path is an error of its own pair, before any
+  # write: it is not registered, and the other pairs are synchronized.
+  def test_a_worktree_with_a_line_break_in_its_path_is_an_error_of_its_pair_only
+    first = trees("first").first
+    broken = add_worktree(@main, File.join(sandbox, "linked\ntree"), "--detach")
+    write_file(@main, "memory/a.md", "a\n")
+
+    code, out, err = wt("sync", "--all", dir: @main)
+
+    assert_equal [20, "wt: synchronization failed\n"], [code, err]
+    assert_includes out, "#{broken.gsub("\n", "\\n")}: wt does not synchronize a directory whose path contains a line break"
+    assert_equal "a\n", File.read(File.join(first, "memory/a.md"))
+    refute_path_exists File.join(broken, "memory")
+    refute_path_exists marker(broken)
+    assert_equal [first], registry["pairs"].map { it["worktree"].unpack1("m0").force_encoding(Encoding::UTF_8) }
+  end
+
   # One pass: the file of the second worktree is pending for the hub, not for the first worktree.
   def test_dry_run_all_shows_one_pass_and_changes_nothing
     first, second = trees("first", "second")
@@ -506,8 +523,10 @@ class SyncAllTest < Minitest::Test
     clean = add_worktree(@main, File.join(sandbox, "clean"), "--detach")
     write_file(@main, "memory/new.md", "new\n")
     write_file(second, "memory/second.md", "second\n")
-    # A simulation rewrites the archives and their fingerprint (E22), never the pairs and the results.
-    unchanged = -> { [shared(@main, first, second, clean), registry["pairs"].map { it.slice("id", "worktree") }, results] }
+    # A simulation runs on copies of the archives (E34): the replicas, the archives with their dates,
+    # the registry with their fingerprint and the results stay as they are; no copy is left.
+    archives = -> { Dir.glob(File.join(@state, "pairs", "*", "ar*")).sort.to_h { [it, [File.binread(it), File.mtime(it)]] } }
+    unchanged = -> { [shared(@main, first, second, clean), archives.call, registry, results, File.exist?(File.join(@state, "tmp"))] }
     before = unchanged.call
 
     code, out, err = wt("sync", "--all", "--dry-run", dir: @main)

@@ -199,11 +199,18 @@ class PairsTest < Minitest::Test
     assert_equal 2, archives.size
     assert(archives.keys.all? { it.match?(ARCHIVE) })
     assert_equal "a\n", File.read(File.join(@tree, "memory/a.md"))
-    # Every run rewrites the archives, simulation included (E22): the next run still passes the check.
+    # A simulation runs on a copy of the archives (E34): the archives, their dates, their fingerprint
+    # and the registry stay as they are, the copy is gone, and the next run passes the check.
     write_file(@main, "memory/a.md", "b\n")
+    base = -> { [Dir.children(pair.dir).grep(ARCHIVE).sort.map { [File.binread(File.join(pair.dir, it)), File.mtime(File.join(pair.dir, it))] }, registry] }
+    before = base.call
     simulated = pairs.synchronize(pair, paths: ["memory"], simulate: true)
 
     assert_equal [1, "a\n"], [simulated.status, File.read(File.join(@tree, "memory/a.md"))]
+    assert_equal ["memory/a.md (would update a file with noupdate or noupdatepartial set)"],
+      simulated.skipped.map { |path, reason| "#{path} (#{reason})" }
+    assert_equal before, base.call
+    refute_path_exists File.join(@state, "tmp")
     assert pairs.synchronize(pair, paths: ["memory"]).success?
     assert_equal "b\n", File.read(File.join(@tree, "memory/a.md"))
   end
@@ -214,6 +221,39 @@ class PairsTest < Minitest::Test
     Dir.children(pair.dir).grep(ARCHIVE).each { File.delete(File.join(pair.dir, it)) }
 
     assert_recovery_needed(pair)
+  end
+
+  # A simulation that cannot copy the archives is an error of wt, before Unison, with no copy left.
+  def test_a_simulation_that_cannot_copy_the_archives_stops_before_unison
+    pair = synchronized_pair_with_a_pending_deletion
+    log = File.read(File.join(pair.dir, "unison.log"))
+    File.chmod(0o300, pair.dir)
+    error = assert_raises(Wt::Error) { pairs.synchronize(pair, paths: ["memory"], simulate: true) }
+    File.chmod(0o700, pair.dir)
+
+    assert_equal 20, error.exit_code
+    assert_includes error.message, "pair #{pair.id} (#{@tree}): cannot copy the archives for the simulation: "
+    assert_equal log, File.read(File.join(pair.dir, "unison.log")), "Unison ran"
+    refute_path_exists File.join(@state, "tmp")
+  end
+
+  # E35: Unison keeps the name of a root only up to its line break in the header of an archive, and
+  # at the next run deletes the archive and starts from scratch: a deletion would come back.
+  def test_a_root_with_a_line_break_is_refused_before_unison
+    tree = add_worktree(@main, File.join(sandbox, "linked\ntree"), "--detach")
+    write_file(@main, "memory/a.md", "a\n")
+    pair = pairs.register(tree)
+
+    [false, true].each do |simulate|
+      error = assert_raises(Wt::Error) { pairs.synchronize(pair, paths: ["memory"], simulate:) }
+
+      assert_equal 20, error.exit_code
+      assert_equal "#{pair.worktree.gsub("\n", "\\n")}: wt does not synchronize a directory whose path contains a line break " \
+                   "(Unison would lose its archives at every run)", error.message
+      refute_path_exists File.join(tree, "memory")
+      assert_equal %w[backup], Dir.children(pair.dir), "Unison ran"
+      assert_nil registry["pairs"].first["archives"]
+    end
   end
 
   # T19 and E21: an archive with other bytes is thrown away by Unison with exit status 0.
@@ -474,7 +514,7 @@ class PairsTest < Minitest::Test
     puts pair.id
   RUBY
 
-  %i[non_ascii not_utf8 space_and_newline].each do |name|
+  %i[non_ascii not_utf8 space].each do |name|
     define_method(:"test_the_engine_without_locale_and_with_inherited_git_variables_in_the_#{name}_case") do
       hostile = hostile_case(name)
       assert_equal 0, wt("init", dir: hostile.main).first
@@ -506,6 +546,14 @@ class PairsTest < Minitest::Test
       pair = registry.register(tree)
 
       assert_equal pair, registry.find(tree)
+      if hostile.unison_refusal
+        error = assert_raises(Wt::Error) { registry.synchronize(pair, paths: ["memory"]) }
+
+        assert_includes error.message, hostile.unison_refusal
+        refute_path_exists File.join(tree, "memory")
+        next
+      end
+
       assert registry.synchronize(pair, paths: ["memory"]).success?
       assert_equal "a\n", File.read(File.join(tree, "memory/a.md"))
     end
@@ -523,14 +571,20 @@ class PairsTest < Minitest::Test
     pair
   end
 
+  # The simulation checks the fingerprint of its copy of the archives (E34): it stops as well, and
+  # leaves no copy behind. Making and removing the copy changes only the date of .git/unison.
   def assert_recovery_needed(pair)
     log = File.join(pair.dir, "unison.log")
-    before = [snapshot(@main), snapshot(@tree), (File.read(log) if File.exist?(log))]
-    error = assert_raises(Wt::Error) { pairs.synchronize(pair, paths: ["memory"]) }
+    state = ->(simulate) { [simulate ? snapshot(@main).except(".git/unison") : snapshot(@main), snapshot(@tree), (File.read(log) if File.exist?(log))] }
+    [false, true].each do |simulate|
+      before = state.call(simulate)
+      error = assert_raises(Wt::Error) { pairs.synchronize(pair, paths: ["memory"], simulate:) }
 
-    assert_equal 20, error.exit_code
-    assert_includes error.message, "recovery needed"
-    assert_equal before, [snapshot(@main), snapshot(@tree), (File.read(log) if File.exist?(log))], "Unison ran"
-    refute_path_exists File.join(@tree, "memory/gone.md")
+      assert_equal 20, error.exit_code
+      assert_includes error.message, "recovery needed"
+      assert_equal before, state.call(simulate), "Unison ran"
+      refute_path_exists File.join(@tree, "memory/gone.md")
+      refute_path_exists File.join(@state, "tmp")
+    end
   end
 end
