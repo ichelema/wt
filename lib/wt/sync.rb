@@ -202,19 +202,27 @@ module Wt
       pair = @pairs.find(worktree)
       return [pair, false] if pair
 
-      divergent = divergent_paths(manifests.fetch(main), manifests.fetch(worktree))
+      divergent = divergent_paths(worktree, manifests.fetch(main), manifests.fetch(worktree))
       return Unregistered.new(worktree:, paths: divergent) if divergent.any?
       return would_register(worktree, manifests) if @dry_run
 
       [@pairs.register(worktree), true]
     end
 
-    # The shared entries of the worktree that are not in the hub as they are. A directory that the
-    # hub does not have is not a difference: what it holds is checked on its own.
-    def divergent_paths(hub, tree)
+    # The shared entries of the worktree that are not in the hub as they are: type, content and
+    # permissions, which Unison compares too (section 14, E32; decision of the user of 2026-12-13).
+    # A directory that the hub does not have is not a difference: what it holds is checked on its own.
+    def divergent_paths(worktree, hub, tree)
       tree.filter_map do |path, entry|
-        utf8(path) unless hub[path] == entry || (entry == ["directory"] && !hub.key?(path))
+        same = hub[path] == entry && same_permissions?(worktree, path)
+        utf8(path) unless same || (entry == ["directory"] && !hub.key?(path))
       end
+    end
+
+    def same_permissions?(worktree, path)
+      [main, worktree].map { File.lstat(File.join(it.b, path)).mode & 0o7777 }.uniq.size == 1
+    rescue SystemCallError
+      false
     end
 
     # The files the hub would copy into a worktree that a simulation found ready to register.

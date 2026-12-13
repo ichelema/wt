@@ -479,6 +479,14 @@ class SyncTest < Minitest::Test
     assert_equal tree, shell.force_encoding(Encoding::UTF_8)
   end
 
+  # D14 compares the permissions too: Unison would see a conflict of properties on every run.
+  def test_a_worktree_with_a_copy_that_has_other_permissions_is_not_registered
+    write_files({ "memory/a.md" => "a\n" }, @main, @tree)
+    File.chmod(0o600, File.join(@tree, "memory/a.md"))
+    File.chmod(0o644, File.join(@main, "memory/a.md"))
+    assert_unregistered("memory/a.md")
+  end
+
   def test_dry_run_on_a_clean_worktree_without_a_pair_registers_nothing
     write_files({ "CLAUDE.md" => "rules\n", "memory/a.md" => "a\n" }, @main)
     hub = shared(@main)

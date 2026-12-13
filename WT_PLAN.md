@@ -408,7 +408,7 @@ Nel progetto di riferimento i comandi del workflow creano i worktree con `git wo
 
 Un worktree che Git elenca può non avere una coppia: `wt init` è arrivato dopo la sua creazione, l'hook `post-checkout` non è partito (per esempio con `--no-checkout`), oppure lo ha creato Claude Code (sezione 9). Regola di `wt sync --all` (decisione dell'utente del 2026-12-12, sezione 16):
 
-- **Registrazione automatica**: se ogni file condiviso presente nel worktree esiste anche nell'hub con lo stesso contenuto, `wt` registra una generazione nuova e sincronizza. Un worktree senza file condivisi rientra in questo caso: riceve le copie dall'hub.
+- **Registrazione automatica**: se ogni file condiviso presente nel worktree esiste anche nell'hub con lo stesso contenuto e gli stessi permessi (decisione dell'utente del 2026-12-13: Unison confronta anche i permessi, prova E32), `wt` registra una generazione nuova e sincronizza. Un worktree senza file condivisi rientra in questo caso: riceve le copie dall'hub.
 - **Registrazione esplicita**: se il worktree contiene un file condiviso diverso da quello dell'hub, oppure assente nell'hub, `wt` non lo registra e non lo tocca. Lo segnala nell'output e in `wt list`, con il comando da eseguire: `wt attach <path>`. `wt attach` applica la regola di unione, quindi i file diversi diventano conflitti.
 
 Un worktree segnalato in questo modo non rende fallita la sincronizzazione delle altre coppie: `wt sync --all` le sincronizza, poi esce con 10. Anche `wt sync` in quel worktree esce con 10 (decisione dell'utente del 2026-12-13): i dati sono al sicuro e serve un'azione dell'agente; un codice diverso da 0 fa bloccare all'hook la rimozione del worktree (sezione 9).
