@@ -32,6 +32,10 @@ progetto in [memory/indice.md](memory/indice.md).
    /trinity:workflow:1_create-worktree master ICH-709
    ```
 
+   Il lotto 3c è il primo con le regole di Trinity del 2026-12-13 (`memory/decisioni.md`):
+   invarianti e casi nel piano, con `deep-reasoner`; quattro righe in ogni fix; review mirata
+   con `since=`.
+
 3. Punti lasciati dal lotto 3b per ICH-709, da mettere nel piano di `2_work-issue`:
    - `wt status` legge `.git/unison/state/results.json`, scritto da `Pairs#record`: per coppia
      `worktree` (Base64), `time`, `outcome` (`ok`, `conflict`, `error`), `code` (0, 10, 20),
