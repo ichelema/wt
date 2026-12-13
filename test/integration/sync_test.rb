@@ -2,6 +2,7 @@
 
 require "test_helper"
 require "json"
+require "open3"
 require "shellwords"
 require_relative "../support/git_sandbox"
 require_relative "../support/wt_command"
@@ -459,6 +460,23 @@ class SyncTest < Minitest::Test
     write_files({ "memory/a.md" => "a\n" }, @main, @tree)
     write_file(@tree, "memory/only.md", "only in the worktree\n")
     assert_unregistered("memory/only.md")
+  end
+
+  # The action is a command to copy into a shell: a shell must get back the path, also when it is
+  # not ASCII, in the text and in the JSON document.
+  def test_the_attach_command_gives_back_a_path_that_is_not_ascii
+    tree = add_worktree(@main, File.join(sandbox, "università è"), "--detach")
+    write_file(tree, "memory/only.md", "only in the worktree\n")
+
+    status, stdout, = wt("sync", dir: tree)
+    action = stdout.lines(chomp: true).grep(/\A  action: /).first.to_s.delete_prefix("  action: ")
+    _, json, = wt("sync", "--json", dir: tree)
+
+    assert_equal 10, status, stdout
+    assert_equal action, JSON.parse(json)["unregistered"].first["action"]
+    shell, = Open3.capture2("/bin/sh", "-c", "printf %s #{action.delete_prefix('wt attach ')}")
+
+    assert_equal tree, shell.force_encoding(Encoding::UTF_8)
   end
 
   def test_dry_run_on_a_clean_worktree_without_a_pair_registers_nothing

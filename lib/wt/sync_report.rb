@@ -61,9 +61,14 @@ module Wt
       worktree.b.start_with?(prefix) ? worktree.b.delete_prefix(prefix).force_encoding(worktree.encoding) : worktree
     end
 
-    # `wt attach` comes with phase 4 (WT_PLAN.md, section 3).
-    # Escaped as bytes: a name may not be valid UTF-8.
-    def self.attach(entry) = "wt attach #{Shellwords.escape(entry.worktree.b).force_encoding(Encoding::UTF_8)}"
+    # `wt attach` comes with phase 4 (WT_PLAN.md, section 3). A UTF-8 name is escaped by characters:
+    # by bytes, "è" would become two escaped bytes that are not valid UTF-8. Only a name that is not
+    # valid UTF-8 is escaped by bytes.
+    def self.attach(entry)
+      path = entry.worktree
+      escaped = path.valid_encoding? ? Shellwords.escape(path) : Shellwords.escape(path.b).force_encoding(Encoding::UTF_8)
+      "wt attach #{escaped}"
+    end
 
     private_class_method :pair_lines, :name, :attach
   end
