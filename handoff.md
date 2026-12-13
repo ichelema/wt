@@ -25,7 +25,8 @@ progetto in [memory/indice.md](memory/indice.md).
 - In Backlog, milestone «6 — Consolidamento MVP»: ICH-703, ICH-704 e ICH-723 (bit setgid nel
   controllo D14, trovato nel piano del lotto 3c).
 - Hindsight: bank `wt`. Retain del lotto 3c fatto il 2026-12-13 (operazione
-  `6e30f339-5177-4033-ad48-99d66299e9dd`).
+  `6e30f339-5177-4033-ad48-99d66299e9dd`); retain della creazione delle issue della fase 4 fatto
+  il 2026-12-13 (operazione `0a6ee0fa-8724-4db4-9d05-f65b9433893c`).
 
 ## Prossimo passo
 
