@@ -30,9 +30,7 @@ module Wt
             errors: (live&.errors || []).map { |path, reason| {path:, reason:} }
           }
         end,
-        unregistered: report.unregistered.map do
-          {worktree: it.worktree, paths: it.paths, permissions: it.permissions, action: SyncReport.attach(it)}
-        end,
+        unregistered: report.unregistered.map { SyncReport.unregistered_json(it) },
         missing: report.missing.map { {worktree: it.worktree, id: it.id, last: last_json(it.last)} }
       }
     end

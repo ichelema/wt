@@ -30,9 +30,7 @@ module Wt
             pending: pair.pending.map { |path, change| {path:, change:} }
           }
         end,
-        unregistered: report.unregistered.map do
-          {worktree: it.worktree, paths: it.paths, permissions: it.permissions, action: attach(it)}
-        end,
+        unregistered: report.unregistered.map { unregistered_json(it) },
         skipped: report.skipped.map { {worktree: it, reason: "missing or prunable worktree"} }
       }
     end
@@ -65,6 +63,10 @@ module Wt
       end
     end
 
+    def self.unregistered_json(entry)
+      {worktree: entry.worktree, paths: entry.paths, permissions: entry.permissions, action: attach(entry)}
+    end
+
     # Below the main worktree the short name is enough; elsewhere only the full path says where.
     def self.short_name(report, worktree)
       prefix = "#{report.main}/".b
@@ -79,5 +81,7 @@ module Wt
       escaped = path.valid_encoding? ? Shellwords.escape(path) : Shellwords.escape(path.b).force_encoding(Encoding::UTF_8)
       "wt attach #{escaped}"
     end
+
+    private_class_method :attach
   end
 end
