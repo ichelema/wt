@@ -1,0 +1,42 @@
+# .rubocop.yml
+
+# We want Exclude directives from different
+# config files to get merged, not overwritten
+inherit_mode:
+  merge:
+    - Exclude
+
+plugins:
+  # Performance cops are bundled with Standard
+  - rubocop-performance
+  - rubocop-thread_safety
+
+require:
+  # Standard's config uses this custom cop,
+  # so it must be loaded
+  - standard
+
+inherit_gem:
+  standard: config/base.yml
+
+inherit_from: .rubocop_todo.yml
+
+AllCops:
+  Exclude:
+    - 'vendor/**/*'
+    - '.git/**/*'
+    - '.vscode/**/*'
+    - 'coverage/**/*'
+  TargetRubyVersion: 4.0
+  NewCops: enable
+
+Layout/EndOfLine:
+  Enabled: false
+
+# Standard turns this cop off: without it nothing
+# checks that the rubocop:disable comments are still needed
+Lint/RedundantCopDisableDirective:
+  Enabled: true
+
+Style/Documentation:
+  Enabled: false

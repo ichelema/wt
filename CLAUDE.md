@@ -121,22 +121,23 @@ il nome del worktree (`<prefisso>+<ID-numeri>`).
 - **Verify**: lo script delle prove di una fase nasce in `.claude/skills/verify/fase<N>.sh`, nel
   worktree del lotto, ed entra nella PR. Riesegui a ogni verify anche gli script delle fasi
   precedenti.
-- **Prima della PR e dopo ogni round di fix della review**: la suite completa dei test passa. Il
-  comando nasce con il `Rakefile` nella fase 1: scrivilo in [memory/ambiente.md](memory/ambiente.md)
-  quando esiste. Il progetto non ha ancora una CI: quando una issue la aggiunge, aggiorna questa
-  regola e la regola «Merge».
+- **Prima della PR e dopo ogni round di fix della review**: la suite completa dei test passa e
+  RuboCop non trova offense: i comandi sono in [memory/ambiente.md](memory/ambiente.md).
+  `.rubocop_todo.yml` congela le offense che c'erano quando RuboCop è entrato nel progetto: non
+  rigenerarlo per far passare codice nuovo, correggi le offense. Il progetto non ha ancora una
+  CI: quando una issue la aggiunge, aggiorna questa regola e la regola «Merge».
 - **Unison**: non eseguire mai `unison` senza la variabile `UNISON`: `~/.unison` contiene archivi
   dell'utente. Se una dipendenza non offre quello che serve, documenta il limite e fallisci in
   sicurezza: non inventare opzioni.
-- **Ruby**: Ruby 4.0.7 di mise. Nessuna gem a runtime; `minitest` e `rake` stanno nel `Gemfile`.
+- **Ruby**: Ruby 4.0.7 di mise. Nessuna gem a runtime; `minitest`, `rake` e RuboCop stanno nel `Gemfile`.
   Prima di usare una libreria nuova controlla se è una default gem
   ([memory/ambiente.md](memory/ambiente.md)).
 - **Commit**: un commit per issue, Conventional Commits in inglese con scope.
 - **PR**: titolo e corpo in inglese. Nel corpo scrivi `Fixes ICH-<n>` per ogni issue che la PR
   risolve, ognuno sulla sua riga. Non citare issue fuori dal lotto. Dopo ogni evento della PR
   controlla lo stato delle issue in Linear.
-- **Merge**: chiedi il merge all'utente solo quando valgono tre condizioni: suite verde sull'ultimo
-  commit della PR, nessun `FAIL` o `BLOCKED` aperto del verify, nessun finding BLOCKER o HIGH
+- **Merge**: chiedi il merge all'utente solo quando valgono tre condizioni: suite verde e RuboCop
+  pulito sull'ultimo commit della PR, nessun `FAIL` o `BLOCKED` aperto del verify, nessun finding BLOCKER o HIGH
   aperto della review. Il merge lo esegue l'utente: `gh pr merge <n> --merge`.
 - **Review**: `4_review-fix-loop` crea le issue dei finding residui senza chiedere: in questo
   progetto chiedi prima la conferma all'utente. Un difetto nuovo trovato in review diventa una
