@@ -75,7 +75,7 @@ expect "exclude: /notes.md aggiunta una volta" test "$(grep -c '^/notes.md$' "$X
 check "doctor dal main" 0 "ok       exclude: $REAL/repo/.git/info/exclude" "$R" doctor
 check "doctor dal worktree" 0 "ok       repository: main worktree $REAL/repo, Git directory $REAL/repo/.git" "$F" doctor
 ( cd "$R" && wtenv wt doctor --json ) > "$V/doctor.json" 2>/dev/null
-expect "doctor --json letto da un parser" "$RB/ruby" -rjson -e 'd = JSON.parse(File.read(ARGV[0])); exit(d["ok"] == true && d["checks"].map { |c| c["name"] } == %w[ruby git unison repository state config exclude] && d["checks"].all? { |c| c["status"] == "ok" } ? 0 : 1)' "$V/doctor.json"
+expect "doctor --json letto da un parser" "$RB/ruby" -rjson -e 'd = JSON.parse(File.read(ARGV[0])); exit(d["ok"] == true && d["checks"].map { |c| c["name"] } == %w[ruby git unison repository state config exclude hook] && d["checks"].all? { |c| c["status"] == "ok" } ? 0 : 1)' "$V/doctor.json"
 check "doctor --json due volte" 0 '"ok":true' "$R" doctor --json --json
 
 section "C. errori"

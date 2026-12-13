@@ -184,6 +184,32 @@ ugrep -a -v '^ok  ' "$V/fase3.log"   # atteso: i titoli dei gruppi e la riga TOT
 | U | `wt sync --dry-run` con archivi veri invariati (E34); worktree con l'a capo nel nome come errore della sua coppia e hub con l'a capo rifiutato con 20 (ICH-724, E35) |
 | K | `HOME` di prova vuota e `~/.unison` invariato |
 
+## 7. Prove della fase 4: lo script `fase4.sh`
+
+`fase4.sh` prova `wt attach` e l'hook Git `post-checkout` sulla gem installata. I comandi `git` che
+devono avviare l'hook girano con l'ambiente di `env -i` e con la cartella `bin` della gem nel
+`PATH`, come in una sessione dove `wt` è installato. Gli script delle fasi 2 e 3 creano invece i
+worktree con `-c core.hooksPath=/dev/null`, così le loro prove restano quelle di prima. Si esegue
+sulla stessa installazione, in una cartella `$V` senza `f4/`:
+
+```bash
+bash .claude/skills/verify/fase4.sh "$V" "$RB" > "$V/fase4.log" 2>&1
+ugrep -a -v '^ok  ' "$V/fase4.log"   # atteso: i titoli dei gruppi e la riga TOTALE senza problemi
+```
+
+| Gruppo | Che cosa prova |
+|---|---|
+| A | CLI di `wt attach`: help, uso, errori d'uso con 64, main worktree senza `wt init` |
+| B | `wt init` installa l'hook (0755) e l'adattatore (0600); secondo `wt init` invariato; `wt doctor` ok |
+| C | T27 e T02: `git worktree add` con branch e `--detach` registra; switch nel main e nel worktree, orfano nel main, `--no-checkout`, `checkout -- file` non avviano `wt` |
+| D | `wt attach` esplicito: il comando stampato da `wt sync --all` eseguito da `sh`, unione con conflitto, idempotenza, rifiuti con 20 |
+| E | Recovery: `wt sync`, `--all` e `status` restano a 20 con il comando; `wt attach` fa l'unione pura |
+| F | `wt attach` fallito dall'hook (20, `wt` fuori dal `PATH`, lock con 11): `git worktree add` esce con 0 |
+| G | Hook di altri, `core.hooksPath` tracciato, riga in fondo a un hook `sh -e` senza `wt init` |
+| H | Nomi non ASCII e non UTF-8 con l'hook, `GIT_DIR` ereditata, directory corrente cancellata, repository SHA-256 |
+| I | Ctrl-C in tmux durante `wt attach` con 6000 file: 130, poi un nuovo attach completa |
+| K | `HOME` di prova vuota e `~/.unison` invariato |
+
 ## Trappole
 
 - Un worktree dentro l'hub (`.claude/worktrees/`) compare in `git status` dell'hub come `?? .claude/`
@@ -202,7 +228,9 @@ ugrep -a -v '^ok  ' "$V/fase3.log"   # atteso: i titoli dei gruppi e la riga TOT
   dell'utente e non vede questi difetti. Nel lotto della fase 2 il verify ne ha trovati tre.
 - Ctrl-C: uno script non interattivo avvia i processi in background con `SIGINT` ignorato, quindi
   `kill -INT` non prova niente. Avvia `wt` in `tmux -L wtverify` e manda `C-c` con `send-keys`
-  (`fase2.sh`, gruppo D). Alla fine ferma il server: `tmux -L wtverify kill-server`.
+  (`fase2.sh`, gruppo D). Alla fine ferma il server: `tmux -L wtverify kill-server`. Dentro tmux
+  lancia il comando da uno script `bash`, che dopo un figlio uscito con 130 scrive il codice: con
+  `sh -c` il Ctrl-C ferma anche la shell, e il file del codice non nasce.
 - `~/.claude/tmp` è un collegamento simbolico: `wt` e Git stampano il percorso reale
   (`realpath "$V"`). Confronta l'output con quel percorso, non con `$V`.
 - `ls` ordina secondo il locale: per confrontare un elenco di nomi usa `LC_ALL=C ls -A`.
