@@ -69,7 +69,7 @@ il nome del worktree (`<prefisso>+<ID-numeri>`).
 | 2 | `/trinity:workflow:2_work-issue <ID...>` | Porta le issue a In Progress, scrive il piano, implementa e apre la PR, senza merge |
 | 3 | `/trinity:workflow:2_work-simplify <ID...>` | Semplifica il codice della PR |
 | 4 | `/trinity:workflow:2_work-verify <ID...>` | Prova la PR sulla superficie: i comandi di `wt` in un repository temporaneo, con Git e Unison reali |
-| 5 | `/trinity:workflow:3_independent-review <ID...> model=<reviewer> verify=<verify>` | Review avversaria in sola lettura, con reviewer e verify passati sempre per esteso (per esempio `model=fable-xhigh verify=gpt-sol-high`, l'ex `hard`, o `model=fable-high verify=deepseek`, l'ex `soft`). Con dei finding, correggi quelli che sceglie l'utente; la regola «Review» dice quando serve rilanciare lo stesso comando, con gli stessi `model=` e `verify=`, per la review mirata |
+| 5 | `/trinity:workflow:3_independent-review <ID...> model=<reviewer> verify=<verify>` | Review avversaria in sola lettura, con reviewer e verify passati sempre per esteso (per esempio `model=fable-xhigh verify=gpt-sol-high`, l'ex `hard`, o `model=fable-high verify=deepseek`, l'ex `soft`). Con dei finding, correggi quelli che sceglie l'utente; la regola «Review» dice quando serve la review mirata: lo stesso comando, con gli stessi `model=` e `verify=`, più `since=<SHA recensito>` |
 | 6 | `/trinity:workflow:4_review-fix-loop <ID...> [round=N] [model=…] [model2=…] [lastcheck=…]` | Al posto della review mirata, se l'utente lo sceglie: due review in parallelo e fix in al massimo 3 round (o `round=N`, da 1 a 5); gli argomenti facoltativi cambiano i modelli delle due review e del round finale sul diff dei fix |
 | 7 | Merge della PR | Lo fa l'utente, alle condizioni della regola «Merge» |
 | 8 | `/trinity:workflow:5_remove-worktree <prefisso>+<ID-numeri>` | Rimuove worktree e branch; poi esegui «Chiusura dopo il merge» |
@@ -144,9 +144,10 @@ il nome del worktree (`<prefisso>+<ID-numeri>`).
 - **Review**: `4_review-fix-loop` crea le issue dei finding residui senza chiedere: in questo
   progetto chiedi prima la conferma all'utente. Un difetto nuovo trovato in review diventa una
   issue nuova in Backlog, con la conferma dell'utente. Dopo i fix di una review con almeno un
-  finding MEDIUM, HIGH o BLOCKER proponi la review mirata. Dopo i fix di una review con soli
-  finding LOW non proporre un'altra review: se valgono le condizioni della regola «Merge», chiedi
-  il merge, e scrivi nel commento sulla PR quali commit non hanno avuto una review.
+  finding MEDIUM, HIGH o BLOCKER proponi la review mirata, con `since=<SHA recensito>`: legge
+  solo i commit dei fix. Dopo i fix di una review con soli finding LOW non proporre un'altra
+  review: se valgono le condizioni della regola «Merge», chiedi il merge, e scrivi nel commento
+  sulla PR quali commit non hanno avuto una review.
 - **Azioni esterne**: creare un repository su GitHub, fare il merge di una PR, pubblicare la gem,
   cambiare le impostazioni dell'utente o scrivere in un bank Hindsight che non è quello del progetto
   richiedono la conferma esplicita dell'utente. Il push dei branch dei lotti e l'apertura delle PR
