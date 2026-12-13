@@ -309,6 +309,24 @@ class AttachTest < Minitest::Test
   end
 
   # The main worktree has no pair: no lock, no write, also where wt init never ran.
+  # A first synchronization that fails leaves a pair without a base; the next wt attach runs the
+  # union again on the same pair, without a new generation.
+  def test_attach_after_a_failed_first_synchronization_keeps_the_pair
+    write_file(@main, "memory/a.md", "a\n")
+    no_unison = path_with_only(FileUtils.mkdir_p(File.join(sandbox, "no-unison")).first, "git")
+    code, out, = attach(env: {"PATH" => no_unison})
+    id = registered(out)
+
+    assert_equal 20, code, out
+    assert_nil registry.find { it["id"] == id }["archives"]
+    refute_path_exists File.join(@tree, "memory/a.md")
+    code, out, = attach
+
+    assert_equal [0, "[OK] #{@tree}: synchronization complete\n"], [code, out]
+    assert_equal [[id], [id], id], [registry.map { it["id"] }, pair_dirs, pair_id]
+    assert_equal "a\n", read(@tree, "memory/a.md")
+  end
+
   # A state directory that wt may not read is an error, not a recovery (an assumption approved with
   # the plan): the pair stays, and the error is its last result, as wt sync records it.
   def test_an_unreadable_state_directory_is_the_last_result_of_the_pair
