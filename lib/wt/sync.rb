@@ -95,8 +95,16 @@ module Wt
       unregistered, resolved = resolved.partition { it.is_a?(Unregistered) }
       targets = resolved.grep(Array)
       totals = { unregistered:, skipped: unusable.map(&:path), all: true }
+      # A new pair runs first: D14 compared its worktree with the hub as it is now, before another
+      # pair changes it. Its first run is a union with a worktree that has no file of its own, so
+      # the hub stays as it is; the next pass brings the changes of the other pairs, deletions too.
+      first = targets.select(&:last).to_h { |pair, registered| [pair.id, sync_pair(pair, registered)] }
       # In the order of Git; a simulation keeps the reports of the worktrees it would register.
-      reports = resolved.map { it.is_a?(PairReport) ? it : sync_pair(*it) }
+      reports = resolved.map do |target|
+        next target if target.is_a?(PairReport)
+
+        first.fetch(target.first.id) { sync_pair(*target) }
+      end
       return finish(**totals, pairs: reports) if @dry_run
 
       passes = 1

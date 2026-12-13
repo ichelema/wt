@@ -186,6 +186,26 @@ class SyncAllTest < Minitest::Test
     refute_path_exists File.join(@main, "memory/.unison.tmp")
   end
 
+  # D14 compares a worktree without a pair with the hub as it is before any pair runs: its first
+  # synchronization must see that hub, not the one that an earlier pair of the pass changed.
+  def test_a_worktree_registered_by_sync_all_does_not_bring_back_a_deletion
+    existing, fresh = trees("existing", "fresh")
+    write_file(@main, "memory/x.md", "x\n")
+    write_file(@main, "memory/k.md", "k\n")
+    assert_equal 0, wt("sync", dir: existing).first
+    write_file(fresh, "memory/x.md", "x\n")
+    write_file(fresh, "memory/k.md", "k\n")
+    write_file(existing, "memory/x.md", "x2\n")
+    File.delete(File.join(existing, "memory/k.md"))
+
+    code, out, err = wt("sync", "--all", dir: @main)
+
+    assert_equal [0, ""], [code, err], out
+    refute_includes out, "[CONFLICT]"
+    expected = { "memory" => :directory, "memory/x.md" => "x2\n" }
+    [@main, existing, fresh].each { assert_equal expected, files(it), it }
+  end
+
   def test_the_passes_stop_at_max_passes_without_losing_data
     first, second = trees("first", "second")
     synchronized(first, second)
