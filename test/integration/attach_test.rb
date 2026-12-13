@@ -309,6 +309,25 @@ class AttachTest < Minitest::Test
   end
 
   # The main worktree has no pair: no lock, no write, also where wt init never ran.
+  # A state directory that wt may not read is an error, not a recovery (an assumption approved with
+  # the plan): the pair stays, and the error is its last result, as wt sync records it.
+  def test_an_unreadable_state_directory_is_the_last_result_of_the_pair
+    assert_equal 0, attach.first
+    id = pair_id
+    dir = File.join(@state, "pairs", id)
+    File.chmod(0o000, dir)
+    code, out, err = attach
+    File.chmod(0o700, dir)
+
+    assert_equal [20, "wt: synchronization failed\n"], [code, err]
+    assert_match(/\A\[ERROR\] #{Regexp.escape(@tree)}: pair #{id} \(#{Regexp.escape(@tree)}\): cannot read the state directory: .*Permission denied/, out)
+    refute_includes out, "wt attach"
+    assert_equal [id], registry.map { it["id"] }
+    assert_equal ["error", 20], results.fetch(id).values_at("outcome", "code")
+  ensure
+    File.chmod(0o700, dir) if dir && File.exist?(dir)
+  end
+
   def test_attach_in_the_main_worktree_does_nothing
     before = snapshot(@state)
     subdirectory = FileUtils.mkdir_p(File.join(@main, "src")).first

@@ -143,9 +143,13 @@ module Wt
         raise
       end
       pair = @pairs.find(worktree)
-      report = if pair && @pairs.verified?(pair) then sync_pair(pair, false)
-      else sync_pair(@pairs.register(worktree), true)
+      verified = begin
+        pair && @pairs.verified?(pair)
+      rescue Error => e
+        # A state directory that wt may not read: an error of the pair, recorded as wt sync does.
+        return finish(pairs: [unreadable_report(worktree, e.message)], unregistered: [], skipped: [])
       end
+      report = verified ? sync_pair(pair, false) : sync_pair(@pairs.register(worktree), true)
       finish(pairs: [report], unregistered: [], skipped: [])
     end
 
