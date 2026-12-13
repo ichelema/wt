@@ -406,6 +406,30 @@ class StatusTest < Minitest::Test
                  "last result #{results.fetch(id)["time"]} ok\n".b, out.b
   end
 
+  # The names that do not exist are taken as they are written: no "~" expansion, no current
+  # directory for an empty value, no ".." over a missing name (finding #2 of the review of PR #5).
+  def test_worktree_takes_the_missing_part_of_a_path_literally
+    tree = trees("tree").first
+    gone = File.join(sandbox, "pärent", "gon\xE9")
+    add_worktree(@main, gone, "--detach")
+    synchronized
+    id = pair_id(gone)
+    git(@main, "worktree", "remove", "--force", gone)
+    refusal = "wt: not a linked worktree of #{@main}: "
+
+    ["~no-such-user-of-wt", "#{sandbox}/missing/../tree", "#{sandbox}/pärent/missing/../gon\xE9".b].each do |path|
+      code, out, err = status("--worktree", path)
+
+      refute_match BACKTRACE, err.b
+      assert_equal [20, "", "#{refusal}#{path}\n".b], [code, out, err.b], path
+    end
+    assert_equal [20, "", "#{refusal}\n"], status("--worktree=", dir: tree)
+    code, out, err = status("--worktree", "#{sandbox}/pärent/gon\xE9".b)
+
+    assert_equal [0, ""], [code, err]
+    assert_match(/\A\[MISSING\] .*: pair #{id} has no usable worktree/, out.b)
+  end
+
   def test_worktree_refuses_the_main_worktree_an_unknown_path_and_a_missing_argument
     trees("tree")
     synchronized
