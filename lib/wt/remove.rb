@@ -83,11 +83,12 @@ module Wt
     end
 
     # Why Git lists +worktree+ but wt cannot synchronize it, with the command that comes first.
+    # The directory decides first: where it is still there, prune would drop a worktree that repair fixes.
     def unusable(worktree)
-      if worktree.locked
-        "Git lists it as locked and its directory is gone: run 'git worktree unlock', then 'git worktree prune'"
-      elsif File.directory?(worktree.path)
+      if File.directory?(worktree.path)
         "its directory is not a worktree that Git can use: run 'git worktree repair' if you moved it"
+      elsif worktree.locked
+        "Git lists it as locked and its directory is gone: run 'git worktree unlock', then 'git worktree prune'"
       else
         "its directory is gone: run 'git worktree repair <new path>' if you moved it, 'git worktree prune' otherwise"
       end

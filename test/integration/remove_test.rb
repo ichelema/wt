@@ -204,17 +204,22 @@ class RemoveTest < Minitest::Test
 
   # A worktree that Git lists but wt cannot use: the message names the Git command that comes first.
   def test_a_worktree_that_git_lists_but_cannot_be_used_is_refused
-    pruned, locked, broken = %w[pruned locked broken].map { add_worktree(@main, File.join(sandbox, it), "--detach") }
-    [pruned, locked, broken].each { attached(it) }
+    # A locked worktree whose directory is there without its .git needs repair, not prune (finding #7
+    # of the review of PR #7).
+    pruned, locked, broken, held = %w[pruned locked broken held].map { add_worktree(@main, File.join(sandbox, it), "--detach") }
+    [pruned, locked, broken, held].each { attached(it) }
     FileUtils.rm_rf(pruned)
     git(@main, "worktree", "lock", locked)
     FileUtils.rm_rf(locked)
     File.delete(File.join(broken, ".git"))
+    git(@main, "worktree", "lock", held)
+    File.delete(File.join(held, ".git"))
     before = untouched
 
     {pruned => "its directory is gone: run 'git worktree repair <new path>' if you moved it, 'git worktree prune' otherwise",
      locked => "Git lists it as locked and its directory is gone: run 'git worktree unlock', then 'git worktree prune'",
-     broken => "its directory is not a worktree that Git can use: run 'git worktree repair' if you moved it"}.each do |path, why|
+     broken => "its directory is not a worktree that Git can use: run 'git worktree repair' if you moved it",
+     held => "its directory is not a worktree that Git can use: run 'git worktree repair' if you moved it"}.each do |path, why|
       assert_equal [20, "", "wt: cannot remove #{path}: #{why}\n"], remove(path), path
       assert_equal before, untouched, path
       assert listed?(path), path
