@@ -66,17 +66,21 @@ module Wt
     # Records the run of Unison of +pair+ over +paths+: +conflicts+ and +errors+ as Sync gathers them,
     # [path, reason]. The run must be one whose output names every path it skipped or failed: only
     # then a path that it does not name is no longer in conflict. Returns the ids, in the order of
-    # +conflicts+ (nil where the write failed), and the errors of the writes as [path, message].
+    # +conflicts+ (nil where a new entry could not be written), and the errors of the writes as [path, message].
     def update(pair, conflicts:, errors:, paths:)
       valid = entries.first
       clean_leftovers(valid.map(&:id))
       failures = []
       open = valid.select { it.pair == pair.id && it.status == "open" }
       ids = conflicts.map do |path, reason|
-        record(pair, path, reason, open.find { same?(it.path, path) })
-      rescue Error, SystemCallError => e
-        failures << [path, "cannot record the conflict in #{dir}: #{ConflictRegistry.text(e.message)}"]
-        nil
+        entry = open.find { same?(it.path, path) }
+        begin
+          record(pair, path, reason, entry)
+        rescue Error, SystemCallError => e
+          failures << [path, "cannot record the conflict in #{dir}: #{ConflictRegistry.text(e.message)}"]
+          # A failed snapshot leaves the open entry as it was: the conflict is still that entry.
+          entry&.id
+        end
       end
       named = (conflicts + errors).map(&:first)
       open.each do |entry|

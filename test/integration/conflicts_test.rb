@@ -745,7 +745,7 @@ class ConflictsTest < Minitest::Test
 
     assert_equal 20, code
     assert_includes out, "[ERROR] #{@tree}: memory/a.md: cannot record the conflict in #{conflicts_dir}: Permission denied"
-    assert_includes out, "[CONFLICT] #{@tree}: memory/a.md (#{BOTH})\n[PARTIAL]"
+    assert_includes out, "[CONFLICT] #{@tree}: memory/a.md (#{BOTH})\n  id: #{id}\n[PARTIAL]"
     write_file(@tree, "memory/a.md", "memory/a.md, hub\n")
 
     code, out, = sync
@@ -771,7 +771,13 @@ class ConflictsTest < Minitest::Test
 
     assert_equal 20, code, out
     assert_includes out, "[ERROR] #{@tree}: memory/a.md: cannot record the conflict in #{conflicts_dir}: Permission denied"
+    # The entry is still the one of the conflict: its id stays (finding #2 of the second review of PR #9).
+    assert_includes out, "[CONFLICT] #{@tree}: memory/a.md (#{BOTH})\n  id: #{id}\n"
     assert_equal before, File.read(metadata(id))
+    code, out, = sync("--json")
+
+    assert_equal 20, code
+    assert_equal [id], JSON.parse(out)["pairs"].flat_map { it["conflicts"] }.map { it["id"] }
     File.chmod(0o700, files)
     FileUtils.rm_r(files)
 
