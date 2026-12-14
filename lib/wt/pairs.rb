@@ -130,10 +130,7 @@ module Wt
     end
 
     # Deletes the state of pair +id+, whose worktree `wt remove` removed, and returns its Deleted.
-    def retire(id, worktree)
-      discard(id, worktree, "removed")
-      @deleted.last
-    end
+    def retire(id, worktree) = discard(id, worktree, "removed")
 
     # The pair of +worktree+, or nil when the worktree is not the registered instance.
     def find(worktree)
@@ -263,10 +260,11 @@ module Wt
       raise Error, "cannot register the worktree #{worktree}: #{e.message}"
     end
 
-    # Deletes the state of pair +id+ and records the deletion, or its error, in #deleted. The order is
-    # the directory, the registry entry, the result: a directory that cannot be deleted keeps its
-    # entry, and an interruption leaves at most an entry without a directory for a pair that is not
-    # active, which the next command finds again. +entry+ false: #register already replaced it.
+    # Deletes the state of pair +id+ and returns the Deleted that it records in #deleted, with the
+    # error if any. The order is the directory, the registry entry, the result: a directory that
+    # cannot be deleted keeps its entry, and an interruption leaves at most an entry without a
+    # directory for a pair that is not active, which the next command finds again. +entry+ false:
+    # #register already replaced it.
     def discard(id, worktree, reason, entry: true)
       raise Error, "#{File.join(pairs_dir, id)}: not the id of a pair; wt leaves it as it is" unless id.b.match?(ID)
 
@@ -277,10 +275,10 @@ module Wt
       end
       write(read.reject { it["id"] == id }) if entry
       forget_results
-      @deleted << Deleted.new(id:, worktree:, reason:, error: nil)
+      (@deleted << Deleted.new(id:, worktree:, reason:, error: nil)).last
     rescue Error, SystemCallError => e
       message = e.is_a?(Error) ? e.message : "cannot delete #{File.join(pairs_dir, id)}: #{e.message}"
-      @deleted << Deleted.new(id:, worktree:, reason:, error: message)
+      (@deleted << Deleted.new(id:, worktree:, reason:, error: message)).last
     end
 
     # Writes results.json without the results of the pairs that are not in the registry. A file that

@@ -145,7 +145,7 @@ module Wt
     # The report of a removal that stopped before the synchronization: only the deletions.
     def empty_report(repository)
       Sync::Report.new(main: repository.main_worktree, all: false, dry_run: false, pairs: [], unregistered: [], skipped: [],
-        passes: nil, converged: nil, code: EXIT_OK, message: nil, deleted: @pairs&.deleted || [], orphans: [])
+        passes: nil, converged: nil, code: EXIT_OK, message: nil, deleted: @pairs.deleted, orphans: [])
     end
   end
 end
