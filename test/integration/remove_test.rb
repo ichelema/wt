@@ -107,6 +107,31 @@ class RemoveTest < Minitest::Test
     assert File.directory?(File.join(pairs_dir, id)), id
   end
 
+  # T15 with the lock of another wt process: the removal is blocked as any other, with 11, the warning
+  # and a JSON report (finding #3 of the review of PR #7).
+  def test_t15_the_lock_of_another_process_blocks_the_removal
+    id = attached
+    File.write(File.join(@state, "config.yml"), "version: 1\npaths:\n- CLAUDE.md\n- handoff.md\n- memory\nlock_timeout_seconds: 1\n")
+    write_file(@tree, "memory/a.md", "a, tree\n")
+    before = untouched
+
+    File.open(File.join(@state, "sync.lock"), File::RDWR) do |lock|
+      lock.flock(File::LOCK_EX)
+      code, out, err = remove(@tree)
+
+      assert_equal [11, ""], [code, out]
+      assert_match(/\Awt: another wt process holds the lock .*; #{Regexp.escape(UNSAFE)}\n\z/, err)
+      code, out, err = remove(@tree, "--json")
+      document = JSON.parse(out)
+
+      assert_equal [11, ""], [code, err]
+      assert_equal [false, 11, false, @tree], document.values_at("ok", "code", "removed", "worktree")
+      assert document["message"].end_with?("; #{UNSAFE}"), document["message"]
+    end
+    assert_equal before, untouched
+    assert_pair_kept(id)
+  end
+
   # T16 and T35, first part.
   def test_t16_remove_synchronizes_the_worktree_then_removes_it_and_deletes_its_pair
     id = attached(@tree, {"CLAUDE.md" => "rules\n", "memory/a.md" => "a\n", "memory/b.md" => "b\n"})

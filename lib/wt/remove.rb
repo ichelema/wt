@@ -8,8 +8,9 @@ module Wt
   # step runs under one lock. Only the pair of the worktree decides: D9 is the rule of the hook,
   # which does not know the target (decisions of the user of 2026-12-13).
   class Remove
-    # +sync+ is the Sync::Report of the pair (with every deletion of stale pairs); +removed+ says that
-    # Git removed the worktree; +retired+ is the Pairs::Deleted of its pair, or nil.
+    # +sync+ is the Sync::Report of the pair (with every deletion of stale pairs), nil when the lock
+    # did not arrive; +removed+ says that Git removed the worktree; +retired+ is the Pairs::Deleted of
+    # its pair, or nil.
     Report = Data.define(:sync, :worktree, :removed, :retired, :code, :message)
 
     # The warning of a removal that did not run.
@@ -21,6 +22,10 @@ module Wt
 
     def run
       Sync.locked { |repository, config| remove(repository, config) }
+    rescue NotConvergedError => e
+      # The lock of another wt process: #remove turns every error under the lock into a report, so
+      # only the lock gets here. The removal is blocked as any other, before any synchronization.
+      Report.new(sync: nil, worktree: @path, removed: false, retired: nil, code: e.exit_code, message: "#{e.message}; #{UNSAFE}")
     rescue SystemCallError => e
       raise Error, "cannot remove the worktree: #{e.message}"
     end
