@@ -42,14 +42,14 @@ module Wt
       begin
         report = sync.run_locked(repository, config)
         code = target_code(report)
-        return finish(report, worktree, code:, message: "#{cause(report, worktree)}; #{UNSAFE}") unless code == EXIT_OK
+        return blocked(report, worktree, code, cause(report, worktree)) unless code == EXIT_OK
 
         state, message = sync.compare_with_hub(worktree)
-        return finish(report, worktree, code: EXIT_NOT_CONVERGED, message: "#{message}; #{UNSAFE}") unless state == :same
+        return blocked(report, worktree, EXIT_NOT_CONVERGED, message) unless state == :same
       rescue Error => e
         # A check that stopped the pair before Unison (a tracked shared path, a file wt cannot read)
         # blocks the removal as a failed synchronization does.
-        return finish(report || empty_report(repository), worktree, code: e.exit_code, message: "#{e.message}; #{UNSAFE}")
+        return blocked(report || empty_report(repository), worktree, e.exit_code, e.message)
       end
 
       git_remove(report, worktree)
@@ -146,6 +146,16 @@ module Wt
     def git_error(result)
       text = result.stderr.dup.force_encoding(Encoding::UTF_8).scrub.strip
       text.empty? ? "exit status #{result.status || "unknown: killed by a signal"}" : text
+    end
+
+    # A removal that does not run: the warning follows the cause. A deletion of another pair that
+    # failed in the same command is an error, which wins as in `wt sync` (decision of the user of
+    # 2026-12-14).
+    def blocked(report, worktree, code, cause)
+      failed = @pairs.deleted.find(&:error)
+      return finish(report, worktree, code:, message: "#{cause}; #{UNSAFE}") unless failed
+
+      finish(report, worktree, code: EXIT_ERROR, message: "#{cause}; #{UNSAFE}; #{failed.error}")
     end
 
     def finish(report, worktree, code:, message:, removed: false, retired: nil)

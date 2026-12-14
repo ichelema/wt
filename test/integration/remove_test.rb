@@ -609,6 +609,34 @@ class RemoveTest < Minitest::Test
   end
 
   # The cleanup of another pair fails: the removal goes on, and the command ends with 20.
+  # A removal blocked by a conflict, in a command where the deletion of another pair failed: the
+  # error wins, as in `wt sync`, and the message keeps the cause of the block (decision of the user
+  # of 2026-12-14, finding #2 of the second review of PR #7).
+  def test_a_failed_deletion_of_another_pair_turns_a_blocked_removal_into_an_error
+    gone = add_worktree(@main, File.join(sandbox, "gone"), "--detach")
+    gone_id = attached(gone)
+    id = attached
+    git(@main, "worktree", "remove", "--force", gone)
+    dir = File.join(pairs_dir, gone_id)
+    File.chmod(0o555, dir)
+    write_file(@main, "memory/a.md", "a, hub\n")
+    write_file(@tree, "memory/a.md", "a, tree\n")
+
+    code, out, err = remove(@tree)
+
+    File.chmod(0o700, dir)
+    message = "cannot delete #{dir}: Permission denied"
+
+    assert_equal 20, code, out
+    assert out.start_with?("[ERROR] #{gone}: #{message}"), out
+    assert_includes out, "[CONFLICT] #{@tree}: memory/a.md (contents changed on both sides)\n"
+    assert err.start_with?("wt: #{CONFLICT}; #{UNSAFE}; #{message}"), err
+    assert_pair_kept(id)
+    assert_includes registered_ids, gone_id
+  ensure
+    File.chmod(0o700, dir) if dir && File.exist?(dir)
+  end
+
   def test_a_failed_deletion_of_another_pair_does_not_stop_the_removal
     gone = add_worktree(@main, File.join(sandbox, "gone"), "--detach")
     gone_id = attached(gone)
