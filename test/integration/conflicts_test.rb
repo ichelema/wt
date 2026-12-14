@@ -686,6 +686,33 @@ class ConflictsTest < Minitest::Test
     File.chmod(0o700, entry_dir(id)) if id
   end
 
+  # A copy that cannot be written is an error of the pair, never a state of the replica: the snapshot
+  # would name a copy that is not kept, or call missing a file that exists (finding #1 of PR #9).
+  def test_a_copy_that_cannot_be_written_is_an_error_of_the_pair
+    synchronized("memory/a.md" => "a\n")
+    id = conflicting("memory/a.md")
+    before = File.read(metadata(id))
+    files = File.join(entry_dir(id), "files")
+    File.chmod(0o500, files)
+    write_file(@tree, "memory/a.md", "worktree, changed\n")
+
+    code, out, = sync
+
+    assert_equal 20, code, out
+    assert_includes out, "[ERROR] #{@tree}: memory/a.md: cannot record the conflict in #{conflicts_dir}: Permission denied"
+    assert_equal before, File.read(metadata(id))
+    File.chmod(0o700, files)
+    FileUtils.rm_r(files)
+
+    code, out, = sync
+
+    assert_equal 20, code, out
+    assert_includes out, "[ERROR] #{@tree}: memory/a.md: cannot record the conflict in #{conflicts_dir}: No such file or directory"
+    assert_equal before, File.read(metadata(id))
+  ensure
+    File.chmod(0o700, files) if files && File.directory?(files)
+  end
+
   # Like `wt list` it never waits for the lock, and never creates it.
   def test_conflicts_takes_no_lock
     synchronized("memory/a.md" => "a\n")

@@ -177,17 +177,23 @@ module Wt
     # file is the one of the copy, so that it describes the bytes kept.
     def side(folder, root, path)
       full = File.join(root.b, path.b)
-      File.open(full, File::RDONLY | File::NOFOLLOW | File::NONBLOCK) do |file|
+      file = begin
+        File.open(full, File::RDONLY | File::NOFOLLOW | File::NONBLOCK)
+      rescue Errno::ELOOP, Errno::ENXIO, Errno::EISDIR, Errno::EACCES, Errno::EPERM
+        # A link, a socket, a directory or a file that wt may not open: the state says which.
+        return side_state(root, path)
+      rescue Errno::ENOENT, Errno::ENOTDIR
+        return {"type" => "missing"}
+      end
+      begin
         stat = file.stat
         return side_state(root, path) unless stat.file?
 
+        # Only the opening of the replica gives a state: an error of the copy is an error of the registry.
         copy(folder, file).merge("type" => "file", "mode" => mode(stat))
+      ensure
+        file.close
       end
-    rescue Errno::ELOOP, Errno::ENXIO, Errno::EISDIR, Errno::EACCES, Errno::EPERM
-      # A link, a socket, a directory or a file that wt may not open: the state says which.
-      side_state(root, path)
-    rescue Errno::ENOENT, Errno::ENOTDIR
-      {"type" => "missing"}
     end
 
     # The state of +path+ in the replica at +root+, without a copy: the type, the permissions and a
