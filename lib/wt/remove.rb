@@ -71,8 +71,11 @@ module Wt
         raise Error, "not a linked worktree of #{main}: #{shown}"
       raise Error, "cannot remove #{linked.path}: #{unusable(linked)}" unless linked.usable?
 
-      inner = @repository.linked_worktrees.find { it != linked && it.path.b.start_with?("#{linked.path}/".b) }
-      if inner
+      inner = @repository.worktrees.find { it != linked && it.path.b.start_with?("#{linked.path}/".b) }
+      if inner&.path == main
+        raise Error, "cannot remove #{linked.path}: the main worktree #{main} is inside it, and 'git worktree remove' " \
+                     "would delete it too"
+      elsif inner
         raise Error, "cannot remove #{linked.path}: the worktree #{inner.path} is inside it, and " \
                      "'git worktree remove' would delete it too; remove that worktree first"
       end

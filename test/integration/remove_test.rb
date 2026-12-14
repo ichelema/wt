@@ -243,6 +243,26 @@ class RemoveTest < Minitest::Test
     assert listed?(inner)
   end
 
+  # The main worktree is a worktree that Git lists too: moved by hand inside a linked worktree and
+  # ignored there, `git worktree remove` would delete the whole repository (finding #5 of the review
+  # of PR #7).
+  def test_a_worktree_with_the_main_worktree_inside_is_refused
+    outer = add_worktree(@main, File.join(sandbox, "outer"), "--detach")
+    main = File.join(outer, "hub")
+    File.rename(@main, main)
+    git(main, "worktree", "repair", outer)
+    File.write(File.join(main, ".git", "info", "exclude"), "/hub/\n", mode: "a")
+    @main = main
+    @state = File.join(main, ".git", "unison")
+    attached(outer)
+    before = untouched(outer)
+
+    assert_equal [20, "", "wt: cannot remove #{outer}: the main worktree #{main} is inside it, and 'git worktree " \
+                          "remove' would delete it too\n"], remove(outer)
+    assert_equal before, untouched(outer)
+    assert_path_exists File.join(main, ".git")
+  end
+
   # T15: a pair that does not end with 0 blocks the removal with its code; worktree and pair stay.
   def assert_blocked(code, out, err, expected_code, cause, id)
     assert_equal expected_code, code, out
