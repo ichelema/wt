@@ -354,6 +354,26 @@ class StalePairsTest < Minitest::Test
     assert_equal [0, "[OK] #{tree}: synchronization complete\n", ""], wt("sync", dir: tree)
   end
 
+  # A repository without linked worktrees has no marker, and a worktree that was never registered
+  # has none either: neither keeps a directory without an entry.
+  def test_a_directory_without_an_entry_is_deleted_without_markers
+    write_file(pairs_dir, "#{UNNAMED}/arold", "left behind\n")
+
+    assert_equal [0, "[DELETED] pairs/#{UNNAMED}: state directory that no pair names deleted\n" \
+                     "All replicas hold the same files after 1 pass\n", ""], wt("sync", "--all", dir: @main)
+    refute_path_exists File.join(pairs_dir, UNNAMED)
+
+    tree = trees("tree").first
+    write_file(tree, "memory/own.md", "own\n")
+    write_file(pairs_dir, "#{UNNAMED}/arold", "left behind\n")
+    code, out, = wt("sync", "--all", dir: @main)
+
+    assert_equal 10, code, out
+    assert_equal "[DELETED] pairs/#{UNNAMED}: state directory that no pair names deleted", out.lines(chomp: true).first
+    refute_path_exists File.join(pairs_dir, UNNAMED)
+    refute_path_exists marker(tree)
+  end
+
   def test_json_reports_a_deleted_directory_without_a_worktree
     tree = trees("tree").first
     synchronized
