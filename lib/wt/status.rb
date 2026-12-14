@@ -42,6 +42,38 @@ module Wt
       end
     end
 
+    # The worktree that --worktree names, as Git or the registry spells it, and whether it is a
+    # usable linked worktree. The path is compared as a real path, like the paths of Git and of the
+    # registry (section 14, E36), and as bytes: a name may not be valid UTF-8. Shared with `wt conflicts`.
+    def self.target(repository, argument, registered)
+      given = Repository.real_path(argument.b)
+      shown = argument.dup.force_encoding(Encoding::UTF_8)
+      main = repository.main_worktree
+      raise Error, "the main worktree has no pair: #{shown}" if given.b == main.b
+
+      linked = repository.linked_worktrees.find { it.path.b == given.b }
+      return [linked.path, linked.usable?] if linked
+
+      pair = registered.find { it.worktree.b == given.b }
+      return [pair.worktree, false] if pair
+
+      raise Error, "not a linked worktree of #{main}: #{shown}"
+    end
+
+    # The pairs whose worktree is the registered instance, by id, in the order of Git. A pair whose
+    # marker wt cannot read is kept, from the registry: its worktree is there, only unverifiable,
+    # and the simulation reports the error. Shared with `wt conflicts`, which calls the others missing.
+    def self.current_pairs(repository, pairs, registered)
+      repository.linked_worktrees.select(&:usable?).filter_map do |worktree|
+        pair = begin
+          pairs.find(worktree.path)
+        rescue Error
+          registered.find { it.worktree.b == worktree.path.b }
+        end
+        [pair.id, pair.worktree] if pair
+      end.to_h
+    end
+
     def run
       Sync.locked { |repository, config| status(repository, config) }
     rescue SystemCallError => e
@@ -61,7 +93,7 @@ module Wt
         errors << e.message
         nil
       end
-      target, usable = @worktree ? target(@worktree, registered) : [nil, true]
+      target, usable = @worktree ? Status.target(repository, @worktree, registered) : [nil, true]
       live = if usable
         begin
           Sync.new(all: target.nil?, dry_run: true, worktree: target).run_locked(repository, config)
@@ -70,7 +102,7 @@ module Wt
           nil
         end
       end
-      current = current_pairs(registered)
+      current = Status.current_pairs(repository, @pairs, registered)
       last = ->(id) { id && results&.[](id) }
       entries = (live&.pairs || []).map do |report|
         # A pair that the simulation could not verify has no id in its report: the registry has it.
@@ -92,44 +124,12 @@ module Wt
       finish(entries:, unregistered: live&.unregistered || [], missing:, errors:, live:, results: !results.nil?)
     end
 
-    # The pairs whose worktree is the registered instance, by id, in the order of Git. A pair whose
-    # marker wt cannot read is kept, from the registry: its worktree is there, only unverifiable,
-    # and the simulation reports the error.
-    def current_pairs(registered)
-      @repository.linked_worktrees.select(&:usable?).filter_map do |worktree|
-        pair = begin
-          @pairs.find(worktree.path)
-        rescue Error
-          registered.find { same?(it.worktree, worktree.path) }
-        end
-        [pair.id, pair.worktree] if pair
-      end.to_h
-    end
-
     def missing(registered, current, results)
       gone = Status.gone(registered, current.keys, @pairs.orphans.map(&:id), results)
       unusable = @repository.linked_worktrees.reject(&:usable?).map(&:path).reject do |path|
         registered.any? { same?(it.worktree, path) }
       end
       gone + unusable.map { Missing.new(worktree: it, id: nil, last: nil, orphan: false) }
-    end
-
-    # The worktree that --worktree names, as Git or the registry spells it, and whether it is a
-    # usable linked worktree. The path is compared as a real path, like the paths of Git and of the
-    # registry (section 14, E36), and as bytes: a name may not be valid UTF-8.
-    def target(argument, registered)
-      given = Repository.real_path(argument.b)
-      shown = argument.dup.force_encoding(Encoding::UTF_8)
-      main = @repository.main_worktree
-      raise Error, "the main worktree has no pair: #{shown}" if same?(given, main)
-
-      linked = @repository.linked_worktrees.find { same?(it.path, given) }
-      return [linked.path, linked.usable?] if linked
-
-      pair = registered.find { same?(it.worktree, given) }
-      return [pair.worktree, false] if pair
-
-      raise Error, "not a linked worktree of #{main}: #{shown}"
     end
 
     def same?(path, other) = path.b == other.b

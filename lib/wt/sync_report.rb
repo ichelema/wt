@@ -31,7 +31,7 @@ module Wt
           {
             worktree: pair.worktree, id: pair.id, registered: pair.registered, would_register: pair.would_register,
             outcome: pair.outcome,
-            conflicts: pair.conflicts.map { |path, reason| {path:, reason:} },
+            conflicts: pair.conflicts.map { |path, reason, id| {path:, reason:, id:} },
             errors: pair.errors.map { |path, reason| {path:, reason:} },
             pending: pair.pending.map { |path, change| {path:, change:} }
           }
@@ -66,7 +66,10 @@ module Wt
       lines << "[REGISTERED] #{name}: new pair #{pair.id}" if pair.registered && !quiet
       lines << "[PENDING] #{name}: not registered yet; wt sync will register it" if pair.would_register && !quiet
       pair.errors.each { |path, reason| lines << "[ERROR] #{name}: #{"#{path}: " if path}#{reason}" }
-      pair.conflicts.each { |path, reason| lines << "[CONFLICT] #{name}: #{path} (#{reason})" }
+      pair.conflicts.each do |path, reason, id|
+        lines << "[CONFLICT] #{name}: #{path} (#{reason})"
+        lines << "  id: #{id}" if id
+      end
       lines << "[PARTIAL] #{name}: other non-conflicting paths synchronized" if pair.conflicts.any? && !report.dry_run
       return lines if quiet
 

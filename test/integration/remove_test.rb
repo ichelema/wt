@@ -6,6 +6,7 @@ require "shellwords"
 require_relative "../support/git_sandbox"
 require_relative "../support/wt_command"
 require_relative "../support/hostile_paths"
+require_relative "../support/conflict_entries"
 
 # `wt remove <path>` (ICH-730; WT_PLAN.md, sections 3 and 8, «Rimozione»): the pair of the worktree
 # is synchronized, compared with the hub, then Git removes the worktree and wt deletes the pair.
@@ -14,6 +15,7 @@ class RemoveTest < Minitest::Test
   include GitSandbox
   include WtCommand
   include HostilePaths
+  include ConflictEntries
 
   ARCHIVE = /\Aar\h{32}\z/
   BACKTRACE = /\.rb:\d+:in /
@@ -286,7 +288,7 @@ class RemoveTest < Minitest::Test
     code, out, err = remove(@tree)
 
     assert_blocked(code, out, err, 10, CONFLICT, id)
-    assert_equal ["[CONFLICT] #{@tree}: memory/a.md (contents changed on both sides)",
+    assert_equal ["[CONFLICT] #{@tree}: memory/a.md (contents changed on both sides)", "  id: #{conflict_id("memory/a.md")}",
       "[PARTIAL] #{@tree}: other non-conflicting paths synchronized"], out.lines(chomp: true)
     assert_equal ["a, hub\n", "a, tree\n"], [read(@main, "memory/a.md"), read(@tree, "memory/a.md")]
     assert_equal "conflict", results.fetch(id)["outcome"]
@@ -604,6 +606,7 @@ class RemoveTest < Minitest::Test
     code, out, = remove(other, "--quiet")
 
     assert_equal [10, "[CONFLICT] #{other}: memory/a.md (contents changed on both sides)\n" \
+                      "  id: #{conflict_id("memory/a.md")}\n" \
                       "[PARTIAL] #{other}: other non-conflicting paths synchronized\n"], [code, out]
     assert_pair_kept(other_id, other)
   end

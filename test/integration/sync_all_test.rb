@@ -7,6 +7,7 @@ require "stringio"
 require "yaml"
 require_relative "../support/git_sandbox"
 require_relative "../support/wt_command"
+require_relative "../support/conflict_entries"
 
 # Lets a test change a replica while `wt sync --all` compares the replicas (T13). Without an
 # action it reads the manifest as usual.
@@ -28,6 +29,7 @@ Wt::Manifest.singleton_class.prepend(ChangeWhileComparing)
 class SyncAllTest < Minitest::Test
   include GitSandbox
   include WtCommand
+  include ConflictEntries
 
   ARCHIVE = /\Aar\h{32}\z/
 
@@ -450,6 +452,7 @@ class SyncAllTest < Minitest::Test
                       "other worktrees may still have different versions\n"], [code, err]
     assert_equal "[OK] #{first}: synchronization complete\n" \
                  "[CONFLICT] #{second}: memory/a.md (contents changed on both sides)\n" \
+                 "  id: #{conflict_id("memory/a.md")}\n" \
                  "[PARTIAL] #{second}: other non-conflicting paths synchronized\n", out
     assert_equal({"memory" => :directory, "memory/a.md" => "hub\n", "memory/b.md" => "b\n"}, files(first))
     assert_equal({"memory" => :directory, "memory/a.md" => "hub\n", "memory/b.md" => "b\n", "memory/c.md" => "c\n"},

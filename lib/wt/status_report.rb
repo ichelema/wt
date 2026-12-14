@@ -26,7 +26,7 @@ module Wt
             worktree: entry.worktree, id: entry.id, last: last_json(entry.last),
             would_register: live ? live.would_register : false, outcome: live&.outcome,
             pending: (live&.pending || []).map { |path, change| {path:, change:} },
-            conflicts: (live&.conflicts || []).map { |path, reason| {path:, reason:} },
+            conflicts: (live&.conflicts || []).map { |path, reason, id| {path:, reason:, id:} },
             errors: (live&.errors || []).map { |path, reason| {path:, reason:} }
           }
         end,

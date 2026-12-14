@@ -214,6 +214,34 @@ ugrep -a -v '^ok  ' "$V/fase4.log"   # atteso: i titoli dei gruppi e la riga TOT
 | N | `wt list`: help e errori d'uso, senza `wt init`, righe `[HUB]`, `[REGISTERED]` con branch ed esito, conflitto con 0, `[NOT REGISTERED]` con un file illeggibile, `[PRUNABLE]`, `[MISSING]` orfana e non orfana, nomi non UTF-8, stesso elenco da un worktree e con `GIT_DIR`, due esecuzioni con `.git/unison` identico e senza `sync.lock`, lock tenuto, `results.json` non valido, marcatore illeggibile, directory corrente cancellata |
 | K | `HOME` di prova vuota e `~/.unison` invariato |
 
+## 8. Prove della fase 5: lo script `fase5.sh`
+
+`fase5.sh` prova il registro dei conflitti e `wt conflicts` (lotto 5a, ICH-739) sulla gem
+installata. Si esegue sulla stessa installazione, in una cartella `$V` senza `f5/`:
+
+```bash
+bash .claude/skills/verify/fase5.sh "$V" "$RB" > "$V/fase5.log" 2>&1
+ugrep -a -v '^ok  ' "$V/fase5.log"   # atteso: i titoli dei gruppi e la riga TOTALE senza problemi
+```
+
+| Gruppo | Che cosa prova |
+|---|---|
+| A | CLI di `wt conflicts`: help, fuori da Git, senza `wt init` (anche `--json`), errori d'uso con 64, elenco vuoto |
+| B | T08: riga `id:` sotto `[CONFLICT]`, originali intatti, una voce, metadato, copie con il loro SHA-256, permessi 0700/0600, `wt conflicts` nel worktree e nell'hub, `--json`, `--worktree` |
+| C | Stesso id e registro identico su tre sync, anche `--all` |
+| D | Istantanea nuova quando il worktree cambia: le due versioni restano |
+| E | Chiusura automatica con le repliche rese uguali; un conflitto nuovo sullo stesso file ha un id nuovo |
+| F | T09: delete/modify, add/add, file vuoto contro cancellato |
+| G | Nessuna chiusura falsa: con `memory/d` cancellata Unison nomina solo la cartella (E43) |
+| H | `--dry-run`, `wt status` e `wt conflicts` mostrano l'id e lasciano il registro identico; `wt conflicts` con il lock tenuto; sync ferma dal lock (11) senza chiusure |
+| I | T35: worktree rimosso con Git, coppia cancellata, voce `[MISSING]` |
+| J | Voce non valida: 20 con le altre elencate, `wt sync` non la tocca; residuo `.new-*` cancellato |
+| K | Senza locale: nome non UTF-8 (testo a byte, JSON con U+FFFD, stesso id), `GIT_DIR` ereditata, directory corrente cancellata, sottocartella |
+| Z | `HOME` di prova vuota e `~/.unison` invariato |
+
+Dopo il gruppo G il worktree `feat` ha un conflitto aperto su `memory/d`: ogni `wt sync --all`
+successivo esce con 10.
+
 ## Trappole
 
 - Un worktree dentro l'hub (`.claude/worktrees/`) compare in `git status` dell'hub come `?? .claude/`
