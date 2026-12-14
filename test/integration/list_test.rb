@@ -345,27 +345,72 @@ class ListTest < Minitest::Test
     assert_equal 0, expected.first
   end
 
+  # Runs exe/wt list with +code+ loaded first: it changes a method of Wt::Pairs to make a race happen
+  # in the window that it names, too short to hit from another process.
+  def list_with_patch(code)
+    patch = write_file(sandbox, "patch.rb", "require \"fileutils\"\nrequire \"wt\"\n#{code}")
+    run_clean(RbConfig.ruby, "-I", File.join(WtCommand::ROOT, "lib"), "-r", patch, File.join(WtCommand::ROOT, "exe", "wt"),
+      "list", dir: @main)
+  end
+
   # A worktree that disappears between the check of its directory and the read of its marker is
-  # gone, not an error (decision of the user of 2026-12-14). exe/wt runs with a Pairs#find that
-  # removes the worktree first: the window is too short to hit from another process.
+  # gone, not an error (decision of the user of 2026-12-14): before Git names its marker...
   def test_a_worktree_removed_while_list_reads_it_is_unusable
     tree = trees("tree").first
     synchronized
     id = pair_id(tree)
     head = short_head(tree)
-    patch = write_file(sandbox, "vanishing.rb", <<~RUBY)
-      require "fileutils"
-      require "wt"
-      Wt::Pairs.prepend(Module.new { def find(worktree) = FileUtils.rm_rf(worktree).then { super } })
-    RUBY
-    lib = File.join(WtCommand::ROOT, "lib")
 
-    code, out, err = run_clean(RbConfig.ruby, "-I", lib, "-r", patch, File.join(WtCommand::ROOT, "exe", "wt"), "list", dir: @main)
+    code, out, err = list_with_patch(<<~RUBY)
+      Wt::Pairs.prepend(Module.new { def linked_worktree(dir) = FileUtils.rm_rf(dir).then { super } })
+    RUBY
 
     assert_equal [0, ""], [code, err]
     assert_equal ["[HUB] #{@main}: main", "[UNUSABLE] #{short(tree)}: detached #{head}; directory missing",
       missing_line(tree, id, orphan: false)], out.lines(chomp: true)
     refute_path_exists tree
+  end
+
+  # ...and after, when the marker is gone before wt opens it (finding #3 of the review of PR #8).
+  def test_a_worktree_removed_after_git_named_its_marker_is_unusable
+    tree = trees("tree").first
+    synchronized
+    id = pair_id(tree)
+    head = short_head(tree)
+
+    code, out, err = list_with_patch(<<~RUBY)
+      Wt::Pairs.prepend(Module.new do
+        private def marker_path(worktree) = super.tap { FileUtils.rm_rf([worktree, File.dirname(it)]) }
+      end)
+    RUBY
+
+    assert_equal [0, ""], [code, err]
+    assert_equal ["[HUB] #{@main}: main", "[UNUSABLE] #{short(tree)}: detached #{head}; directory missing",
+      missing_line(tree, id, orphan: false)], out.lines(chomp: true)
+  end
+
+  # A `wt attach` that registers a new generation while wt list reads: the list is the one of
+  # one registry, with no [MISSING] line for the generation it replaced (finding #2 of the review
+  # of PR #8). The registration runs right before the first read of the marker.
+  def test_a_registration_while_list_reads_gives_one_consistent_list
+    tree = trees("tree").first
+    synchronized
+    old = pair_id(tree)
+    head = short_head(tree)
+
+    code, out, err = list_with_patch(<<~RUBY)
+      Wt::Pairs.prepend(Module.new do
+        private def marker(worktree)
+          register(worktree) unless $renewed
+          $renewed = true
+          super
+        end
+      end)
+    RUBY
+
+    assert_equal [0, ""], [code, err]
+    refute_equal old, pair_id(tree)
+    assert_equal ["[HUB] #{@main}: main", "[REGISTERED] #{short(tree)}: detached #{head}; no result yet"], out.lines(chomp: true)
   end
 
   def test_arguments_and_options_are_usage_errors

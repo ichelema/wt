@@ -30,12 +30,16 @@ module Wt
 
     private
 
-    def list(repository)
+    # One read of the registry for every row. A marker that names an id the read does not hold
+    # means that a registration ran in between (finding #2 of the review of PR #8): the list is read
+    # once more, so that it shows one registry.
+    def list(repository, again: true)
       @repository = repository
       @pairs = Pairs.new(repository)
+      @newer = false
       # The registry right after Git: a worktree registered in between would look like an orphan.
       registered = @pairs.all
-      orphans = @pairs.orphans.map(&:id)
+      orphans = @pairs.orphans(registered).map(&:id)
       errors = []
       results = begin
         @pairs.results
@@ -47,6 +51,8 @@ module Wt
       hub = repository.worktrees.first
       rows = [Row.new(kind: :hub, worktree: hub.path, head: head(hub), last: nil, detail: nil),
         *repository.linked_worktrees.map { row(it, registered, results, current) }]
+      return list(repository, again: false) if @newer && again
+
       missing = Status.gone(registered, current, orphans, results || {})
       finish(rows, missing, errors, results)
     end
@@ -56,21 +62,28 @@ module Wt
       shown = {worktree: worktree.path, head: head(worktree), last: nil, detail: nil}
       return unusable(worktree, shown) unless worktree.usable?
 
-      pair = begin
-        @pairs.find(worktree.path)
+      known = registered.find { it.worktree.b == worktree.path.b }
+      # Without an entry for its path the worktree has no pair in this read, whatever its marker says.
+      return Row.new(kind: :not_registered, **shown) unless known
+
+      id = begin
+        @pairs.marker_id(worktree.path)
       rescue Error => e
         # A worktree removed while wt reads it is not an error: it is gone (decision of the user of 2026-12-14).
         return unusable(worktree, shown) unless worktree.usable?
 
         # The pair stays on this row, as in `wt status`: its worktree is there, only unverifiable.
-        known = registered.find { it.worktree.b == worktree.path.b }
-        current << known.id if known
+        current << known.id
         return Row.new(kind: :error, **shown, detail: e.message)
       end
-      return Row.new(kind: :not_registered, **shown) unless pair
+      # No marker: a worktree without a pair, or one whose marker went with it (finding #3).
+      return unusable(worktree, shown) if id.nil? && !worktree.usable?
 
-      current << pair.id
-      Row.new(kind: :registered, **shown, last: results&.[](pair.id))
+      @newer ||= !id.nil? && registered.none? { it.id == id }
+      return Row.new(kind: :not_registered, **shown) unless known.id == id
+
+      current << known.id
+      Row.new(kind: :registered, **shown, last: results&.[](known.id))
     end
 
     # Git calls prunable a worktree without its .git file or its directory, unless it is locked.

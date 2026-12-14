@@ -103,9 +103,10 @@ module Wt
     # worktree that Git lists, prunable, locked or moved by hand, is not an orphan. Nor is a pair that
     # the marker of a worktree whose directory is gone still names: Git may print another path for it
     # (a link changed after the registration), and the directory may come back.
-    def orphans
+    # +registered+: the pairs of one read of the registry, which `wt list` uses for every row.
+    def orphans(registered = all)
       kept = markers_of_missing_worktrees
-      all.reject { @repository.listed?(it.worktree) || kept.include?(it.id.b) }
+      registered.reject { @repository.listed?(it.worktree) || kept.include?(it.id.b) }
     end
 
     # The ids of the directories of pairs/ that no entry of the registry names: an interrupted
@@ -145,6 +146,10 @@ module Wt
       entry = read.find { it["worktree"] == encode(worktree) }
       pair(entry) if entry && marker(worktree) == "#{entry["id"]}\n"
     end
+
+    # The id in the marker of the linked worktree at +dir+, or nil when it has none. `wt list`
+    # compares it with its one read of the registry, as #find does with a read of its own.
+    def marker_id(dir) = marker(linked_worktree(dir))&.chomp
 
     # Whether a run of Unison with an exit status saved the archives of +pair+. Without them the
     # next run is a first synchronization: a union with no base (section 14, E6d).
