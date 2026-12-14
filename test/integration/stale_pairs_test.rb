@@ -398,6 +398,16 @@ class StalePairsTest < Minitest::Test
     assert_equal [0, ""], [code, err], out
     refute_includes out, "[DELETED]"
     ids.each { assert File.directory?(File.join(pairs_dir, it)), it }
+
+    # The sync registered both worktrees again (D14) and rewrote their markers: the protection lasts
+    # until then, and the next command deletes the old directories (decision of the user of
+    # 2026-12-14, finding #2 of the review of PR #7).
+    code, out, err = wt("sync", "--all", dir: @main)
+
+    assert_equal [0, ""], [code, err], out
+    assert_equal ids.sort.map { "[DELETED] pairs/#{it}: state directory that no pair names deleted" },
+      out.lines(chomp: true).grep(/\A\[DELETED\]/).sort
+    assert_equal [pair_id(first), pair_id(second)].sort, pair_dirs
   end
 
   # A marker that wt cannot read may name any directory: none is deleted, and the error is of the
