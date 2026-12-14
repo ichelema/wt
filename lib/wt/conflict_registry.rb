@@ -63,9 +63,10 @@ module Wt
     # then a path that it does not name is no longer in conflict. Returns the ids, in the order of
     # +conflicts+ (nil where the write failed), and the errors of the writes as [path, message].
     def update(pair, conflicts:, errors:, paths:)
-      clean_leftovers
+      valid = entries.first
+      clean_leftovers(valid.map(&:id))
       failures = []
-      open = entries.first.select { it.pair == pair.id && it.status == "open" }
+      open = valid.select { it.pair == pair.id && it.status == "open" }
       ids = conflicts.map do |path, reason|
         record(pair, path, reason, open.find { same?(it.path, path) })
       rescue Error, SystemCallError => e
@@ -261,21 +262,23 @@ module Wt
       File.unlink(temporary) if temporary && File.exist?(temporary)
     end
 
-    # The parts that an interrupted write left: entries never renamed, copies never named.
-    def clean_leftovers
+    # The parts that an interrupted write left: entries never renamed, and in the entries that wt reads
+    # (+ids+) copies and metadata never renamed. An entry that is not valid is left as it is (decision
+    # of the user of 2026-12-14), and a leftover that wt cannot remove harms nobody: no reader lists it.
+    def clean_leftovers(ids)
       return if @cleaned
 
-      @cleaned = true
-      Dir.children(dir).map(&:b).each do |name|
-        full = File.join(dir.b, name)
-        if name.start_with?(".new-") then FileUtils.rm_rf(full)
-        elsif name.match?(ID) && File.directory?(File.join(full, "files"))
-          FileUtils.rm_f(File.join(full, "#{METADATA}.tmp"))
-          Dir.children(File.join(full, "files")).map(&:b).each do
-            File.unlink(File.join(full, "files", it)) if it.start_with?(".tmp-")
-          end
+      Dir.children(dir).each { FileUtils.rm_rf(File.join(dir, it)) if it.b.start_with?(".new-") }
+      ids.each do |id|
+        folder = File.join(dir, id)
+        FileUtils.rm_f(File.join(folder, "#{METADATA}.tmp"))
+        Dir.children(File.join(folder, "files")).each do
+          File.unlink(File.join(folder, "files", it)) if it.b.start_with?(".tmp-")
         end
+      rescue SystemCallError
+        # The entry reports its own error when wt writes it.
       end
+      @cleaned = true
     end
 
     def read_entry(name)

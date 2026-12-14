@@ -641,6 +641,36 @@ class ConflictsTest < Minitest::Test
     assert_includes out, "  id: #{renewed}\n"
   end
 
+  # The cleanup of interrupted writes touches only the entries that wt reads, and a leftover that it
+  # cannot remove is no error: an entry that is not valid stays as it is, and never fails the
+  # synchronization of a pair (decision of the user of 2026-12-14; finding #2 of PR #9).
+  def test_the_cleanup_leaves_the_entries_that_are_not_valid_as_they_are
+    other = tree("other")
+    synchronized("memory/a.md" => "a\n")
+    assert_equal 0, sync(dir: other).first
+    broken = conflicting("memory/a.md")
+    write_file(entry_dir(broken), "files/.tmp-0123456789abcdef", "half")
+    write_file(entry_dir(broken), "metadata.json.tmp", "{")
+    File.write(metadata(broken), "{not json")
+    before = snapshot(entry_dir(broken))
+
+    code, out, = sync(dir: other)
+
+    assert_equal [0, ""], [code, out.lines.grep(/\[ERROR\]/).join]
+    assert_equal before, snapshot(entry_dir(broken))
+    File.chmod(0o000, File.join(entry_dir(broken), "files"))
+
+    code, out, = sync(dir: other)
+
+    assert_equal [0, ""], [code, out.lines.grep(/\[ERROR\]/).join]
+    code, out, = sync("--all", dir: @main)
+
+    assert_equal 10, code, out
+    assert_empty out.lines.grep(/\[ERROR\]/)
+  ensure
+    File.chmod(0o700, File.join(entry_dir(broken), "files")) if broken
+  end
+
   def test_a_registry_that_cannot_be_read
     synchronized("memory/a.md" => "a\n")
     conflicting("memory/a.md")
