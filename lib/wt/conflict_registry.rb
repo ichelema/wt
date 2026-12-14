@@ -317,7 +317,7 @@ module Wt
 
     def time?(value) = value.is_a?(String) && value.match?(Pairs::TIME)
 
-    def now = Time.now.utc.strftime("%Y-%m-%dT%H:%M:%SZ")
+    def now = Pairs.now
 
     def write_file(path, data)
       temporary = "#{path}.tmp"
@@ -328,15 +328,11 @@ module Wt
       File.rename(temporary, path)
     end
 
-    # JSON text is UTF-8, and a Linux path is bytes: the registry keeps paths in Base64, like pairs.json.
-    def encode(path) = [path.b].pack("m0")
+    # Paths in Base64, like pairs.json.
+    def encode(path) = Pairs.encode(path)
 
-    def decode(text) = text.unpack1("m0").force_encoding(Encoding::UTF_8)
+    def decode(text) = Pairs.decode(text)
 
-    def base64?(text)
-      text.is_a?(String) && text.unpack1("m0") && true
-    rescue ArgumentError
-      false
-    end
+    def base64?(text) = text.is_a?(String) && Pairs.base64?(text)
   end
 end

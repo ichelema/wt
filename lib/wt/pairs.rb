@@ -55,6 +55,22 @@ module Wt
       @deleted = []
     end
 
+    # JSON text is UTF-8, and a Linux path is bytes: the state of wt keeps paths in Base64, here and
+    # in the registry of the conflicts.
+    def self.encode(path) = [path.b].pack("m0")
+
+    def self.decode(text) = text.unpack1("m0").force_encoding(Encoding::UTF_8)
+
+    def self.base64?(text)
+      text.unpack1("m0")
+      true
+    rescue ArgumentError
+      false
+    end
+
+    # The time of a write of the state, in UTC: it matches TIME.
+    def self.now = Time.now.utc.strftime("%Y-%m-%dT%H:%M:%SZ")
+
     def registry_path = File.join(@repository.state_dir, "state", "pairs.json")
 
     def pairs_dir = File.join(@repository.state_dir, "pairs")
@@ -213,7 +229,7 @@ module Wt
     def record(pair, outcome:, code:, conflicts:, errors:)
       results = (stored_results || {}).select { |_, entry| valid_result?(entry) }
       results[pair.id] = {
-        "worktree" => encode(pair.worktree), "time" => Time.now.utc.strftime("%Y-%m-%dT%H:%M:%SZ"),
+        "worktree" => encode(pair.worktree), "time" => Pairs.now,
         "outcome" => outcome, "code" => code,
         # A reason may quote a file name that is not valid UTF-8, and JSON text is UTF-8.
         "conflicts" => conflicts.map { |path, reason| {"path" => encode(path), "reason" => reason.scrub} },
@@ -542,16 +558,10 @@ module Wt
       raise Error, "cannot write #{path}: #{e.message}"
     end
 
-    # JSON text is UTF-8, and a Linux path is bytes: the registry keeps the path in Base64.
-    def encode(path) = [path.b].pack("m0")
+    def encode(path) = Pairs.encode(path)
 
-    def decode(text) = text.unpack1("m0").force_encoding(Encoding::UTF_8)
+    def decode(text) = Pairs.decode(text)
 
-    def base64?(text)
-      text.unpack1("m0")
-      true
-    rescue ArgumentError
-      false
-    end
+    def base64?(text) = Pairs.base64?(text)
   end
 end
