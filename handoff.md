@@ -15,7 +15,8 @@ progetto in [memory/indice.md](memory/indice.md).
   - ICH-742 `wt resolve` (L), Todo, bloccata da ICH-740;
   - ICH-744 link simbolico cambiato sui due lati (`symbolic links changed on both sides`) come
     conflitto (stima 1), Backlog, aperta dalla review della PR #9.
-- Lotti confermati dall'utente: 5b = ICH-740 + ICH-741; 5c = ICH-742. ICH-744 non ha ancora un lotto.
+- Lotti confermati dall'utente: 5b = ICH-740 + ICH-741; 5c = ICH-742; ICH-744 in un lotto suo dopo
+  il 5b (decisione del 2026-12-14); l'ordine fra ICH-744 e il 5c si decide alla chiusura del 5b.
 - Nessun lotto in corso: nessun worktree in `.claude/worktrees/`, nessuna PR aperta.
 - Ultima suite, su `master` dopo il merge della PR #9: `mise exec -- bin/ptest --coverage`, 529
   test, 0 fallimenti, 0 errori, righe 99,1 %, rami 94,3 %; RuboCop pulito.
@@ -29,17 +30,16 @@ progetto in [memory/indice.md](memory/indice.md).
    [CLAUDE.md](CLAUDE.md). Il lotto 5b è nuovo: fai il recall in Hindsight con una query su
    ICH-740, ICH-741, `wt merge-helper`, preferenza `merge`, `CURRENTARCHOPT`, `git merge-file`,
    residui `.unison.merge*`, registro dei conflitti.
-2. Chiedi all'utente dove va ICH-744 (vedi «Decisioni che servono all'utente»).
-3. Esegui il passo 0 del lotto 5b: spiega ICH-740 e ICH-741 (regola «Passo 0» di `CLAUDE.md`).
+2. Esegui il passo 0 del lotto 5b: spiega ICH-740 e ICH-741 (regola «Passo 0» di `CLAUDE.md`).
    Il registro dei conflitti esiste già: l'helper vi salva la base e il candidato
    (`ConflictRegistry`, `lib/wt/conflict_registry.rb`); oggi ogni riga `failed:` è un errore con 20.
-4. Poi proponi il passo 1:
+3. Poi proponi il passo 1:
 
    ```text
    /trinity:workflow:1_create-worktree master ICH-740 ICH-741
    ```
 
-5. Da riportare all'utente quando si propongono le issue della fase 6: un worktree con un branch
+4. Da riportare all'utente quando si propongono le issue della fase 6: un worktree con un branch
    che traccia un percorso condiviso non si sincronizza (20), quindi `wt remove` resta bloccato e
    l'hook `PreToolUse` bloccherà ogni `git worktree remove` (D9). Inoltre le voci aperte di una
    coppia cancellata restano `[MISSING]` per sempre in `wt conflicts --all` (nessuna uscita nella
@@ -47,6 +47,4 @@ progetto in [memory/indice.md](memory/indice.md).
 
 ## Decisioni che servono all'utente
 
-- ICH-744: in quale lotto? Proposta: dopo il lotto 5b, perché il suo primo criterio prova se con la
-  preferenza `merge` attiva il motivo resta `skipped:`. In alternativa dentro il lotto 5b (tre
-  issue: serve la scelta esplicita dell'utente, regola «Dimensione del lotto») o nella fase 6.
+Nessuna.
