@@ -44,11 +44,9 @@ module Wt
         nil
       end
       current = []
-      rows = repository.worktrees.each_with_index.map do |worktree, index|
-        next Row.new(kind: :hub, worktree: worktree.path, head: head(worktree), last: nil, detail: nil) if index.zero?
-
-        row(worktree, registered, results, current)
-      end
+      hub = repository.worktrees.first
+      rows = [Row.new(kind: :hub, worktree: hub.path, head: head(hub), last: nil, detail: nil),
+        *repository.linked_worktrees.map { row(it, registered, results, current) }]
       missing = Status.gone(registered, current, orphans, results || {})
       finish(rows, missing, errors, results)
     end

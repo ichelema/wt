@@ -11,7 +11,7 @@ module Wt
     def self.lines(report, quiet: false)
       lines = report.errors.map { "[ERROR] #{it}" }
       report.rows.each do |row|
-        name = (row.kind == :hub) ? row.worktree : SyncReport.short_name(report, row.worktree)
+        name = SyncReport.short_name(report, row.worktree)
         lines << "[#{LABELS.fetch(row.kind)}] #{name}: #{row.head}#{state(report, row)}"
       end
       report.missing.each { lines.concat(StatusReport.missing_lines(report, it)) }
