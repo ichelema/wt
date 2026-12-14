@@ -683,6 +683,35 @@ class ConflictsTest < Minitest::Test
     File.chmod(0o700, File.join(entry_dir(broken), "files")) if broken
   end
 
+  # A valid entry whose leftovers wt cannot remove fails no synchronization: the leftover stays until
+  # wt can remove it (finding #1 of the second review of PR #9).
+  def test_a_leftover_that_cannot_be_removed_from_a_valid_entry_is_no_error
+    other = tree("other")
+    synchronized("memory/a.md" => "a\n")
+    assert_equal 0, sync(dir: other).first
+    id = conflicting("memory/a.md")
+    files = File.join(entry_dir(id), "files")
+    leftover = File.join(files, ".tmp-0123456789abcdef")
+    File.write(leftover, "half")
+
+    [0o500, 0o000].each do |mode|
+      File.chmod(mode, files)
+      code, out, = sync(dir: other)
+
+      assert_equal [0, []], [code, out.lines.grep(/\[ERROR\]/)], "files/ at #{format("%o", mode)}"
+      File.chmod(0o700, files)
+
+      assert_path_exists leftover
+    end
+    code, out, = sync
+
+    assert_equal 10, code, out
+    assert_includes out, "  id: #{id}\n"
+    refute_path_exists leftover
+  ensure
+    File.chmod(0o700, files) if files && File.directory?(files)
+  end
+
   def test_a_registry_that_cannot_be_read
     synchronized("memory/a.md" => "a\n")
     conflicting("memory/a.md")
