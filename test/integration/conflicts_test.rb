@@ -641,6 +641,18 @@ class ConflictsTest < Minitest::Test
     assert_includes out, "  id: #{renewed}\n"
   end
 
+  # An entry that wt cannot read may be an open conflict: the list never says that none is open
+  # (finding #4 of PR #9).
+  def test_an_unreadable_entry_is_never_reported_as_no_open_conflicts
+    synchronized("memory/a.md" => "a\n")
+    broken = conflicting("memory/a.md")
+    File.write(metadata(broken), "{not json")
+
+    code, out, = conflicts
+
+    assert_equal [20, ["[ERROR] #{metadata(broken)}: not a valid entry; wt leaves it as it is"]], [code, out.lines(chomp: true)]
+  end
+
   # The cleanup of interrupted writes touches only the entries that wt reads, and a leftover that it
   # cannot remove is no error: an entry that is not valid stays as it is, and never fails the
   # synchronization of a pair (decision of the user of 2026-12-14; finding #2 of PR #9).

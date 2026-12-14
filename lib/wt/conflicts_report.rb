@@ -17,7 +17,8 @@ module Wt
         end
         lines << "  id: #{entry.id}" << "  opened: #{entry.opened}"
       end
-      lines << "No open conflicts" if report.rows.empty? && !quiet
+      # An entry that wt cannot read may be an open conflict.
+      lines << "No open conflicts" if report.rows.empty? && report.errors.empty? && !quiet
       lines
     end
 
