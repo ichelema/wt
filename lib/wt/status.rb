@@ -34,6 +34,14 @@ module Wt
       @worktree = worktree
     end
 
+    # The registered pairs that are not the pair of a usable worktree (+current+ holds their ids),
+    # with their last result. Shared with `wt list`, so that the two commands show the same pairs.
+    def self.gone(registered, current, orphans, results)
+      registered.reject { current.include?(it.id) }.map do
+        Missing.new(worktree: it.worktree, id: it.id, last: results[it.id], orphan: orphans.include?(it.id))
+      end
+    end
+
     def run
       Sync.locked { |repository, config| status(repository, config) }
     rescue SystemCallError => e
@@ -99,10 +107,7 @@ module Wt
     end
 
     def missing(registered, current, results)
-      orphans = @pairs.orphans.map(&:id)
-      gone = registered.reject { current.key?(it.id) }.map do
-        Missing.new(worktree: it.worktree, id: it.id, last: results[it.id], orphan: orphans.include?(it.id))
-      end
+      gone = Status.gone(registered, current.keys, @pairs.orphans.map(&:id), results)
       unusable = @repository.linked_worktrees.reject(&:usable?).map(&:path).reject do |path|
         registered.any? { same?(it.worktree, path) }
       end

@@ -53,7 +53,8 @@ module Wt
         last.conflicts.map { |path, reason| "[LAST CONFLICT] #{name}: #{path} (#{reason})" }
     end
 
-    # The [MISSING] line, then the paths of the last result of the pair, which do not count.
+    # The [MISSING] line, then the paths of the last result of the pair, which do not count. `wt list`
+    # prints the same lines: +report+ needs only +main+ and +results+.
     def self.missing_lines(report, missing)
       name = SyncReport.short_name(report, missing.worktree)
       return ["[MISSING] #{name}: missing or prunable worktree, not registered"] if missing.id.nil?
@@ -79,6 +80,6 @@ module Wt
       }
     end
 
-    private_class_method :last_lines, :detail_lines, :missing_lines, :last_json
+    private_class_method :last_lines, :detail_lines, :last_json
   end
 end

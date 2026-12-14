@@ -13,7 +13,9 @@ module Wt
   # only when its marker holds the id that the registry gives to its path: a worktree created again
   # on the same path has no marker, so it never reuses the archives of the old one (section 14, E6c).
   #
-  # Every method assumes that the caller holds the lock of the repository.
+  # Every method assumes that the caller holds the lock of the repository. `wt list` alone calls
+  # #all, #orphans, #find and #results without it: they only read, and #write_file replaces the
+  # registry and the results with a rename, so a reader sees a whole file, the old or the new one.
   class Pairs
     Pair = Data.define(:id, :worktree, :dir)
 
