@@ -658,6 +658,25 @@ class StalePairsTest < Minitest::Test
     assert_equal({"version" => 1, "pairs" => {}}, JSON.parse(File.read(results_path)))
   end
 
+  # results.json only reports: a file that wt cannot read never blocks a command that writes, with or
+  # without an orphan to delete; it is written again (finding #1 of the review of PR #7).
+  def test_a_results_file_that_cannot_be_read_is_written_again
+    tree, gone = trees("gone", "tree").reverse
+    synchronized
+    id = remove_with_git(gone)
+    File.chmod(0o000, results_path)
+
+    code, out, err = wt("sync", dir: tree)
+
+    assert_equal [0, ""], [code, err], out
+    assert_equal [deleted_line(gone, id), "[OK] #{tree}: synchronization complete"], out.lines(chomp: true)
+    assert_equal [pair_id(tree)], results.keys
+    File.chmod(0o000, results_path)
+
+    assert_equal [0, "[OK] #{tree}: synchronization complete\n", ""], wt("sync", dir: tree)
+    assert_equal "ok", results.fetch(pair_id(tree))["outcome"]
+  end
+
   # The hostile names of the removed worktree reach the registry and the line: a name that is not
   # ASCII and one that is not valid UTF-8, with exe/wt started without a locale.
   def test_orphans_with_hostile_names_are_deleted_without_a_locale

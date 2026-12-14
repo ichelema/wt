@@ -199,13 +199,7 @@ module Wt
     # reports: an unreadable one is written again from scratch, it never blocks a synchronization,
     # and an entry that is not valid is left out (InvalidResult).
     def record(pair, outcome:, code:, conflicts:, errors:)
-      results = begin
-        data = File.exist?(results_path) ? JSON.parse(File.read(results_path)) : {}
-        (data.is_a?(Hash) && data["pairs"].is_a?(Hash)) ? data["pairs"] : {}
-      rescue JSON::ParserError, SystemCallError
-        {}
-      end
-      results = results.select { |_, entry| valid_result?(entry) }
+      results = (stored_results || {}).select { |_, entry| valid_result?(entry) }
       results[pair.id] = {
         "worktree" => encode(pair.worktree), "time" => Time.now.utc.strftime("%Y-%m-%dT%H:%M:%SZ"),
         "outcome" => outcome, "code" => code,
@@ -286,17 +280,20 @@ module Wt
     def forget_results
       return unless File.exist?(results_path)
 
-      data = begin
-        JSON.parse(File.read(results_path))
-      rescue JSON::ParserError
-        nil
-      end
-      results = (data.is_a?(Hash) && data["version"] == 1 && data["pairs"].is_a?(Hash)) ? data["pairs"] : nil
-      ids = read.map { it["id"] }
-      kept = (results || {}).slice(*ids)
+      results = stored_results
+      kept = (results || {}).slice(*read.map { it["id"] })
       return if results && kept.size == results.size
 
       write_file(results_path, "#{JSON.pretty_generate("version" => 1, "pairs" => kept)}\n")
+    end
+
+    # The entries of results.json to write again, or nil when the file is missing, is not what
+    # #record writes or cannot be read: the file only reports, and it never blocks a command that writes.
+    def stored_results
+      data = JSON.parse(File.read(results_path))
+      data["pairs"] if data.is_a?(Hash) && data["pairs"].is_a?(Hash)
+    rescue JSON::ParserError, SystemCallError
+      nil
     end
 
     # The ids that the markers of the worktrees that Git knows hold, one per private Git directory, or
