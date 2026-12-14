@@ -34,6 +34,11 @@ module Wt
 
     def dir = File.join(@repository.state_dir, "conflicts")
 
+    # The message of an error that names a path built as bytes, as UTF-8 text with the same bytes:
+    # mixed with the UTF-8 text of a message, a binary path that is not ASCII raises
+    # Encoding::CompatibilityError. The JSON output scrubs what is not valid.
+    def self.text(message) = message.dup.force_encoding(Encoding::UTF_8)
+
     # Every entry, in the order of opening, and the ones that are not valid.
     def entries
       valid = []
@@ -70,7 +75,7 @@ module Wt
       ids = conflicts.map do |path, reason|
         record(pair, path, reason, open.find { same?(it.path, path) })
       rescue Error, SystemCallError => e
-        failures << [path, "cannot record the conflict in #{dir}: #{e.message}"]
+        failures << [path, "cannot record the conflict in #{dir}: #{ConflictRegistry.text(e.message)}"]
         nil
       end
       named = (conflicts + errors).map(&:first)
@@ -80,7 +85,7 @@ module Wt
         begin
           close(entry)
         rescue Error, SystemCallError => e
-          failures << [entry.path, "cannot close the conflict #{entry.id} in #{dir}: #{e.message}"]
+          failures << [entry.path, "cannot close the conflict #{entry.id} in #{dir}: #{ConflictRegistry.text(e.message)}"]
         end
       end
       [ids, failures]

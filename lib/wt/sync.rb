@@ -415,7 +415,7 @@ module Wt
       errors.concat(failures)
       ids
     rescue Error, SystemCallError => e
-      errors << [nil, "cannot record the conflicts in #{registry.dir}: #{e.message}"]
+      errors << [nil, "cannot record the conflicts in #{registry.dir}: #{ConflictRegistry.text(e.message)}"]
       conflicts.map { nil }
     end
 
