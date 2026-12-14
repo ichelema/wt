@@ -6,6 +6,7 @@ require "shellwords"
 require_relative "../support/git_sandbox"
 require_relative "../support/wt_command"
 require_relative "../support/hostile_paths"
+require_relative "../support/conflict_entries"
 
 # `wt attach`: the explicit registration of a linked worktree, whose first synchronization is a union
 # (WT_PLAN.md, sections 3, 7 and 8), with real Git worktrees and the real Unison.
@@ -13,6 +14,7 @@ class AttachTest < Minitest::Test
   include GitSandbox
   include WtCommand
   include HostilePaths
+  include ConflictEntries
 
   ARCHIVE = /\Aar\h{32}\z/
   BACKTRACE = /\.rb:\d+:in /
@@ -136,9 +138,9 @@ class AttachTest < Minitest::Test
     id = registered(out)
 
     assert_equal ["[REGISTERED] #{@tree}: new pair #{id}",
-      "[CONFLICT] #{@tree}: memory/differs.md (contents changed on both sides)",
-      "[CONFLICT] #{@tree}: memory/kind (conflicting updates)",
-      "[CONFLICT] #{@tree}: memory/mode.md (properties changed on both sides)",
+      "[CONFLICT] #{@tree}: memory/differs.md (contents changed on both sides)", "  id: #{conflict_id("memory/differs.md")}",
+      "[CONFLICT] #{@tree}: memory/kind (conflicting updates)", "  id: #{conflict_id("memory/kind")}",
+      "[CONFLICT] #{@tree}: memory/mode.md (properties changed on both sides)", "  id: #{conflict_id("memory/mode.md")}",
       "[PARTIAL] #{@tree}: other non-conflicting paths synchronized"], out.lines(chomp: true)
     copied = {"CLAUDE.md" => "rules\n", "handoff.md" => "next\n", "memory/hub.md" => "hub\n", "memory/tree.md" => "tree\n"}
     [@main, @tree].each { assert_equal copied, contents(it).slice(*copied.keys), it }
@@ -210,8 +212,8 @@ class AttachTest < Minitest::Test
     refute_equal old, id
     assert_equal ["[DELETED] #{@tree}: pair #{old} deleted (replaced by a new registration)",
       "[REGISTERED] #{@tree}: new pair #{id}",
-      "[CONFLICT] #{@tree}: handoff.md (contents changed on both sides)",
-      "[CONFLICT] #{@tree}: memory/b.md (contents changed on both sides)",
+      "[CONFLICT] #{@tree}: handoff.md (contents changed on both sides)", "  id: #{conflict_id("handoff.md")}",
+      "[CONFLICT] #{@tree}: memory/b.md (contents changed on both sides)", "  id: #{conflict_id("memory/b.md")}",
       "[PARTIAL] #{@tree}: other non-conflicting paths synchronized"], out.lines(chomp: true)
     assert_equal hub, contents(@main)
     assert_equal "c\n", read(@tree, "memory/c.md")
@@ -259,7 +261,7 @@ class AttachTest < Minitest::Test
     refute_equal old, id
     assert_equal ["[DELETED] #{@tree}: pair #{old} deleted (replaced by a new registration)",
       "[REGISTERED] #{@tree}: new pair #{id}",
-      "[CONFLICT] #{@tree}: memory/changed.md (contents changed on both sides)",
+      "[CONFLICT] #{@tree}: memory/changed.md (contents changed on both sides)", "  id: #{conflict_id("memory/changed.md")}",
       "[PARTIAL] #{@tree}: other non-conflicting paths synchronized"], out.lines(chomp: true)
     back = {"memory/gone.md" => "gone\n", "memory/keep.md" => "keep\n", "memory/new.md" => "new\n"}
     [@main, @tree].each { assert_equal back, contents(it).slice(*back.keys), it }

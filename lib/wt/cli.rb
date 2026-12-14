@@ -19,12 +19,13 @@ module Wt
       Command.new("attach", "[<path>]", "Register a linked worktree and synchronize it with the main worktree"),
       Command.new("remove", "<path> [--json] [--quiet]", "Synchronize a linked worktree, then remove it with Git"),
       Command.new("list", "", "List the worktrees, whether they are registered and their last results"),
+      Command.new("conflicts", "[--all] [--worktree <path>] [--json]", "List the open conflicts with their id, worktree and file"),
       Command.new("help", "[command]", "Show help for wt or for a command"),
       Command.new("version", "[--json]", "Show the version of wt")
     ].to_h { [it.name, it] }.freeze
 
     JSON_HELP = {"doctor" => "Print the checks as JSON", "sync" => "Print the result as JSON",
-                 "status" => "Print the status as JSON", "remove" => "Print the result as JSON",
+                 "status" => "Print the status as JSON", "remove" => "Print the result as JSON", "conflicts" => "Print the conflicts as JSON",
                  "version" => "Print the version as JSON"}.freeze
 
     # The simulation compares every linked worktree with the main worktree, one pair at a time
@@ -51,6 +52,12 @@ module Wt
     LIST_NOTE = ["wt list reads Git and the state of wt, never the shared files, and takes no lock. It exits",
       "with 0 also when the last synchronization of a pair ended with a conflict or an error. 'wt status'",
       "tells whether a worktree that is not registered needs 'wt attach'."].freeze
+
+    # The registry of the conflicts (WT_PLAN.md, section 5).
+    CONFLICTS_NOTE = ["In a linked worktree wt conflicts lists the open conflicts of its pair; in the main worktree,",
+      "or with --all, the open conflicts of every pair. A conflict whose pair has no usable worktree is",
+      "[MISSING]. It reads the registry in .git/unison/conflicts and takes no lock. It exits with 0 also",
+      "when conflicts are open: 'wt sync' and 'wt status' exit with 10."].freeze
 
     MAIN_USAGE = "wt <command> [options]"
 
@@ -152,6 +159,13 @@ module Wt
       print_report(RemoveReport, options) { Remove.new(args.first).run }
     end
 
+    def run_conflicts(args, options)
+      no_arguments!(args)
+      raise UsageError, "--all and --worktree cannot be used together" if options[:all] && options[:worktree]
+
+      print_report(ConflictsReport, options) { Conflicts.new(all: options.fetch(:all, false), worktree: options[:worktree]).run }
+    end
+
     def run_list(args, options)
       no_arguments!(args)
       print_report(ListReport, options) { List.new.run }
@@ -202,7 +216,8 @@ module Wt
           p.on("--all", "Synchronize every worktree, until they converge") { options[:all] = true }
           p.on("--dry-run", "Show the pending changes without changing any file") { options[:dry_run] = true }
         end
-        p.on("--worktree PATH", "Show only the pair of this linked worktree") { options[:worktree] = it } if command&.name == "status"
+        p.on("--all", "List the conflicts of every pair") { options[:all] = true } if command&.name == "conflicts"
+        p.on("--worktree PATH", "Show only the pair of this linked worktree") { options[:worktree] = it } if %w[status conflicts].include?(command&.name)
         if %w[sync status remove].include?(command&.name)
           p.on("--quiet", "Show only conflicts and errors") { options[:quiet] = true }
         end
@@ -223,6 +238,10 @@ module Wt
         if command&.name == "list"
           p.separator ""
           LIST_NOTE.each { p.separator(it) }
+        end
+        if command&.name == "conflicts"
+          p.separator ""
+          CONFLICTS_NOTE.each { p.separator(it) }
         end
         # OptionParser adds its own --help, --version and completion switches, which call exit.
         p.base.long.clear

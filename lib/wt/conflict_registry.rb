@@ -1,0 +1,334 @@
+# frozen_string_literal: true
+
+require "digest"
+require "fileutils"
+require "json"
+require "securerandom"
+
+module Wt
+  # The registry of the conflicts, in <state>/conflicts/ (WT_PLAN.md, sections 3 and 5, «Conflitti
+  # persistenti»). One entry per conflict of a pair and a path: conflicts/<id>/metadata.json and the
+  # copies of the versions in conflicts/<id>/files/<sha256>, each version once. A snapshot holds the
+  # hub and the worktree as a run found them; a new one is added when a replica changed (decisions
+  # of the user of 2026-12-14), and the old ones stay.
+  #
+  # #update writes, under the lock of the repository. #entries and #open_ids only read, without
+  # it: a new entry appears with the rename of a whole directory, and metadata.json is replaced with
+  # a rename, so a reader sees an entry whole, the old or the new one, or not at all.
+  class ConflictRegistry
+    # +pair+ is the id of the pair; +worktree+ and +path+ are decoded; +snapshots+ as in metadata.json.
+    Entry = Data.define(:id, :pair, :worktree, :path, :kind, :opened, :status, :resolved, :base, :snapshots)
+
+    # An entry that wt cannot read: an error of that entry alone, which no command touches
+    # (decision of the user of 2026-12-14).
+    Invalid = Data.define(:dir, :message)
+
+    ID = /\Ac-\h{8}\z/
+    TYPES = %w[file missing directory symlink other].freeze
+    METADATA = "metadata.json"
+
+    def initialize(repository)
+      @repository = repository
+      @cleaned = false
+    end
+
+    def dir = File.join(@repository.state_dir, "conflicts")
+
+    # Every entry, in the order of opening, and the ones that are not valid.
+    def entries
+      valid = []
+      invalid = []
+      Dir.children(dir).map(&:b).sort.each do |name|
+        next unless name.match?(ID)
+
+        entry = read_entry(name)
+        (entry.is_a?(Invalid) ? invalid : valid) << entry
+      end
+      [valid.sort_by { [it.opened, it.id] }, invalid]
+    rescue SystemCallError => e
+      raise Error, "cannot read #{dir}: #{e.message}"
+    end
+
+    # The id of the open entry of every [path, reason] of +conflicts+ of pair +pair_id+, or nil. For a
+    # simulation and for a run that wt cannot trust: they show the id and write nothing.
+    def open_ids(pair_id, conflicts)
+      open = entries.first.select { it.pair == pair_id && it.status == "open" }
+      conflicts.map { |path, _| open.find { same?(it.path, path) }&.id }
+    rescue Error
+      conflicts.map { nil }
+    end
+
+    # Records the run of Unison of +pair+ over +paths+: +conflicts+ and +errors+ as Sync gathers them,
+    # [path, reason]. The run must be one whose output names every path it skipped or failed: only
+    # then a path that it does not name is no longer in conflict. Returns the ids, in the order of
+    # +conflicts+ (nil where the write failed), and the errors of the writes as [path, message].
+    def update(pair, conflicts:, errors:, paths:)
+      clean_leftovers
+      failures = []
+      open = entries.first.select { it.pair == pair.id && it.status == "open" }
+      ids = conflicts.map do |path, reason|
+        record(pair, path, reason, open.find { same?(it.path, path) })
+      rescue Error, SystemCallError => e
+        failures << [path, "cannot record the conflict in #{dir}: #{e.message}"]
+        nil
+      end
+      named = (conflicts + errors).map(&:first)
+      open.each do |entry|
+        next unless closable?(entry, named, paths)
+
+        begin
+          close(entry)
+        rescue Error, SystemCallError => e
+          failures << [entry.path, "cannot close the conflict #{entry.id} in #{dir}: #{e.message}"]
+        end
+      end
+      [ids, failures]
+    end
+
+    private
+
+    # A path that is still named, or whose directory or contents are named, stays open: for a
+    # directory deleted or unreadable in one replica Unison names only the directory (section 14).
+    # So does a path that Unison did not look at, out of the shared paths of the run (decision of
+    # the user of 2026-12-14). An error of the whole pair (nil path) closes nothing.
+    def closable?(entry, named, paths)
+      return false if named.any?(&:nil?)
+      return false unless paths.any? { inside?(entry.path, it) }
+
+      named.none? { inside?(entry.path, it) || inside?(it, entry.path) }
+    end
+
+    # Whether +path+ is +top+ or below it, compared by segments and as bytes.
+    def inside?(path, top) = path.b == top.b || path.b.start_with?("#{top.b}/")
+
+    def same?(path, other) = path.b == other.b
+
+    # The id of the entry of the conflict at +path+: +entry+, with a new snapshot when a replica
+    # changed, or a new entry.
+    def record(pair, path, reason, entry)
+      check_path(path)
+      return add_snapshot(entry, pair, path, reason) if entry
+
+      create(pair, path, reason)
+    end
+
+    # Unison prints paths relative to the roots. Anything else is not copied from anywhere.
+    def check_path(path)
+      segments = path.b.split("/", -1)
+      return unless path.b.start_with?("/") || segments.empty? || segments.any? { ["", ".", ".."].include?(it) }
+
+      raise Error, "Unison reported a path that wt does not record: #{path.inspect}"
+    end
+
+    # A new entry is built in a directory that no reader lists, then renamed to its id.
+    def create(pair, path, reason)
+      building = File.join(dir, ".new-#{SecureRandom.hex(8)}")
+      Dir.mkdir(building, 0o700)
+      begin
+        Dir.mkdir(File.join(building, "files"), 0o700)
+        snapshot = snapshot(building, pair, path, reason)
+        time = snapshot["time"]
+        loop do
+          id = "c-#{SecureRandom.hex(4)}"
+          metadata = {"version" => 1, "id" => id, "pair" => pair.id, "worktree" => encode(pair.worktree),
+                      "path" => encode(path), "kind" => reason, "opened" => time, "status" => "open", "resolved" => nil,
+                      "base" => {"available" => false}, "snapshots" => [snapshot]}
+          write_file(File.join(building, METADATA), metadata)
+          begin
+            # A rename onto an existing directory with entries fails; onto an empty one it succeeds,
+            # so the name must not be there at all.
+            next if File.exist?(File.join(dir, id))
+
+            File.rename(building, File.join(dir, id))
+            return id
+          rescue Errno::ENOTEMPTY, Errno::EEXIST
+            next
+          end
+        end
+      ensure
+        FileUtils.rm_rf(building) if File.exist?(building)
+      end
+    end
+
+    def add_snapshot(entry, pair, path, reason)
+      folder = File.join(dir, entry.id)
+      metadata = JSON.parse(File.read(File.join(folder, METADATA)))
+      last = metadata["snapshots"].last
+      current = {"hub" => side_state(@repository.main_worktree, path), "worktree" => side_state(pair.worktree, path)}
+      changed = current.any? { |side, state| key(state) != key(last[side]) }
+      return entry.id if !changed && metadata["kind"] == reason
+
+      metadata["kind"] = reason
+      metadata["snapshots"] << snapshot(folder, pair, path, reason) if changed
+      write_file(File.join(folder, METADATA), metadata)
+      entry.id
+    end
+
+    # What tells two versions of a side apart: the type, the permissions and the content.
+    def key(state) = state.values_at("type", "mode", "sha256")
+
+    def close(entry)
+      path = File.join(dir, entry.id, METADATA)
+      metadata = JSON.parse(File.read(path))
+      metadata.update("status" => "resolved", "resolved" => now)
+      write_file(path, metadata)
+    end
+
+    # The hub and the worktree at +path+ now, with a copy of every regular file in +folder+/files.
+    def snapshot(folder, pair, path, reason)
+      {"time" => now, "reason" => reason,
+       "hub" => side(folder, @repository.main_worktree, path), "worktree" => side(folder, pair.worktree, path)}
+    end
+
+    # The state of +path+ in the replica at +root+, copied when it is a regular file. The SHA-256 of a
+    # file is the one of the copy, so that it describes the bytes kept.
+    def side(folder, root, path)
+      full = File.join(root.b, path.b)
+      File.open(full, File::RDONLY | File::NOFOLLOW | File::NONBLOCK) do |file|
+        stat = file.stat
+        return side_state(root, path) unless stat.file?
+
+        copy(folder, file).merge("type" => "file", "mode" => mode(stat))
+      end
+    rescue Errno::ELOOP, Errno::ENXIO, Errno::EISDIR, Errno::EACCES, Errno::EPERM
+      # A link, a socket, a directory or a file that wt may not open: the state says which.
+      side_state(root, path)
+    rescue Errno::ENOENT, Errno::ENOTDIR
+      {"type" => "missing"}
+    end
+
+    # The state of +path+ in the replica at +root+, without a copy: the type, the permissions and a
+    # SHA-256 of the content (a file), of the target (a link) or of the entries below (a directory).
+    def side_state(root, path)
+      full = File.join(root.b, path.b)
+      stat = File.lstat(full)
+      state = {"type" => type(stat), "mode" => mode(stat)}
+      case state["type"]
+      when "file" then state.update("size" => stat.size, "sha256" => sha_of_file(full))
+      when "symlink" then state["sha256"] = Digest::SHA256.hexdigest(File.readlink(full).b)
+      when "directory" then state["sha256"] = fingerprint(Manifest.of(root, [path]))
+      end
+      state
+    rescue Errno::ENOENT, Errno::ENOTDIR
+      {"type" => "missing"}
+    end
+
+    def type(stat)
+      if stat.symlink? then "symlink"
+      elsif stat.directory? then "directory"
+      elsif stat.file? then "file"
+      else "other"
+      end
+    end
+
+    def mode(stat) = format("%04o", stat.mode & 0o7777)
+
+    # Opened as the copy is: a name that became a FIFO must not block a command under the lock.
+    def sha_of_file(full)
+      File.open(full, File::RDONLY | File::NOFOLLOW | File::NONBLOCK) do |file|
+        digest = Digest::SHA256.new
+        buffer = +""
+        digest << buffer while file.read(1 << 20, buffer)
+        digest.hexdigest
+      end
+    end
+
+    # The entries of a directory, with their paths in Base64: the same content gives the same SHA-256.
+    def fingerprint(manifest)
+      Digest::SHA256.hexdigest(JSON.generate(manifest.sort.map { |path, entry| [encode(path), *entry.map { encode(it) }] }))
+    end
+
+    # Copies the open +file+ into +folder+/files under its SHA-256, once per content.
+    def copy(folder, file)
+      files = File.join(folder, "files")
+      temporary = File.join(files, ".tmp-#{SecureRandom.hex(8)}")
+      digest = Digest::SHA256.new
+      size = 0
+      File.open(temporary, File::WRONLY | File::CREAT | File::EXCL, 0o600) do |target|
+        buffer = +""
+        while file.read(1 << 20, buffer)
+          digest << buffer
+          size += buffer.bytesize
+          target.write(buffer)
+        end
+        target.fsync
+      end
+      sha = digest.hexdigest
+      kept = File.join(files, sha)
+      File.exist?(kept) ? File.unlink(temporary) : File.rename(temporary, kept)
+      {"size" => size, "sha256" => sha}
+    ensure
+      File.unlink(temporary) if temporary && File.exist?(temporary)
+    end
+
+    # The parts that an interrupted write left: entries never renamed, copies never named.
+    def clean_leftovers
+      return if @cleaned
+
+      @cleaned = true
+      Dir.children(dir).map(&:b).each do |name|
+        full = File.join(dir.b, name)
+        if name.start_with?(".new-") then FileUtils.rm_rf(full)
+        elsif name.match?(ID) && File.directory?(File.join(full, "files"))
+          FileUtils.rm_f(File.join(full, "#{METADATA}.tmp"))
+          Dir.children(File.join(full, "files")).map(&:b).each do
+            File.unlink(File.join(full, "files", it)) if it.start_with?(".tmp-")
+          end
+        end
+      end
+    end
+
+    def read_entry(name)
+      path = File.join(dir, name, METADATA)
+      data = JSON.parse(File.read(path))
+      raise ArgumentError unless valid?(data, name)
+
+      Entry.new(id: name.dup.force_encoding(Encoding::UTF_8), pair: data["pair"], worktree: decode(data["worktree"]),
+        path: decode(data["path"]), kind: data["kind"], opened: data["opened"], status: data["status"],
+        resolved: data["resolved"], base: data["base"], snapshots: data["snapshots"])
+    rescue JSON::ParserError, ArgumentError, SystemCallError => e
+      detail = e.is_a?(SystemCallError) ? e.message : "not a valid entry"
+      Invalid.new(dir: File.join(dir, name), message: "#{path}: #{detail}; wt leaves it as it is")
+    end
+
+    def valid?(data, name)
+      data.is_a?(Hash) && data["version"] == 1 && data["id"] == name &&
+        [data["pair"], data["kind"]].all?(String) && base64?(data["worktree"]) && base64?(data["path"]) &&
+        time?(data["opened"]) && valid_status?(data) && data["base"].is_a?(Hash) &&
+        data["snapshots"].is_a?(Array) && !data["snapshots"].empty? && data["snapshots"].all? { snapshot?(it) }
+    end
+
+    def valid_status?(data)
+      (data["status"] == "open" && data["resolved"].nil?) || (data["status"] == "resolved" && time?(data["resolved"]))
+    end
+
+    def snapshot?(snapshot)
+      snapshot.is_a?(Hash) && time?(snapshot["time"]) && snapshot["reason"].is_a?(String) &&
+        %w[hub worktree].all? { snapshot[it].is_a?(Hash) && TYPES.include?(snapshot[it]["type"]) }
+    end
+
+    def time?(value) = value.is_a?(String) && value.match?(Pairs::TIME)
+
+    def now = Time.now.utc.strftime("%Y-%m-%dT%H:%M:%SZ")
+
+    def write_file(path, data)
+      temporary = "#{path}.tmp"
+      File.open(temporary, File::WRONLY | File::CREAT | File::TRUNC, 0o600) do |file|
+        file.write("#{JSON.pretty_generate(data)}\n")
+        file.fsync
+      end
+      File.rename(temporary, path)
+    end
+
+    # JSON text is UTF-8, and a Linux path is bytes: the registry keeps paths in Base64, like pairs.json.
+    def encode(path) = [path.b].pack("m0")
+
+    def decode(text) = text.unpack1("m0").force_encoding(Encoding::UTF_8)
+
+    def base64?(text)
+      text.is_a?(String) && text.unpack1("m0") && true
+    rescue ArgumentError
+      false
+    end
+  end
+end

@@ -5,6 +5,7 @@ require "json"
 require "open3"
 require_relative "../support/git_sandbox"
 require_relative "../support/wt_command"
+require_relative "../support/conflict_entries"
 
 # The deletion of the state of the pairs that ended (ICH-729; WT_PLAN.md, sections 6, 7 and 8): the
 # orphans, whose worktree Git no longer lists, the generations retired by a new registration and the
@@ -12,6 +13,7 @@ require_relative "../support/wt_command"
 class StalePairsTest < Minitest::Test
   include GitSandbox
   include WtCommand
+  include ConflictEntries
 
   ARCHIVE = /\Aar\h{32}\z/
   UNNAMED = "0123456789abcdef"
@@ -58,8 +60,6 @@ class StalePairsTest < Minitest::Test
   def registered_ids = registry.map { it["id"] }
 
   def results = JSON.parse(File.read(results_path))["pairs"]
-
-  def conflicts_dir = File.join(@state, "conflicts")
 
   # Every entry under .git/unison: a simulation creates and removes tmp/, which changes only the
   # time of .git/unison itself (decision of the user of 2026-12-13).
@@ -121,8 +121,16 @@ class StalePairsTest < Minitest::Test
     assert_equal [0, "#{deleted_line(gone, id)}\n[OK] #{kept}: synchronization complete\n", ""], wt("sync", dir: kept)
     refute_path_exists File.join(pairs_dir, id)
     assert_equal [[pair_id(kept)], [pair_id(kept)], [pair_id(kept)]], [registered_ids, pair_dirs, results.keys]
-    assert_empty Dir.children(conflicts_dir)
+    # The entry of the conflict stays with its copies (section 8), open, and shows that its pair is gone.
     assert_equal conflicts, snapshot(conflicts_dir)
+    entry = conflict_id("memory/a.md")
+
+    assert_equal [id, gone, "open"], conflict_entries.fetch(entry).values_at("pair", "worktree", "status")
+    code, out, err = wt("conflicts", "--all", dir: @main)
+
+    assert_equal [0, ""], [code, err]
+    assert_equal ["[MISSING] #{gone}: memory/a.md (contents changed on both sides): pair #{id} has no usable worktree " \
+                  "(removed, prunable or created again)", "  id: #{entry}"], out.lines(chomp: true).first(2)
 
     code, out, err = wt("status", dir: @main)
 

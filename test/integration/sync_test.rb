@@ -6,11 +6,13 @@ require "open3"
 require "shellwords"
 require_relative "../support/git_sandbox"
 require_relative "../support/wt_command"
+require_relative "../support/conflict_entries"
 
 # `wt sync` of one pair, started in a linked worktree, with real Git worktrees and the real Unison.
 class SyncTest < Minitest::Test
   include GitSandbox
   include WtCommand
+  include ConflictEntries
 
   SHARED = %w[CLAUDE.md handoff.md memory].freeze
   USAGE = "Usage: wt sync [--all] [--dry-run] [--json] [--quiet]"
@@ -143,7 +145,7 @@ class SyncTest < Minitest::Test
     status, stdout, stderr = sync
 
     assert_equal 10, status
-    assert_equal ["[CONFLICT] #{@tree}: memory/a.md (contents changed on both sides)",
+    assert_equal ["[CONFLICT] #{@tree}: memory/a.md (contents changed on both sides)", "  id: #{conflict_id("memory/a.md")}",
       "[PARTIAL] #{@tree}: other non-conflicting paths synchronized"], stdout.lines(chomp: true)
     assert_equal CONFLICT_MESSAGE, stderr
     assert_equal "a, hub version\n", read(@main, "memory/a.md")
@@ -596,7 +598,7 @@ class SyncTest < Minitest::Test
 
     assert_equal [false, 10, "unresolved conflict: the conflicting paths were left as they are"],
       document.values_at("ok", "code", "message")
-    assert_equal ["conflict", [{"path" => "memory/a.md", "reason" => "contents changed on both sides"}]],
+    assert_equal ["conflict", [{"path" => "memory/a.md", "reason" => "contents changed on both sides", "id" => conflict_id("memory/a.md")}]],
       document["pairs"].first.values_at("outcome", "conflicts")
   end
 
@@ -611,7 +613,7 @@ class SyncTest < Minitest::Test
     status, stdout, stderr = sync("--quiet")
 
     assert_equal 10, status
-    assert_equal ["[CONFLICT] #{@tree}: memory/a.md (contents changed on both sides)",
+    assert_equal ["[CONFLICT] #{@tree}: memory/a.md (contents changed on both sides)", "  id: #{conflict_id("memory/a.md")}",
       "[PARTIAL] #{@tree}: other non-conflicting paths synchronized"], stdout.lines(chomp: true)
     assert_equal CONFLICT_MESSAGE, stderr
   end

@@ -71,6 +71,40 @@ class HostilePathsTest < Minitest::Test
       listed.drop(1).each { assert_includes out.b, "[NOT REGISTERED] #{it.delete_prefix("worktree ")}: detached ".b }
     end
 
+    # A linked worktree where Unison runs gets a conflict first: its entry comes back with the path
+    # as Git prints it, byte for byte in the text and with U+FFFD in the JSON.
+    define_method(:"test_conflicts_in_the_#{name}_case") do
+      hostile = hostile_case(name)
+      assert_equal 0, wt("init", dir: hostile.main).first
+      linked = hostile.dir != hostile.main && !hostile.refusal && !hostile.unison_refusal
+      if linked
+        write_file(hostile.main, "memory/a.md", "a\n")
+        assert_equal 0, wt("sync", dir: hostile.dir).first
+        write_file(hostile.main, "memory/a.md", "hub\n")
+        write_file(hostile.dir, "memory/a.md", "worktree\n")
+        assert_equal 10, wt("sync", dir: hostile.dir).first
+      end
+
+      code, out, err = wt_in(hostile, "conflicts")
+
+      refute_match BACKTRACE, err
+      if hostile.refusal
+        assert_equal [20, ""], [code, out]
+        assert_match(/\Awt: .*#{Regexp.escape(hostile.refusal)}.*\n\z/, err)
+        next
+      end
+
+      assert_equal [0, ""], [code, err]
+      expected = linked ? "[CONFLICT] #{hostile.dir}: memory/a.md (contents changed on both sides)\n" : "No open conflicts\n"
+
+      assert out.b.start_with?(expected.b), out
+      code, out, err = wt_in(hostile, "conflicts", "--json")
+      report = JSON.parse(out.dup.force_encoding(Encoding::UTF_8))
+
+      assert_equal [0, ""], [code, err]
+      assert_equal(linked ? [hostile.dir.scrub] : [], report["conflicts"].map { it["worktree"] })
+    end
+
     define_method(:"test_sync_in_the_#{name}_case") do
       hostile = hostile_case(name)
 

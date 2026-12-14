@@ -7,6 +7,7 @@ require "yaml"
 require_relative "../support/git_sandbox"
 require_relative "../support/wt_command"
 require_relative "../support/hostile_paths"
+require_relative "../support/conflict_entries"
 
 # `wt status`: the last result of every pair and the simulation of `wt sync --all --dry-run` on a
 # copy of the archives (WT_PLAN.md, sections 3 and 14, E34), with real Git worktrees and the real Unison.
@@ -14,6 +15,7 @@ class StatusTest < Minitest::Test
   include GitSandbox
   include WtCommand
   include HostilePaths
+  include ConflictEntries
 
   SHARED = %w[CLAUDE.md handoff.md memory].freeze
   ARCHIVE = /\Aar\h{32}\z/
@@ -499,7 +501,7 @@ class StatusTest < Minitest::Test
                    "conflicts" => [], "errors" => []},
       {"worktree" => first, "id" => id, "last" => last, "would_register" => false, "outcome" => "conflict",
        "pending" => [{"path" => "memory/b.md", "change" => "update"}],
-       "conflicts" => [{"path" => "memory/a.md", "reason" => "contents changed on both sides"}],
+       "conflicts" => [{"path" => "memory/a.md", "reason" => "contents changed on both sides", "id" => nil}],
        "errors" => []}], document["pairs"].sort_by { it["worktree"] }
     assert_equal [{"worktree" => different, "paths" => ["memory/mine.md"], "permissions" => [],
                    "action" => "wt attach #{Shellwords.escape(different)}"}], document["unregistered"]
@@ -602,7 +604,7 @@ class StatusTest < Minitest::Test
 
     assert_equal [10, "wt: #{CONFLICT}\n"], [code, err]
     assert_equal ["[LAST CONFLICT] #{first}: memory/a.md (contents changed on both sides)",
-      "[CONFLICT] #{first}: memory/a.md (contents changed on both sides)",
+      "[CONFLICT] #{first}: memory/a.md (contents changed on both sides)", "  id: #{conflict_id("memory/a.md")}",
       "[UNREGISTERED] #{different}: its shared files differ from the hub: memory/mine.md",
       "  action: wt attach #{Shellwords.escape(different)}"], out.lines(chomp: true)
 
@@ -868,7 +870,7 @@ class StatusTest < Minitest::Test
     code, out, = status("--json")
 
     assert_equal 10, code
-    assert_equal [{"path" => "memory/caf\uFFFD.md", "reason" => "contents changed on both sides"}],
+    assert_equal [{"path" => "memory/caf\uFFFD.md", "reason" => "contents changed on both sides", "id" => nil}],
       JSON.parse(out)["pairs"].first["conflicts"]
   end
 

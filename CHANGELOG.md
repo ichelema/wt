@@ -8,6 +8,12 @@ All notable changes to wt are listed here. The format follows
 
 ### Added
 
+- `wt sync`, `wt sync --all`, `wt attach` and `wt remove` record every conflict in
+  `.git/unison/conflicts/<id>/`, with a copy of the hub and worktree versions, and keep the same id
+  while the conflict stays open; a replica that changes adds a new snapshot. An entry closes by
+  itself when a later synchronization no longer finds the conflict. `wt sync` prints the id below
+  every `[CONFLICT]` line. New command `wt conflicts [--all] [--worktree <path>] [--json]` lists
+  the open conflicts; it takes no lock and exits with 0 also when conflicts are open (ICH-739).
 - `wt list` lists every worktree that Git knows, in the order of Git, with its branch, whether it
   is registered and the last synchronization result of its pair, then the pairs without a usable
   worktree as `[MISSING]`. It reads only Git and the state of wt, never the shared files, takes no
