@@ -100,6 +100,9 @@ controllale di nuovo prima di usarle in una decisione.
     `Encoding::CompatibilityError`. `Wt::Repository.realpath` rimette la codifica del percorso di
     partenza.
   - `String#split` solleva su una stringa che non è valida in UTF-8: dividi i byte con `String#b`.
+    Anche `String#strip` solleva `Encoding::CompatibilityError` («invalid byte sequence in
+    UTF-8»), e lo stderr di Git che stampa un percorso non UTF-8 è etichettato UTF-8 da `exe/wt`:
+    prima `force_encoding(Encoding::UTF_8).scrub`, poi `strip` (review della PR #7, `Wt::Remove`).
   - Il messaggio di un `SystemCallError` sollevato su un percorso binario (`String#b`) è binario:
     unirlo a testo UTF-8 non ASCII solleva `Encoding::CompatibilityError`, che non è un
     `SystemCallError` e arriva fino all'utente come backtrace (review della PR #4). Porta il
