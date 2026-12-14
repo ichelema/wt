@@ -59,15 +59,20 @@ module Wt
       name = SyncReport.short_name(report, missing.worktree)
       return ["[MISSING] #{name}: missing or prunable worktree, not registered"] if missing.id.nil?
 
-      last = if !report.results then "last result unknown"
-      elsif missing.last.is_a?(Pairs::InvalidResult) then "last result not valid"
-      elsif missing.last then "last result #{missing.last.time} #{missing.last.outcome}"
-      else "no result yet"
-      end
+      last = last_text(report, missing.last)
       details = (report.results && missing.last.is_a?(Pairs::Result)) ? detail_lines(name, missing.last) : []
       deletion = missing.orphan ? "; #{SyncReport::NEXT_SYNC_DELETES}" : ""
       ["[MISSING] #{name}: pair #{missing.id} has no usable worktree (removed, prunable or created again); #{last}#{deletion}",
         *details]
+    end
+
+    # The last result of a pair in words, for the [MISSING] lines and the rows of `wt list`.
+    def self.last_text(report, last)
+      if !report.results then "last result unknown"
+      elsif last.is_a?(Pairs::InvalidResult) then "last result not valid"
+      elsif last then "last result #{last.time} #{last.outcome}"
+      else "no result yet"
+      end
     end
 
     def self.last_json(last)

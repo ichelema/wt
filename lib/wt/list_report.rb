@@ -20,21 +20,13 @@ module Wt
     def self.state(report, row)
       case row.kind
       when :hub then ""
-      when :registered then "; #{last(report, row.last)}"
+      when :registered then "; #{StatusReport.last_text(report, row.last)}"
       when :not_registered then "; 'wt status' tells whether it needs 'wt attach'"
       when :prunable then "; Git can prune it"
       else "; #{row.detail}"
       end
     end
 
-    def self.last(report, last)
-      if !report.results then "last result unknown"
-      elsif last.is_a?(Pairs::InvalidResult) then "last result not valid"
-      elsif last then "last result #{last.time} #{last.outcome}"
-      else "no result yet"
-      end
-    end
-
-    private_class_method :state, :last
+    private_class_method :state
   end
 end
