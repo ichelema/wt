@@ -21,8 +21,10 @@ progetto in [memory/indice.md](memory/indice.md).
   `master`, nessuna PR aperta; il branch remoto `improvments/ICH-729-730` è cancellato.
 - Ultima suite, su `master` il 2026-12-14: `mise exec -- bin/ptest --coverage`, 454 test, 5090
   asserzioni, 0 fallimenti, 0 errori, righe 99,03 %, rami 94,42 %; RuboCop pulito (64 file).
-- In Backlog, milestone «6 — Consolidamento MVP»: ICH-703, ICH-704, ICH-723 e ICH-732 (su ICH-732
-  c'è un commento del 2026-12-14: dovrà cambiare anche `Pairs#orphans`).
+- In Backlog, milestone «6 — Consolidamento MVP»: ICH-703, ICH-704, ICH-723, ICH-732 e ICH-738. Su
+  ICH-732 ci sono due commenti del 2026-12-14: dovrà cambiare anche `Pairs#orphans`, e copre anche
+  la registrazione automatica dopo la perdita di `state/pairs.json`. ICH-738 è la corsa fra un
+  `git worktree remove` diretto e un `wt sync --all`, da provare prima del fix.
 - Hindsight: bank `wt`. Retain del lotto 4b fatto il 2026-12-14 (operazione
   `1a3a8351-5ca1-4a23-8321-0568c434f1b9`).
 
@@ -30,15 +32,14 @@ progetto in [memory/indice.md](memory/indice.md).
 
 1. Se non li hai già fatti, esegui i passi 1–6 di «Come riprendere il lavoro» in
    [CLAUDE.md](CLAUDE.md). Il passo apre un lotto nuovo: fai il recall in Hindsight su ICH-731.
-2. Chiedi all'utente le decisioni della sezione sotto, prima del passo 0.
-3. Lotto 4c = ICH-731 (`wt list`). Esegui il passo 0 (regola «Passo 0» di `CLAUDE.md`), poi
+2. Lotto 4c = ICH-731 (`wt list`). Esegui il passo 0 (regola «Passo 0» di `CLAUDE.md`), poi
    proponi:
 
    ```text
    /trinity:workflow:1_create-worktree master ICH-731
    ```
 
-4. Punti che toccano il lotto 4c:
+3. Punti che toccano il lotto 4c:
    - Il verify del lotto 4c (`2_work-verify`) aggiunge a `fase4.sh` anche i gruppi del lotto 4b,
      che mancano: `wt remove` (rimozione riuscita, blocco con conflitto, lock occupato, worktree
      interno, fallimento di Git) e la cancellazione delle coppie orfane e ritirate.
@@ -49,20 +50,11 @@ progetto in [memory/indice.md](memory/indice.md).
      niente: nemmeno le cancellazioni di ICH-729.
    - `test/support/test_times.tsv` non ha i tempi di `remove_test.rb` e `stale_pairs_test.rb`:
      `bin/ptest` li conta 1 s. Aggiornali con `bin/ptest --write-times` nel lotto.
-5. Da riportare all'utente quando si propongono le issue della fase 6: un worktree con un branch
+4. Da riportare all'utente quando si propongono le issue della fase 6: un worktree con un branch
    che traccia un percorso condiviso non si sincronizza (20), quindi `wt remove` resta bloccato e
    l'hook `PreToolUse` bloccherà ogni `git worktree remove` (D9). È il caso dei branch nati prima
    di togliere i file condivisi dal tracciamento.
 
 ## Decisioni che servono all'utente
 
-1. Creare una issue in Backlog, milestone 6, per la registrazione automatica dopo la perdita di
-   `state/pairs.json`? Oggi `wt sync --all` registra da solo (D14) i worktree senza file propri,
-   la prima sincronizzazione è un'unione senza base e un file cancellato torna; il comando
-   successivo cancella le directory vecchie (decisione del 2026-12-14, opzione a). È della stessa
-   classe di ICH-732.
-2. Creare una issue in Backlog, milestone 6, per la corsa fra un `git worktree remove` diretto (o
-   un Git rimasto vivo dopo un `kill -9` di `wt remove`) e un `wt sync --all` di un'altra
-   sessione? Finché il file `.git` esiste il worktree è usabile, e Unison propaga all'hub le
-   cancellazioni dei file che Git sta togliendo; con ICH-729 il comando successivo cancella anche
-   i backup della coppia. Ragionamento della review del piano, non provato.
+Nessuna.
