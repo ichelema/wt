@@ -127,24 +127,17 @@ module Wt
       begin
         Dir.mkdir(File.join(building, "files"), 0o700)
         snapshot = snapshot(building, pair, path, reason)
-        time = snapshot["time"]
-        loop do
-          id = "c-#{SecureRandom.hex(4)}"
-          metadata = {"version" => 1, "id" => id, "pair" => pair.id, "worktree" => encode(pair.worktree),
-                      "path" => encode(path), "kind" => reason, "opened" => time, "status" => "open", "resolved" => nil,
-                      "base" => {"available" => false}, "snapshots" => [snapshot]}
-          write_file(File.join(building, METADATA), metadata)
-          begin
-            # A rename onto an existing directory with entries fails; onto an empty one it succeeds,
-            # so the name must not be there at all.
-            next if File.exist?(File.join(dir, id))
-
-            File.rename(building, File.join(dir, id))
-            return id
-          rescue Errno::ENOTEMPTY, Errno::EEXIST
-            next
-          end
+        # Under the lock no other process adds entries: a name that is free stays free.
+        id = loop do
+          candidate = "c-#{SecureRandom.hex(4)}"
+          break candidate unless File.exist?(File.join(dir, candidate))
         end
+        write_file(File.join(building, METADATA),
+          {"version" => 1, "id" => id, "pair" => pair.id, "worktree" => encode(pair.worktree), "path" => encode(path),
+           "kind" => reason, "opened" => snapshot["time"], "status" => "open", "resolved" => nil,
+           "base" => {"available" => false}, "snapshots" => [snapshot]})
+        File.rename(building, File.join(dir, id))
+        id
       ensure
         FileUtils.rm_rf(building) if File.exist?(building)
       end
@@ -255,7 +248,8 @@ module Wt
       end
       sha = digest.hexdigest
       kept = File.join(files, sha)
-      File.exist?(kept) ? File.unlink(temporary) : File.rename(temporary, kept)
+      # A content already kept stays as it is; the ensure removes the temporary copy.
+      File.rename(temporary, kept) unless File.exist?(kept)
       {"size" => size, "sha256" => sha}
     ensure
       File.unlink(temporary) if temporary && File.exist?(temporary)
