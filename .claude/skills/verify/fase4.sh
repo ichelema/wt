@@ -119,7 +119,7 @@ check "attach: generazione nuova, conflitto sul file cambiato (10)" 10 "memory/a
 expect "attach: marcatore nuovo" test "$(marker "$R" own)" != "$OWN"
 expect "attach: il file cancellato torna nel worktree" test -f "$W/own/memory/solo.md"
 expect "attach: il file nuovo dell'hub arriva" test -f "$W/own/memory/nuovo.md"
-expect "attach: la directory vecchia resta (ICH-729)" test -d "$R/.git/unison/pairs/$OWN"
+expect "attach: la directory vecchia è cancellata (ICH-729)" test ! -e "$R/.git/unison/pairs/$OWN"
 
 section "F. Fallimenti di wt attach dall'hook: git esce sempre con 0"
 # A branch that tracks a shared path, made in a helper worktree with the hook off: a checkout in the

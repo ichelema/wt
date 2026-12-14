@@ -15,8 +15,9 @@ module Wt
     Entry = Data.define(:worktree, :id, :last, :live)
 
     # A registered pair without its worktree (removed, prunable or created again on the same path),
-    # or a worktree that Git lists but that cannot be used, with no pair (+id+ nil).
-    Missing = Data.define(:worktree, :id, :last)
+    # or a worktree that Git lists but that cannot be used, with no pair (+id+ nil). +orphan+: Git no
+    # longer lists the worktree, so the next command that writes deletes the pair (WT_PLAN.md, section 8).
+    Missing = Data.define(:worktree, :id, :last, :orphan)
 
     # +errors+ are the messages of what stopped a part of the report: a refusal before Unison, an
     # unreadable results.json, after which +results+ is false: no last result is known. +message+
@@ -98,18 +99,21 @@ module Wt
     end
 
     def missing(registered, current, results)
-      gone = registered.reject { current.key?(it.id) }.map { Missing.new(worktree: it.worktree, id: it.id, last: results[it.id]) }
+      orphans = @pairs.orphans.map(&:id)
+      gone = registered.reject { current.key?(it.id) }.map do
+        Missing.new(worktree: it.worktree, id: it.id, last: results[it.id], orphan: orphans.include?(it.id))
+      end
       unusable = @repository.linked_worktrees.reject(&:usable?).map(&:path).reject do |path|
         registered.any? { same?(it.worktree, path) }
       end
-      gone + unusable.map { Missing.new(worktree: it, id: nil, last: nil) }
+      gone + unusable.map { Missing.new(worktree: it, id: nil, last: nil, orphan: false) }
     end
 
     # The worktree that --worktree names, as Git or the registry spells it, and whether it is a
     # usable linked worktree. The path is compared as a real path, like the paths of Git and of the
     # registry (section 14, E36), and as bytes: a name may not be valid UTF-8.
     def target(argument, registered)
-      given = real_path(argument.b)
+      given = Repository.real_path(argument.b)
       shown = argument.dup.force_encoding(Encoding::UTF_8)
       main = @repository.main_worktree
       raise Error, "the main worktree has no pair: #{shown}" if same?(given, main)
@@ -121,19 +125,6 @@ module Wt
       return [pair.worktree, false] if pair
 
       raise Error, "not a linked worktree of #{main}: #{shown}"
-    end
-
-    # File.realpath of +path+, as bytes. The directory of a removed worktree is gone: then the real
-    # path of the nearest directory above it that exists, followed by the rest of the path as it is
-    # written. A symbolic link or a ".." is resolved only where it exists, as File.realpath does: a
-    # "~", an empty name or a ".." after a missing name names no directory.
-    def real_path(path)
-      File.realpath(path).b
-    rescue SystemCallError
-      parent = File.dirname(path)
-      raise if parent == path
-
-      File.join(real_path(parent), File.basename(path))
     end
 
     def same?(path, other) = path.b == other.b

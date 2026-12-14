@@ -25,7 +25,8 @@ module Wt
       toplevel = realpath(git.call("not inside a Git worktree", "rev-parse", "--show-toplevel").delete_suffix("\n"))
       worktrees = records.map { worktree(it) }
       check_layout(worktrees, toplevel, runner)
-      new(toplevel:, git_common_dir: realpath(git_common_dir.delete_suffix("\n")), worktrees:, runner:)
+      new(toplevel:, git_common_dir: realpath(git_common_dir.delete_suffix("\n")), worktrees:, runner:,
+        listed: records.drop(1).map { it.fetch("worktree") })
     end
 
     # File.realpath labels a name that is not valid UTF-8 as binary text, and Ruby refuses to join or
@@ -64,13 +65,29 @@ module Wt
         locked: record.key?("locked"), prunable: record.key?("prunable"))
     end
 
+    # File.realpath of +path+, as bytes. The directory of a removed worktree is gone: then the real
+    # path of the nearest directory above it that exists, followed by the rest of the path as it is
+    # written. A symbolic link or a ".." is resolved only where it exists, as File.realpath does: a
+    # "~", an empty name or a ".." after a missing name names no directory (section 14, E36).
+    def self.real_path(path)
+      File.realpath(path).b
+    rescue SystemCallError
+      parent = File.dirname(path)
+      raise if parent == path
+
+      File.join(real_path(parent), File.basename(path))
+    end
+
     private_class_method :realpath, :check_layout, :parse_worktree_list, :worktree
 
-    def initialize(toplevel:, git_common_dir:, worktrees:, runner:)
+    # +listed+ holds the paths of the linked worktrees as Git prints them: Worktree#path is the real
+    # path, which differs when a symbolic link above the worktree changed after Git recorded it.
+    def initialize(toplevel:, git_common_dir:, worktrees:, runner:, listed: [])
       @toplevel = toplevel
       @git_common_dir = git_common_dir
       @worktrees = worktrees
       @runner = runner
+      @listed = listed
     end
 
     def main_worktree = worktrees.first.path
@@ -78,6 +95,10 @@ module Wt
     def linked_worktrees = worktrees.drop(1)
 
     def usable_worktrees = worktrees.select(&:usable?)
+
+    # Whether Git lists +path+ as a linked worktree, as it prints it or as its real path, compared
+    # as bytes. A worktree that Git lists is not an orphan, prunable or locked as it may be (WT_PLAN.md, section 8).
+    def listed?(path) = [*@listed, *linked_worktrees.map(&:path)].any? { it.b == path.b }
 
     def state_dir = File.join(git_common_dir, "unison")
 

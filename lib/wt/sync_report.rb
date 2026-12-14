@@ -5,10 +5,18 @@ module Wt
   # document. --quiet keeps only what needs an action: conflicts, errors, worktrees to attach.
   # `wt status` uses the lines of a pair and of the worktrees to attach.
   module SyncReport
+    # What happens to an orphan pair, which `wt status` and a simulation show (WT_PLAN.md, section 8).
+    NEXT_SYNC_DELETES = "the next wt sync deletes it"
+
     def self.lines(report, quiet:)
-      lines = report.pairs.flat_map { pair_lines(report, it, quiet) }
+      lines = deleted_lines(report, report.deleted, quiet)
+      lines.concat(report.pairs.flat_map { pair_lines(report, it, quiet) })
       lines.concat(unregistered_lines(report))
       unless quiet
+        report.orphans.each do |pair|
+          lines << "[MISSING] #{short_name(report, pair.worktree)}: pair #{pair.id} has no worktree that Git lists; " \
+                   "#{NEXT_SYNC_DELETES}"
+        end
         report.skipped.each { lines << "[SKIPPED] #{short_name(report, it)}: missing or prunable worktree, not synchronized" }
         lines << "All replicas hold the same files after #{report.passes} #{(report.passes == 1) ? "pass" : "passes"}" if report.converged
       end
@@ -29,8 +37,26 @@ module Wt
           }
         end,
         unregistered: report.unregistered.map { unregistered_json(it) },
-        skipped: report.skipped.map { {worktree: it, reason: "missing or prunable worktree"} }
+        skipped: report.skipped.map { {worktree: it, reason: "missing or prunable worktree"} },
+        deleted: report.deleted.map { {worktree: it.worktree, id: it.id, reason: it.reason, error: it.error} },
+        orphans: report.orphans.map { {worktree: it.worktree, id: it.id} }
       }
+    end
+
+    DELETED_REASONS = {"orphan" => "its worktree is no longer listed by Git", "retired" => "replaced by a new registration",
+                       "removed" => "its worktree was removed"}.freeze
+
+    # The state of the pairs that the command deleted (WT_PLAN.md, section 8). A deletion that failed
+    # is an error, which --quiet keeps.
+    def self.deleted_lines(report, deleted, quiet)
+      deleted.filter_map do |entry|
+        name = entry.worktree ? short_name(report, entry.worktree) : "pairs/#{entry.id}"
+        if entry.error then "[ERROR] #{name}: #{entry.error}"
+        elsif quiet then nil
+        elsif entry.worktree then "[DELETED] #{name}: pair #{entry.id} deleted (#{DELETED_REASONS.fetch(entry.reason)})"
+        else "[DELETED] #{name}: state directory that no pair names deleted"
+        end
+      end
     end
 
     # +report+ answers main and dry_run.

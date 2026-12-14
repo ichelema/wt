@@ -582,7 +582,8 @@ class SyncAllTest < Minitest::Test
     assert_equal [10, ""], [code, err]
     assert_equal 1, out.lines.size
     assert_equal({"ok" => false, "code" => 10, "all" => true, "dry_run" => false, "passes" => 1, "converged" => false,
-                   "message" => "a worktree with its own shared files is not registered: run 'wt attach' for it"},
+                   "message" => "a worktree with its own shared files is not registered: run 'wt attach' for it",
+                   "deleted" => [], "orphans" => []},
       report.except("pairs", "unregistered", "skipped"))
     assert_equal [first, second], report["pairs"].map { it["worktree"] }
     assert_equal({"worktree" => first, "id" => pair_id(first), "registered" => true, "would_register" => false,

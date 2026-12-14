@@ -71,10 +71,13 @@ class PairsTest < Minitest::Test
     write_file(@tree, "memory/other.md", "other\n")
 
     assert_nil pairs.find(@tree)
-    new = pairs.register(@tree)
+    store = pairs
+    new = store.register(@tree)
 
     refute_equal old.id, new.id
-    assert_path_exists old.dir
+    # ICH-729: the generation it replaced is deleted at once.
+    refute_path_exists old.dir
+    assert_equal [Wt::Pairs::Deleted.new(id: old.id, worktree: @tree, reason: "retired", error: nil)], store.deleted
     assert_equal [new.id], registry["pairs"].map { it["id"] }
     assert pairs.synchronize(new, paths: ["memory"]).success?
     assert_equal "a\n", File.read(File.join(@main, "memory/a.md")), "no deletion reached the hub"

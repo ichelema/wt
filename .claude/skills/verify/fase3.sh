@@ -153,7 +153,7 @@ expect "git worktree remove cancella il marcatore" test ! -e "$FG/wt-pair-id"
 git -C "$R" -c core.hooksPath=/dev/null worktree add -q --detach "$F"; mkdir -p "$F/memory"; echo only > "$F/memory/only.md"; echo "# other" > "$F/CLAUDE.md"
 drive "il worktree ricreato non è l'istanza registrata" 0 "none" find "$R" "$F"
 drive "register: generazione nuova" 0 "" register "$R" "$F"; ID2=$(cat "$V/out")
-expect "id nuovo, vecchia directory conservata" bash -c "[ '$ID2' != '$ID' ] && [ -d '$R/.git/unison/pairs/$ID' ] && [ -d '$R/.git/unison/pairs/$ID2' ]"
+expect "id nuovo, vecchia directory cancellata (ICH-729)" bash -c "[ '$ID2' != '$ID' ] && [ ! -e '$R/.git/unison/pairs/$ID' ] && [ -d '$R/.git/unison/pairs/$ID2' ]"
 drive "prima sincronizzazione della generazione nuova: unione" 0 '"status":1' sync "$R" "$F"
 expect "nessuna cancellazione nell'hub" test "$(ls "$R/memory" | sort | tr '\n' ' ')" = "from-tree.md new.md only.md sub "
 expect "CLAUDE.md diverso: conflitto, tutti e due intatti" test "$(cat "$R/CLAUDE.md")-$(cat "$F/CLAUDE.md")" = "pending-# other"
@@ -398,7 +398,7 @@ check "--quiet tiene il worktree da registrare" 10 "action: wt attach" "$T" stat
 git -C "$T" worktree remove --force "$WT/c"
 git -C "$T" worktree remove --force "$WT/b"
 check "coppia con il worktree rimosso: [MISSING] con l'ultimo risultato, codice 0" 0 "[MISSING] .claude/worktrees/b: pair " "$T" status
-expect "[MISSING] riporta l'ultimo risultato" grep -qE '^\[MISSING\] \.claude/worktrees/b: pair [0-9a-f]{16} .*; last result .* ok$' "$V/out"
+expect "[MISSING] riporta l'ultimo risultato e la cancellazione al prossimo sync" grep -qE '^\[MISSING\] \.claude/worktrees/b: pair [0-9a-f]{16} .*; last result .* ok; the next wt sync deletes it$' "$V/out"
 check "--worktree di una coppia mancante: solo [MISSING]" 0 "[MISSING]" "$T" status --worktree "$WT/b"
 expect "una riga sola" test "$(wc -l < "$V/out")" = 1
 check "--quiet senza nulla da fare: nessuna riga" 0 "" "$T" status --quiet

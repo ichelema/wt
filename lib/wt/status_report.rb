@@ -31,7 +31,7 @@ module Wt
           }
         end,
         unregistered: report.unregistered.map { SyncReport.unregistered_json(it) },
-        missing: report.missing.map { {worktree: it.worktree, id: it.id, last: last_json(it.last)} }
+        missing: report.missing.map { {worktree: it.worktree, id: it.id, last: last_json(it.last), orphan: it.orphan} }
       }
     end
 
@@ -64,7 +64,9 @@ module Wt
       else "no result yet"
       end
       details = (report.results && missing.last.is_a?(Pairs::Result)) ? detail_lines(name, missing.last) : []
-      ["[MISSING] #{name}: pair #{missing.id} has no usable worktree (removed, prunable or created again); #{last}", *details]
+      deletion = missing.orphan ? "; #{SyncReport::NEXT_SYNC_DELETES}" : ""
+      ["[MISSING] #{name}: pair #{missing.id} has no usable worktree (removed, prunable or created again); #{last}#{deletion}",
+        *details]
     end
 
     def self.last_json(last)
