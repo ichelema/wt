@@ -158,7 +158,8 @@ module Wt
     # D14. A pair whose archives are the ones its last run left is kept and synchronized; any other
     # instance gets a new generation, whose first run is a union: nothing is deleted, a file on one
     # side only is copied, a file that differs stays as it is and is a conflict. The generation it
-    # replaces, in recovery or not, keeps its directory: no generation reads the archives of another.
+    # replaces, in recovery or not, is deleted at once (Pairs#register; decision of the user of
+    # 2026-12-13): no generation reads the archives of another.
     def attach(argument)
       worktree = @pairs.linked_worktree(argument)
       begin
