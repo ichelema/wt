@@ -64,7 +64,7 @@ module Wt
       else "no result yet"
       end
       details = (report.results && missing.last.is_a?(Pairs::Result)) ? detail_lines(name, missing.last) : []
-      deletion = missing.orphan ? "; the next wt sync deletes it" : ""
+      deletion = missing.orphan ? "; #{SyncReport::NEXT_SYNC_DELETES}" : ""
       ["[MISSING] #{name}: pair #{missing.id} has no usable worktree (removed, prunable or created again); #{last}#{deletion}",
         *details]
     end

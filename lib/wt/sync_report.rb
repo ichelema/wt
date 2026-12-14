@@ -5,6 +5,9 @@ module Wt
   # document. --quiet keeps only what needs an action: conflicts, errors, worktrees to attach.
   # `wt status` uses the lines of a pair and of the worktrees to attach.
   module SyncReport
+    # What happens to an orphan pair, which `wt status` and a simulation show (WT_PLAN.md, section 8).
+    NEXT_SYNC_DELETES = "the next wt sync deletes it"
+
     def self.lines(report, quiet:)
       lines = deleted_lines(report, report.deleted, quiet)
       lines.concat(report.pairs.flat_map { pair_lines(report, it, quiet) })
@@ -12,7 +15,7 @@ module Wt
       unless quiet
         report.orphans.each do |pair|
           lines << "[MISSING] #{short_name(report, pair.worktree)}: pair #{pair.id} has no worktree that Git lists; " \
-                   "the next wt sync deletes it"
+                   "#{NEXT_SYNC_DELETES}"
         end
         report.skipped.each { lines << "[SKIPPED] #{short_name(report, it)}: missing or prunable worktree, not synchronized" }
         lines << "All replicas hold the same files after #{report.passes} #{(report.passes == 1) ? "pass" : "passes"}" if report.converged
