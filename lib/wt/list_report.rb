@@ -7,15 +7,14 @@ module Wt
     LABELS = {hub: "HUB", registered: "REGISTERED", not_registered: "NOT REGISTERED", prunable: "PRUNABLE",
               unusable: "UNUSABLE", error: "ERROR"}.freeze
 
-    # `wt list` has no --quiet: +quiet+ is there for CLI#print_report.
+    # `wt list` has no --quiet: +quiet+ is there for CLI#print_report. The hub is always the first
+    # line: the errors of the whole list come last.
     def self.lines(report, quiet: false)
-      lines = report.errors.map { "[ERROR] #{it}" }
-      report.rows.each do |row|
-        name = SyncReport.short_name(report, row.worktree)
-        lines << "[#{LABELS.fetch(row.kind)}] #{name}: #{row.head}#{state(report, row)}"
+      lines = report.rows.map do |row|
+        "[#{LABELS.fetch(row.kind)}] #{SyncReport.short_name(report, row.worktree)}: #{row.head}#{state(report, row)}"
       end
       report.missing.each { lines.concat(StatusReport.missing_lines(report, it)) }
-      lines
+      lines + report.errors.map { "[ERROR] #{it}" }
     end
 
     def self.state(report, row)

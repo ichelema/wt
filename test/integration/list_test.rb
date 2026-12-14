@@ -224,8 +224,9 @@ class ListTest < Minitest::Test
     code, out, err = list
 
     assert_equal [20, "wt: #{message}\n"], [code, err]
-    assert_equal ["[ERROR] #{message}", "[HUB] #{@main}: main",
-      "[REGISTERED] #{short(tree)}: detached #{short_head(tree)}; last result unknown"], out.lines(chomp: true)
+    # The hub stays the first line (finding #4 of the review of PR #8).
+    assert_equal ["[HUB] #{@main}: main", "[REGISTERED] #{short(tree)}: detached #{short_head(tree)}; last result unknown",
+      "[ERROR] #{message}"], out.lines(chomp: true)
   end
 
   # An entry that is not valid is an error of its pair only; for a pair without its worktree it does not count.
