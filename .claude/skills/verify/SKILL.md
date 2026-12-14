@@ -186,7 +186,8 @@ ugrep -a -v '^ok  ' "$V/fase3.log"   # atteso: i titoli dei gruppi e la riga TOT
 
 ## 7. Prove della fase 4: lo script `fase4.sh`
 
-`fase4.sh` prova `wt attach` e l'hook Git `post-checkout` sulla gem installata. I comandi `git` che
+`fase4.sh` prova `wt attach` e l'hook Git `post-checkout` (lotto 4a, gruppi A–I), `wt remove` e la
+cancellazione delle coppie (lotto 4b, gruppi L e M) e `wt list` (lotto 4c, gruppo N) sulla gem installata. I comandi `git` che
 devono avviare l'hook girano con l'ambiente di `env -i` e con la cartella `bin` della gem nel
 `PATH`, come in una sessione dove `wt` è installato. Gli script delle fasi 2 e 3 creano invece i
 worktree con `-c core.hooksPath=/dev/null`, così le loro prove restano quelle di prima. Si esegue
@@ -208,6 +209,9 @@ ugrep -a -v '^ok  ' "$V/fase4.log"   # atteso: i titoli dei gruppi e la riga TOT
 | G | Hook di altri, `core.hooksPath` tracciato, riga in fondo a un hook `sh -e` senza `wt init` |
 | H | Nomi non ASCII e non UTF-8 con l'hook, `GIT_DIR` ereditata, directory corrente cancellata, repository SHA-256 |
 | I | Ctrl-C in tmux durante `wt attach` con 6000 file: 130, poi un nuovo attach completa |
+| L | `wt remove`: T16 e T35 (cambio nell'hub, cartella e `pairs/<id>` cancellate), T15 con un conflitto (10), percorso relativo, `--json`, `--quiet`, rifiuto di Git (20), worktree che ne contiene un altro, main, cartella qualsiasi, cartella sparita con `git worktree prune`, lock con 11, nome non UTF-8 senza locale, directory corrente cancellata |
+| M | Coppie orfane: `[MISSING]` in `wt status` e `--dry-run` senza cancellare, `[DELETED]` da `wt sync --all`; generazione ritirata da `wt attach`; directory senza voce cancellata, nome che non è un id lasciato |
+| N | `wt list`: help e errori d'uso, senza `wt init`, righe `[HUB]`, `[REGISTERED]` con branch ed esito, conflitto con 0, `[NOT REGISTERED]` con un file illeggibile, `[PRUNABLE]`, `[MISSING]` orfana e non orfana, nomi non UTF-8, stesso elenco da un worktree e con `GIT_DIR`, due esecuzioni con `.git/unison` identico e senza `sync.lock`, lock tenuto, `results.json` non valido, marcatore illeggibile, directory corrente cancellata |
 | K | `HOME` di prova vuota e `~/.unison` invariato |
 
 ## Trappole
@@ -218,6 +222,9 @@ ugrep -a -v '^ok  ' "$V/fase4.log"   # atteso: i titoli dei gruppi e la riga TOT
 - Per un Ctrl-C a metà di `wt sync --all` serve lavoro vero: 3000 file nuovi finiscono in meno di
   1,2 s, 6000 file con tre worktree durano circa 5 s. Scrivi il codice di uscita in un file: la
   sessione tmux può chiudersi prima della cattura del pannello.
+
+- `fase3.sh` controlla il contenuto di `$V/wt-sync.gem`: se gli script girano in cartelle diverse
+  da quella della gem, collega anche il file della gem, non solo `gh/` e `bin/`.
 
 - Ogni script di fase lavora in una sua sottocartella di `$V` (`fase3.sh` usa `$V/f3`): gli script
   girano sulla stessa installazione, e un repository lasciato da `fase2.sh` in `$V/repo` falsa le

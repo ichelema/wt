@@ -51,6 +51,26 @@ class HostilePathsTest < Minitest::Test
       assert_equal(hostile.refusal ? "failed" : "ok", report["checks"].find { it["name"] == "repository" }["status"])
     end
 
+    # The rows of Git, as Git prints the paths: byte for byte, also with a line break (ICH-731).
+    define_method(:"test_list_in_the_#{name}_case") do
+      hostile = hostile_case(name)
+      assert_equal 0, wt("init", dir: hostile.main).first
+
+      code, out, err = wt_in(hostile, "list")
+
+      refute_match BACKTRACE, err
+      if hostile.refusal
+        assert_equal [20, ""], [code, out]
+        assert_match(/\Awt: .*#{Regexp.escape(hostile.refusal)}.*\n\z/, err)
+        next
+      end
+
+      assert_equal [0, ""], [code, err]
+      assert out.b.start_with?("[HUB] #{hostile.main}: main\n".b), out
+      listed = git(hostile.main, "worktree", "list", "--porcelain", "-z").b.split("\0".b).grep(/\Aworktree /)
+      listed.drop(1).each { assert_includes out.b, "[NOT REGISTERED] #{it.delete_prefix("worktree ")}: detached ".b }
+    end
+
     define_method(:"test_sync_in_the_#{name}_case") do
       hostile = hostile_case(name)
 

@@ -8,6 +8,11 @@ All notable changes to wt are listed here. The format follows
 
 ### Added
 
+- `wt list` lists every worktree that Git knows, in the order of Git, with its branch, whether it
+  is registered and the last synchronization result of its pair, then the pairs without a usable
+  worktree as `[MISSING]`. It reads only Git and the state of wt, never the shared files, takes no
+  lock and writes nothing; it exits with 0 also when a pair ended with a conflict or an error
+  (ICH-731).
 - `wt remove <path>` synchronizes the pair of a linked worktree, checks that the worktree and the
   main worktree hold the same shared files, then runs `git worktree remove` and deletes the pair. A
   conflict or an error of the pair, a worktree with shared files of its own, or another worktree

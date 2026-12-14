@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Verify of the phase 4 batches on the installed gem. Batch 4a (PR #6, ICH-727 + ICH-728): wt attach
 # and the Git hook post-checkout that wt init installs, driven through git worktree add with the
-# installed wt in the PATH of Git.
+# installed wt in the PATH of Git. Batch 4b (PR #7, ICH-729 + ICH-730): wt remove and the deletion of
+# the stale pairs (groups L, M). Batch 4c (ICH-731): wt list (group N).
 # Usage: fase4.sh <temporary dir with bin/ and gh/> <dir of the ruby binary>
 # One line per proof; the full capture only on a mismatch. See section 7 of SKILL.md.
 V=$1
@@ -192,6 +193,129 @@ expect "Ctrl-C: codice 130" test "$(cat "$V/ctrlc.code" 2>/dev/null)" = 130
 expect "Ctrl-C: una riga wt: interrupted" grep -qF "wt: interrupted" "$V/ctrlc.out"
 check "dopo Ctrl-C un nuovo attach completa" 0 "" "$C" attach "$C/.claude/worktrees/big"
 expect "dopo Ctrl-C: repliche identiche" same "$C" "$C/.claude/worktrees/big"
+
+# A repository with wt init and the shared files, for the groups of batches 4b and 4c.
+setup() { newrepo "$1"; mkdir -p "$1/memory"; echo "# hub" > "$1/CLAUDE.md"; echo a > "$1/memory/a.md"; ( cd "$1" && wtenv wt init >/dev/null ); }
+# Type, mode, modification and change time, size and path of every entry of the state of wt.
+state() { find "$1/.git/unison" -printf '%y %m %T@ %C@ %s %p\n' | LC_ALL=C sort | sha256sum; }
+
+section "L. wt remove (lotto 4b, ICH-730)"
+L="$V/f4/rm"; LW="$L/.claude/worktrees"; setup "$L"
+check "help elenca remove" 0 "remove <path> [--json] [--quiet]" "$V/cwd" help
+check "remove senza argomento: 64" 64 "missing <path>" "$L" remove
+check "remove con due argomenti: 64" 64 "unexpected argument 'b'" "$L" remove a b
+for t in ok conf rel js qu git gone; do nohook "$L" --detach "$LW/$t"; done
+nohook "$L" --detach "$LW/outer"; nohook "$L" --detach "$LW/outer/inner"
+NUL="$LW/n"$'\xff'"me"; nohook "$L" --detach "$NUL"
+check "sync --all registra tutti" 0 "All replicas hold the same files" "$L" sync --all
+OKID=$(marker "$L" ok)
+echo "cambiato in ok" > "$LW/ok/memory/a.md"
+check "remove: sincronizza, rimuove, cancella la coppia (T16, T35)" 0 "[REMOVED] .claude/worktrees/ok: worktree removed" "$L" remove "$LW/ok"
+expect "remove: il cambio del worktree è nell'hub" grep -qF "cambiato in ok" "$L/memory/a.md"
+expect "remove: la cartella del worktree non c'è più" test ! -e "$LW/ok"
+expect "remove: pairs/<id> cancellata subito" test ! -e "$L/.git/unison/pairs/$OKID"
+expect "remove: riga [DELETED] della coppia rimossa" grep -qF "pair $OKID deleted (its worktree was removed)" "$V/out"
+echo "hub" > "$L/memory/c.md"; echo "worktree" > "$LW/conf/memory/c.md"
+check "remove con un conflitto: 10, bloccata (T15)" 10 "the worktree was not removed" "$L" remove "$LW/conf"
+expect "conflitto: il worktree resta" test -d "$LW/conf/memory"
+rm "$LW/conf/memory/c.md"; cp "$L/memory/c.md" "$LW/conf/memory/c.md"
+check "remove con percorso relativo dal main" 0 "[REMOVED]" "$L" remove .claude/worktrees/rel
+check "remove --json" 0 '"removed":true' "$L" remove "$LW/js" --json
+expect "remove --json: documento JSON valido" "$RB/ruby" -rjson -e 'exit(JSON.parse(File.read(ARGV[0]))["ok"] == true)' "$V/out"
+check "remove --quiet: resta [REMOVED]" 0 "[REMOVED]" "$L" remove "$LW/qu" --quiet
+echo nuovo > "$LW/git/untracked.txt"
+check "remove: Git rifiuta un file non tracciato (20)" 20 "git worktree remove" "$L" remove "$LW/git"
+expect "Git rifiuta: il worktree resta con il suo file" test -f "$LW/git/untracked.txt"
+rm "$LW/git/untracked.txt"
+check "remove di un worktree che ne contiene un altro: 20" 20 "is inside it" "$L" remove "$LW/outer"
+expect "worktree esterno intatto" test -d "$LW/outer/inner/memory"
+check "remove del main: 20" 20 "the main worktree cannot be removed" "$L" remove "$L"
+check "remove di una cartella qualsiasi: 20" 20 "not a linked worktree" "$L" remove "$V/cwd"
+rm -rf "$LW/gone"
+check "remove di un worktree con la cartella sparita: 20 con git worktree prune" 20 "git worktree prune" "$L" remove "$LW/gone"
+flock "$L/.git/unison/sync.lock" sleep 4 & LOCKER=$!
+sleep 0.5
+sed -i 's/^lock_timeout_seconds: .*//' "$L/.git/unison/config.yml"; echo "lock_timeout_seconds: 1" >> "$L/.git/unison/config.yml"
+check "remove con il lock tenuto: 11" 11 "another wt process holds the lock" "$L" remove "$LW/git"
+wait "$LOCKER"
+check "remove di un nome non UTF-8 senza locale" 0 "[REMOVED]" "$L" remove "$NUL"
+expect "nome non UTF-8: cartella rimossa" test ! -e "$NUL"
+run "remove da una directory corrente cancellata: 20" 20 "No such file or directory" "$V/cwd" sh -c "mkdir gone && cd gone && rmdir ../gone && exec wt remove '$LW/git'"
+
+section "M. Cancellazione delle coppie orfane e ritirate (lotto 4b, ICH-729)"
+M="$V/f4/stale"; MW="$M/.claude/worktrees"; setup "$M"
+for t in orph retired keep; do nohook "$M" --detach "$MW/$t"; done
+check "sync --all registra" 0 "" "$M" sync --all
+ORPH=$(marker "$M" orph); RET=$(marker "$M" retired)
+git -C "$M" worktree remove --force "$MW/orph"
+check "status: [MISSING] con la cancellazione annunciata" 0 "the next wt sync deletes it" "$M" status
+check "sync --dry-run: [MISSING] senza cancellare" 0 "the next wt sync deletes it" "$M" sync --dry-run
+expect "status e dry-run non cancellano" test -d "$M/.git/unison/pairs/$ORPH"
+check "sync --all: [DELETED] dell'orfana (T35)" 0 "pair $ORPH deleted (its worktree is no longer listed by Git)" "$M" sync --all
+expect "orfana: pairs/<id> cancellata" test ! -e "$M/.git/unison/pairs/$ORPH"
+git -C "$M" worktree remove --force "$MW/retired"; nohook "$M" --detach "$MW/retired"
+check "attach del worktree ricreato: [DELETED] della generazione ritirata" 0 "pair $RET deleted (replaced by a new registration)" "$M" attach "$MW/retired"
+expect "ritirata: pairs/<id> vecchia cancellata" test ! -e "$M/.git/unison/pairs/$RET"
+mkdir -m 700 "$M/.git/unison/pairs/0123456789abcdef"
+check "sync: cancella una directory che nessuna coppia nomina" 0 "pairs/0123456789abcdef: state directory that no pair names deleted" "$M" sync --all
+mkdir -m 700 "$M/.git/unison/pairs/not-an-id"
+check "sync: lascia un nome che non è un id" 0 "" "$M" sync --all
+expect "nome che non è un id: resta" test -d "$M/.git/unison/pairs/not-an-id"
+
+section "N. wt list (lotto 4c, ICH-731)"
+LS="$V/f4/list"; LSW="$LS/.claude/worktrees"; setup "$LS"
+REALLS="$REAL/f4/list"
+check "help elenca list" 0 "list " "$V/cwd" help
+check "help list: uso e nota" 0 "never the shared files, and takes no lock" "$V/cwd" help list
+check "list con un argomento: 64" 64 "unexpected argument 'x'" "$LS" list x
+check "list --json: 64" 64 "invalid option: --json" "$LS" list --json
+check "list --quiet: 64" 64 "invalid option: --quiet" "$LS" list --quiet
+NOINIT="$V/f4/list-noinit"; newrepo "$NOINIT"
+check "list senza wt init: 20" 20 "run 'wt init'" "$NOINIT" list
+expect "list senza wt init: nessuno stato creato" test ! -e "$NOINIT/.git/unison"
+nohook "$LS" -b feat "$LSW/feat"; nohook "$LS" --detach "$LSW/conf"; nohook "$LS" --detach "$LSW/pruned"; nohook "$LS" --detach "$LSW/orph"
+NUN="$LSW/w"$'\xff'"rk"; nohook "$LS" -b "caf"$'\xe9' "$NUN"
+check "sync --all registra" 0 "" "$LS" sync --all
+echo "hub" > "$LS/memory/c.md"; echo "worktree" > "$LSW/conf/memory/c.md"
+check "sync --all con un conflitto: 10" 10 "" "$LS" sync --all
+nohook "$LS" --detach "$LSW/new"
+mkdir -p "$LSW/new/memory"; echo segreto > "$LSW/new/memory/s.md"; chmod 000 "$LSW/new/memory/s.md"
+PRUNED=$(marker "$LS" pruned); ORPHL=$(marker "$LS" orph)
+rm -rf "$LSW/pruned"; git -C "$LS" worktree remove --force "$LSW/orph"
+check "list: 0 anche con un conflitto e un file illeggibile" 0 "[HUB] $REALLS: master" "$LS" list
+cp "$V/out" "$V/list-main.out"
+expect "list: feat registrato con il branch" grep -qF "[REGISTERED] .claude/worktrees/feat: feat; last result " "$V/list-main.out"
+expect "list: conflitto dell'ultimo risultato" grep -qE '^\[REGISTERED\] \.claude/worktrees/conf: detached [0-9a-f]{7}; last result .* conflict$' "$V/list-main.out"
+expect "list: worktree nuovo non registrato con il rimando" grep -qF "[NOT REGISTERED] .claude/worktrees/new: detached " "$V/list-main.out"
+expect "list: worktree prunable" grep -qF "[PRUNABLE] .claude/worktrees/pruned: detached " "$V/list-main.out"
+expect "list: coppia del prunable come [MISSING], non orfana" bash -c "grep -F 'pair $PRUNED has no usable worktree' '$V/list-main.out' | grep -vqF 'the next wt sync deletes it'"
+expect "list: orfana con la cancellazione annunciata" bash -c "grep -F 'pair $ORPHL has no usable worktree' '$V/list-main.out' | grep -qF 'the next wt sync deletes it'"
+expect "list: nome e branch non UTF-8 byte per byte" grep -qaF "[REGISTERED] .claude/worktrees/w"$'\xff'"rk: caf"$'\xe9'"; last result" "$V/list-main.out"
+expect "list: stderr vuoto" test ! -s "$V/err"
+check "list da un worktree: 0" 0 "" "$LSW/feat/memory" list
+expect "list da un worktree: lo stesso elenco" cmp -s "$V/out" "$V/list-main.out"
+run "list con GIT_DIR di un altro repository: lo stesso elenco" 0 "" "$LSW/feat" env GIT_DIR="$NOINIT/.git" wt list
+expect "GIT_DIR ereditata: lo stesso elenco" cmp -s "$V/out" "$V/list-main.out"
+rm -f "$LS/.git/unison/sync.lock"; BEFORE=$(state "$LS")
+check "list due volte: prima" 0 "" "$LS" list
+check "list due volte: seconda" 0 "" "$LS" list
+expect "list due volte: .git/unison identico (mtime e ctime)" test "$BEFORE" = "$(state "$LS")"
+expect "list non crea sync.lock" test ! -e "$LS/.git/unison/sync.lock"
+expect "list non cancella l'orfana" test -d "$LS/.git/unison/pairs/$ORPHL"
+flock "$LS/.git/unison/sync.lock" sleep 4 & LOCKER=$!
+sleep 0.5; T0=$(date +%s%N)
+check "list con il lock tenuto: 0" 0 "[HUB]" "$LS" list
+expect "list con il lock tenuto: risponde in meno di 2 s" test $(( ($(date +%s%N) - T0) / 1000000 )) -lt 2000
+wait "$LOCKER"
+cp "$LS/.git/unison/state/results.json" "$V/results.bak"; echo "non json" > "$LS/.git/unison/state/results.json"
+check "list con results.json non valido: 20 con l'elenco" 20 "last result unknown" "$LS" list
+expect "results.json non valido: riga [ERROR]" grep -qF "[ERROR] $REALLS/.git/unison/state/results.json: invalid results" "$V/out"
+cp "$V/results.bak" "$LS/.git/unison/state/results.json"
+chmod 000 "$LS/.git/worktrees/feat/wt-pair-id"
+check "list con un marcatore illeggibile: 20 con la riga [ERROR]" 20 "[ERROR] .claude/worktrees/feat: feat; cannot read the marker" "$LS" list
+chmod 600 "$LS/.git/worktrees/feat/wt-pair-id"
+run "list da una directory corrente cancellata: 20" 20 "cannot list the worktrees" "$V/cwd" sh -c 'mkdir gone && cd gone && rmdir ../gone && exec wt list'
+chmod 600 "$LSW/new/memory/s.md"
 
 section "K. HOME e ~/.unison"
 expect "la HOME di prova resta vuota" test -z "$(ls -A "$V/home")"

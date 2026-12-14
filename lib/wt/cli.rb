@@ -18,6 +18,7 @@ module Wt
         "Show the last results, the pending changes and the worktrees to attach"),
       Command.new("attach", "[<path>]", "Register a linked worktree and synchronize it with the main worktree"),
       Command.new("remove", "<path> [--json] [--quiet]", "Synchronize a linked worktree, then remove it with Git"),
+      Command.new("list", "", "List the worktrees, whether they are registered and their last results"),
       Command.new("help", "[command]", "Show help for wt or for a command"),
       Command.new("version", "[--json]", "Show the version of wt")
     ].to_h { [it.name, it] }.freeze
@@ -45,6 +46,11 @@ module Wt
       "'git worktree remove' without --force and deletes the pair. A conflict or an error of the pair, a",
       "worktree with shared files of its own, or another worktree inside it stops the removal. Git refuses",
       "a worktree with changed or untracked files, a locked worktree or one with submodules."].freeze
+
+    # `wt list` shows only the written state (decision of the user of 2026-12-13).
+    LIST_NOTE = ["wt list reads Git and the state of wt, never the shared files, and takes no lock. It exits",
+      "with 0 also when the last synchronization of a pair ended with a conflict or an error. 'wt status'",
+      "tells whether a worktree that is not registered needs 'wt attach'."].freeze
 
     MAIN_USAGE = "wt <command> [options]"
 
@@ -146,6 +152,11 @@ module Wt
       print_report(RemoveReport, options) { Remove.new(args.first).run }
     end
 
+    def run_list(args, options)
+      no_arguments!(args)
+      print_report(ListReport, options) { List.new.run }
+    end
+
     # Prints the report that the block returns with +format+ (SyncReport, StatusReport), as lines or
     # as JSON, and returns its exit code.
     def print_report(format, options)
@@ -208,6 +219,10 @@ module Wt
         if command&.name == "remove"
           p.separator ""
           REMOVE_NOTE.each { p.separator(it) }
+        end
+        if command&.name == "list"
+          p.separator ""
+          LIST_NOTE.each { p.separator(it) }
         end
         # OptionParser adds its own --help, --version and completion switches, which call exit.
         p.base.long.clear

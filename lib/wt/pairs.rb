@@ -13,7 +13,9 @@ module Wt
   # only when its marker holds the id that the registry gives to its path: a worktree created again
   # on the same path has no marker, so it never reuses the archives of the old one (section 14, E6c).
   #
-  # Every method assumes that the caller holds the lock of the repository.
+  # Every method assumes that the caller holds the lock of the repository. `wt list` alone calls
+  # #all, #orphans, #find and #results without it: they only read, and #write_file replaces the
+  # registry and the results with a rename, so a reader sees a whole file, the old or the new one.
   class Pairs
     Pair = Data.define(:id, :worktree, :dir)
 
@@ -101,9 +103,10 @@ module Wt
     # worktree that Git lists, prunable, locked or moved by hand, is not an orphan. Nor is a pair that
     # the marker of a worktree whose directory is gone still names: Git may print another path for it
     # (a link changed after the registration), and the directory may come back.
-    def orphans
+    # +registered+: the pairs of one read of the registry, which `wt list` uses for every row.
+    def orphans(registered = all)
       kept = markers_of_missing_worktrees
-      all.reject { @repository.listed?(it.worktree) || kept.include?(it.id.b) }
+      registered.reject { @repository.listed?(it.worktree) || kept.include?(it.id.b) }
     end
 
     # The ids of the directories of pairs/ that no entry of the registry names: an interrupted
@@ -143,6 +146,10 @@ module Wt
       entry = read.find { it["worktree"] == encode(worktree) }
       pair(entry) if entry && marker(worktree) == "#{entry["id"]}\n"
     end
+
+    # The id in the marker of the linked worktree at +dir+, or nil when it has none. `wt list`
+    # compares it with its one read of the registry, as #find does with a read of its own.
+    def marker_id(dir) = marker(linked_worktree(dir))&.chomp
 
     # Whether a run of Unison with an exit status saved the archives of +pair+. Without them the
     # next run is a first synchronization: a union with no base (section 14, E6d).
@@ -509,9 +516,10 @@ module Wt
     end
 
     # An entry as write leaves it: a String id and Base64 worktree, archives null or file names with
-    # their SHA-256, and the Base64 hub once a run saved its fingerprint.
+    # their SHA-256, and the Base64 hub once a run saved its fingerprint. The worktree must decode:
+    # #decode raises ArgumentError on text that is not strict Base64.
     def entry?(entry)
-      entry.is_a?(Hash) && entry["id"].is_a?(String) && entry["worktree"].is_a?(String) &&
+      entry.is_a?(Hash) && entry["id"].is_a?(String) && entry["worktree"].is_a?(String) && base64?(entry["worktree"]) &&
         (entry["archives"].nil? || (entry["archives"].is_a?(Hash) && entry["archives"].values.all?(String))) &&
         (!entry.key?("hub") || entry["hub"].is_a?(String)) && (!entry.key?("unverified") || entry["unverified"] == true)
     end
@@ -538,5 +546,12 @@ module Wt
     def encode(path) = [path.b].pack("m0")
 
     def decode(text) = text.unpack1("m0").force_encoding(Encoding::UTF_8)
+
+    def base64?(text)
+      text.unpack1("m0")
+      true
+    rescue ArgumentError
+      false
+    end
   end
 end

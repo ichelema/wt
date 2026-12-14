@@ -309,9 +309,10 @@ class PairsTest < Minitest::Test
     ['{"version":1,"pairs":null}', '{"version":1,"pairs":{}}', '{"version":1,"pairs":[1]}',
       '{"version":1,"pairs":[{"id":"x"}]}', '{"version":1,"pairs":[{"id":1,"worktree":"eA==","archives":null}]}',
       '{"version":1,"pairs":[{"id":"x","worktree":"eA==","archives":[]}]}',
-      '{"version":1,"pairs":[{"id":"x","worktree":"eA==","archives":null,"hub":3}]}'].each do |text|
+      '{"version":1,"pairs":[{"id":"x","worktree":"eA==","archives":null,"hub":3}]}',
+      '{"version":1,"pairs":[{"id":"x","worktree":"!!!","archives":null}]}'].each do |text|
       File.write(path, text)
-      [-> { pairs.find(@tree) }, -> { pairs.register(@tree) }].each do |call|
+      [-> { pairs.find(@tree) }, -> { pairs.register(@tree) }, -> { pairs.all }].each do |call|
         error = assert_raises(Wt::Error, text) { call.call }
 
         assert_equal 20, error.exit_code, text

@@ -13,6 +13,9 @@ module Wt
     # conflict or as a success (section 3).
     CONFLICT_REASONS = ["contents changed on both sides", "conflicting updates", "properties changed on both sides"].freeze
 
+    # Every command that reads the state of wt says the same when there is none (also `wt list`).
+    NOT_INITIALIZED = "wt is not initialized in this repository: run 'wt init'"
+
     # One pair after one run. +outcome+ is "ok", "pending" (simulation), "conflict" or "error".
     # +conflicts+ and +errors+ hold [path, reason]; an error of the whole pair has a nil path.
     # +pending+ holds [path, change] with change "create", "update" or "delete". +registered+ says
@@ -58,7 +61,7 @@ module Wt
 
     def self.load_config(repository)
       unless File.file?(repository.config_path)
-        raise Error, "wt is not initialized in this repository: run 'wt init'"
+        raise Error, NOT_INITIALIZED
       end
 
       Config.load(repository.config_path)
