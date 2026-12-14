@@ -87,6 +87,15 @@ controllale di nuovo prima di usarle in una decisione.
 - Minitest 6.1.0: `assert_equal(nil, x)` non è ammesso. I glob di default di
   `Minitest::TestTask` includono `test/**/test_*.rb`, che prenderebbe anche
   `test/test_helper.rb`: il `Rakefile` usa solo `test/**/*_test.rb`.
+- Minitest 6.1.0 non ha più `minitest/mock` (niente `stub`). Per provare una corsa in una finestra
+  troppo breve, avvia il vero `exe/wt` con `ruby -I lib -r <patch.rb>`, dove la patch fa
+  `Wt::Pairs.prepend` di un metodo che il codice vecchio e quello nuovo chiamano entrambi: solo così
+  `red-green.sh` vede il rosso (`test/integration/list_test.rb`, `list_with_patch`, lotto 4c). Un
+  helper di test chiamato `name` si scontra con `Minitest::Test#name` e ferma il processo con
+  `ArgumentError` fuori da ogni test.
+- Il confronto «nessuna scrittura» di una cartella di stato usa mtime e ctime, non l'atime: con
+  `relatime` (ext4 e tmpfs di questa macchina) la prima lettura dopo una scrittura con rinomina
+  cambia l'atime (review del piano del lotto 4c).
 - Non esiste un Ruby di sistema: `/usr/bin/ruby` manca. mise ha `gem:rubocop` e `gem:ruby-lsp`
   nella configurazione globale, installati in cartelle isolate con uno script di avvio.
 - Codifica dei percorsi in Ruby 4.0.7 (provato il 2026-12-12):
