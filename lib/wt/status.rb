@@ -99,8 +99,9 @@ module Wt
     end
 
     def missing(registered, current, results)
+      orphans = @pairs.orphans.map(&:id)
       gone = registered.reject { current.key?(it.id) }.map do
-        Missing.new(worktree: it.worktree, id: it.id, last: results[it.id], orphan: !@repository.listed?(it.worktree))
+        Missing.new(worktree: it.worktree, id: it.id, last: results[it.id], orphan: orphans.include?(it.id))
       end
       unusable = @repository.linked_worktrees.reject(&:usable?).map(&:path).reject do |path|
         registered.any? { same?(it.worktree, path) }

@@ -98,8 +98,13 @@ module Wt
     end
 
     # The pairs whose worktree Git no longer lists (WT_PLAN.md, section 8, «Rimozione» point 6). A
-    # worktree that Git lists, prunable, locked or moved by hand, is not an orphan.
-    def orphans = all.reject { @repository.listed?(it.worktree) }
+    # worktree that Git lists, prunable, locked or moved by hand, is not an orphan. Nor is a pair that
+    # the marker of a worktree whose directory is gone still names: Git may print another path for it
+    # (a link changed after the registration), and the directory may come back.
+    def orphans
+      kept = markers_of_missing_worktrees
+      all.reject { @repository.listed?(it.worktree) || kept.include?(it.id.b) }
+    end
 
     # The ids of the directories of pairs/ that no entry of the registry names: an interrupted
     # registration, a generation retired before wt deleted them. A directory whose id is in the
@@ -294,6 +299,23 @@ module Wt
       data["pairs"] if data.is_a?(Hash) && data["pairs"].is_a?(Hash)
     rescue JSON::ParserError, SystemCallError
       nil
+    end
+
+    # The ids in the markers of the worktrees whose directory is gone: their private Git directory
+    # names, in gitdir, a .git file that does not exist. After `git worktree move` it names the new
+    # place, which exists: the pair of the old path stays an orphan (decision of the user of 2026-12-14).
+    def markers_of_missing_worktrees
+      admin = File.join(@repository.git_common_dir.b, "worktrees")
+      Dir.children(admin).filter_map do |name|
+        dir = File.join(admin, name.b)
+        next if File.exist?(File.expand_path(File.read(File.join(dir, "gitdir")).b.chomp, dir))
+
+        File.read(File.join(dir, MARKER)).b.chomp
+      rescue SystemCallError
+        nil
+      end
+    rescue SystemCallError
+      []
     end
 
     # The ids that the markers of the worktrees that Git knows hold, one per private Git directory, or

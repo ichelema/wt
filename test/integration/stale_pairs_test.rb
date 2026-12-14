@@ -308,6 +308,39 @@ class StalePairsTest < Minitest::Test
     assert_includes pair_dirs, id
   end
 
+  # The same link, then the directory behind it disappears (a disk that is not mounted): Git lists the
+  # path of the link as prunable, the registry holds the real path of the new generation. The marker
+  # of the worktree still names that pair: it is not an orphan, and it is there when the directory
+  # comes back (finding #4 of the review of PR #7).
+  def test_a_prunable_worktree_behind_a_changed_link_keeps_its_pair
+    disk = File.join(sandbox, "disk1")
+    FileUtils.mkdir_p(disk)
+    tree = add_worktree(@main, File.join(disk, "tree"), "--detach")
+    synchronized
+    File.rename(disk, File.join(sandbox, "disk2"))
+    File.symlink(File.join(sandbox, "disk2"), disk)
+
+    assert_equal 0, wt("sync", "--all", dir: @main).first
+    id = pair_id(tree)
+    File.rename(File.join(sandbox, "disk2"), File.join(sandbox, "unmounted"))
+
+    assert_includes git(@main, "worktree", "list", "--porcelain"), "worktree #{tree}\nHEAD"
+    code, out, = wt("status", dir: @main)
+
+    assert_equal 0, code, out
+    refute_includes out, "the next wt sync deletes it"
+    code, out, = wt("sync", "--all", dir: @main)
+
+    assert_equal 0, code, out
+    refute_includes out, "pair #{id} deleted"
+    assert_includes pair_dirs, id
+
+    File.rename(File.join(sandbox, "unmounted"), File.join(sandbox, "disk2"))
+
+    assert_equal 0, wt("sync", "--all", dir: @main).first
+    assert_equal id, pair_id(tree)
+  end
+
   # `git worktree move`: the pair of the old path is an orphan; the worktree at the new path is a
   # worktree without a pair, which `wt sync --all` registers (D14) without changing its files.
   def test_a_worktree_moved_by_git_loses_the_pair_of_its_old_path
