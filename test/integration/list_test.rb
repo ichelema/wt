@@ -267,6 +267,24 @@ class ListTest < Minitest::Test
     assert_equal [20, "", "wt: #{registry}: invalid registry; recovery needed\n"], [code, out, err]
   end
 
+  # A worktree that is not Base64 passes the check of its type: the registry is still not valid
+  # (finding #1 of the review of PR #8), for every command that reads it.
+  def test_a_registry_entry_that_is_not_base64_is_an_error_without_a_list
+    trees("tree")
+    synchronized
+    registry = File.join(@state, "state", "pairs.json")
+    data = JSON.parse(File.read(registry))
+    data["pairs"].first["worktree"] = "!!!"
+    File.write(registry, JSON.generate(data))
+    error = "wt: #{registry}: invalid registry; recovery needed\n"
+
+    assert_equal [20, "", error], list
+    code, out, err = wt("status", dir: @main)
+
+    assert_equal [20, error], [code, err], out
+    refute_match BACKTRACE, err
+  end
+
   def test_without_wt_init_exits_with_20
     main = create_repo("plain")
 

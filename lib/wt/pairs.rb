@@ -511,9 +511,10 @@ module Wt
     end
 
     # An entry as write leaves it: a String id and Base64 worktree, archives null or file names with
-    # their SHA-256, and the Base64 hub once a run saved its fingerprint.
+    # their SHA-256, and the Base64 hub once a run saved its fingerprint. The worktree must decode:
+    # #decode raises ArgumentError on text that is not strict Base64.
     def entry?(entry)
-      entry.is_a?(Hash) && entry["id"].is_a?(String) && entry["worktree"].is_a?(String) &&
+      entry.is_a?(Hash) && entry["id"].is_a?(String) && entry["worktree"].is_a?(String) && base64?(entry["worktree"]) &&
         (entry["archives"].nil? || (entry["archives"].is_a?(Hash) && entry["archives"].values.all?(String))) &&
         (!entry.key?("hub") || entry["hub"].is_a?(String)) && (!entry.key?("unverified") || entry["unverified"] == true)
     end
@@ -540,5 +541,12 @@ module Wt
     def encode(path) = [path.b].pack("m0")
 
     def decode(text) = text.unpack1("m0").force_encoding(Encoding::UTF_8)
+
+    def base64?(text)
+      text.unpack1("m0")
+      true
+    rescue ArgumentError
+      false
+    end
   end
 end
