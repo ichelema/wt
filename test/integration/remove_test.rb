@@ -120,7 +120,8 @@ class RemoveTest < Minitest::Test
       code, out, err = remove(@tree)
 
       assert_equal [11, ""], [code, out]
-      assert_match(/\Awt: another wt process holds the lock .*; #{Regexp.escape(UNSAFE)}\n\z/, err)
+      assert err.start_with?("wt: another wt process holds the lock "), err
+      assert err.end_with?("; #{UNSAFE}\n"), err
       code, out, err = remove(@tree, "--json")
       document = JSON.parse(out)
 
