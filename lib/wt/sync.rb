@@ -68,11 +68,14 @@ module Wt
 
     # +worktree+ names the one pair to run, whatever the current directory is (`wt status --worktree`).
     # +attach+ runs `wt attach` for +worktree+, or for the worktree of the current directory.
-    def initialize(all: false, dry_run: false, worktree: nil, attach: false)
+    # +pairs+ is the Pairs of a caller that already deleted the stale pairs (`wt remove`): the report
+    # holds its deletions.
+    def initialize(all: false, dry_run: false, worktree: nil, attach: false, pairs: nil)
       @all = all
       @dry_run = dry_run
       @worktree = worktree
       @attach = attach
+      @given_pairs = pairs
     end
 
     def run
@@ -90,8 +93,8 @@ module Wt
     def run_locked(repository, config)
       @repository = repository
       @config = config
-      @pairs = Pairs.new(repository)
-      @pairs.delete_stale unless @dry_run
+      @pairs = @given_pairs || Pairs.new(repository)
+      @pairs.delete_stale unless @given_pairs || @dry_run
       if @attach then attach(@worktree || repository.toplevel)
       elsif @worktree then one_pair(@worktree)
       elsif @all || repository.toplevel == repository.main_worktree then all_pairs
@@ -102,6 +105,17 @@ module Wt
 
       Report.new(main:, all: @all, dry_run: false, pairs: [], unregistered: [], skipped: [], passes: nil, converged: nil,
         code: e.exit_code, message: e.message, deleted: @pairs.deleted, orphans: [])
+    end
+
+    # Whether the hub and +worktree+ hold the same shared files, twice in a row: [state, message],
+    # with state as #compare gives it and the message of the exit code 11. For `wt remove`.
+    def compare_with_hub(worktree)
+      state = compare([worktree])
+      message = case state
+      when :changed then "a replica changed while wt compared it with the hub: #{differing}"
+      when :different then "the worktree and the hub still differ: #{differing}"
+      end
+      [state, message]
     end
 
     private

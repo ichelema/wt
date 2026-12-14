@@ -65,6 +65,19 @@ module Wt
         locked: record.key?("locked"), prunable: record.key?("prunable"))
     end
 
+    # File.realpath of +path+, as bytes. The directory of a removed worktree is gone: then the real
+    # path of the nearest directory above it that exists, followed by the rest of the path as it is
+    # written. A symbolic link or a ".." is resolved only where it exists, as File.realpath does: a
+    # "~", an empty name or a ".." after a missing name names no directory (section 14, E36).
+    def self.real_path(path)
+      File.realpath(path).b
+    rescue SystemCallError
+      parent = File.dirname(path)
+      raise if parent == path
+
+      File.join(real_path(parent), File.basename(path))
+    end
+
     private_class_method :realpath, :check_layout, :parse_worktree_list, :worktree
 
     # +listed+ holds the paths of the linked worktrees as Git prints them: Worktree#path is the real

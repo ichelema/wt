@@ -159,7 +159,8 @@ class StalePairsTest < Minitest::Test
     commands = {
       "sync" => -> { wt("sync", dir: kept) },
       "sync --all" => -> { wt("sync", "--all", dir: @main) },
-      "attach" => -> { wt("attach", kept, dir: @main) }
+      "attach" => -> { wt("attach", kept, dir: @main) },
+      "remove" => -> { wt("remove", add_worktree(@main, File.join(sandbox, "victim"), "--detach"), dir: @main) }
     }
     commands.each_with_index do |(name, command), index|
       gone = add_worktree(@main, File.join(sandbox, "gone#{index}"), "--detach")

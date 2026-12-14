@@ -17,12 +17,14 @@ module Wt
       Command.new("status", "[--worktree <path>] [--json] [--quiet]",
         "Show the last results, the pending changes and the worktrees to attach"),
       Command.new("attach", "[<path>]", "Register a linked worktree and synchronize it with the main worktree"),
+      Command.new("remove", "<path> [--json] [--quiet]", "Synchronize a linked worktree, then remove it with Git"),
       Command.new("help", "[command]", "Show help for wt or for a command"),
       Command.new("version", "[--json]", "Show the version of wt")
     ].to_h { [it.name, it] }.freeze
 
     JSON_HELP = {"doctor" => "Print the checks as JSON", "sync" => "Print the result as JSON",
-                 "status" => "Print the status as JSON", "version" => "Print the version as JSON"}.freeze
+                 "status" => "Print the status as JSON", "remove" => "Print the result as JSON",
+                 "version" => "Print the version as JSON"}.freeze
 
     # The simulation compares every linked worktree with the main worktree, one pair at a time
     # (decision of the user of 2026-12-13).
@@ -36,6 +38,13 @@ module Wt
       "whose pair needs recovery gets a new pair, and its first synchronization is a union: a file on",
       "one side only is copied, a file that differs stays as it is and is a conflict, nothing is",
       "deleted. A registered pair is synchronized as 'wt sync' does. In the main worktree it does nothing."].freeze
+
+    # The removal is safe only for the shared files that wt synchronizes (WT_PLAN.md, section 8).
+    REMOVE_NOTE = ["<path> is a linked worktree of the repository of the current directory. wt synchronizes its",
+      "pair alone, checks that the worktree and the main worktree hold the same shared files, then runs",
+      "'git worktree remove' without --force and deletes the pair. A conflict or an error of the pair, a",
+      "worktree with shared files of its own, or another worktree inside it stops the removal. Git refuses",
+      "a worktree with changed or untracked files, a locked worktree or one with submodules."].freeze
 
     MAIN_USAGE = "wt <command> [options]"
 
@@ -130,6 +139,13 @@ module Wt
       print_report(SyncReport, options) { Sync.new(attach: true, worktree: args.first).run }
     end
 
+    def run_remove(args, options)
+      raise UsageError, "missing <path>" if args.empty?
+      raise UsageError, "unexpected argument '#{args[1]}'" if args.size > 1
+
+      print_report(RemoveReport, options) { Remove.new(args.first).run }
+    end
+
     # Prints the report that the block returns with +format+ (SyncReport, StatusReport), as lines or
     # as JSON, and returns its exit code.
     def print_report(format, options)
@@ -176,7 +192,7 @@ module Wt
           p.on("--dry-run", "Show the pending changes without changing any file") { options[:dry_run] = true }
         end
         p.on("--worktree PATH", "Show only the pair of this linked worktree") { options[:worktree] = it } if command&.name == "status"
-        if %w[sync status].include?(command&.name)
+        if %w[sync status remove].include?(command&.name)
           p.on("--quiet", "Show only conflicts and errors") { options[:quiet] = true }
         end
         p.on("--json", JSON_HELP[command.name]) { options[:json] = true } if JSON_HELP.key?(command&.name)
@@ -188,6 +204,10 @@ module Wt
         if command&.name == "attach"
           p.separator ""
           ATTACH_NOTE.each { p.separator(it) }
+        end
+        if command&.name == "remove"
+          p.separator ""
+          REMOVE_NOTE.each { p.separator(it) }
         end
         # OptionParser adds its own --help, --version and completion switches, which call exit.
         p.base.long.clear
