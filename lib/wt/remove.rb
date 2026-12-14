@@ -141,10 +141,11 @@ module Wt
     end
 
     # Every line of the error of Git: a refusal of a locked worktree has two.
+    # Git prints the path as bytes, which may not be UTF-8: the text is made valid before anything
+    # else, since String#strip raises on an invalid byte (as Runner::Result#failure does).
     def git_error(result)
-      text = result.stderr.strip
-      text = "exit status #{result.status || "unknown: killed by a signal"}" if text.empty?
-      text.dup.force_encoding(Encoding::UTF_8).scrub
+      text = result.stderr.dup.force_encoding(Encoding::UTF_8).scrub.strip
+      text.empty? ? "exit status #{result.status || "unknown: killed by a signal"}" : text
     end
 
     def finish(report, worktree, code:, message:, removed: false, retired: nil)

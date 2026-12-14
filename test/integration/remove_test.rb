@@ -676,6 +676,43 @@ class RemoveTest < Minitest::Test
     end
   end
 
+  # Git refuses the worktree, then stops after it removed it from its list: its stderr names the path
+  # with bytes that may not be UTF-8, and the message keeps them as U+FFFD instead of a backtrace
+  # (finding #1 of the second review of PR #7).
+  %i[non_ascii not_utf8].each do |name|
+    define_method(:"test_git_that_fails_in_the_#{name}_case_is_reported") do
+      hostile = hostile_case(name)
+      assert_equal 0, wt("init", dir: hostile.main).first
+      @main = hostile.main
+      @state = File.join(hostile.main, ".git", "unison")
+      id = attached(hostile.dir)
+      write_file(hostile.dir, "untracked.md", "untracked\n")
+
+      code, out, err = wt("remove", hostile.dir.b, dir: hostile.main)
+
+      refute_match BACKTRACE, err.b
+      assert_equal 20, code, err
+      assert_equal ["[OK] #{hostile.dir}: synchronization complete".b], out.b.lines(chomp: true)
+      assert err.b.start_with?("wt: git worktree remove failed: ".b), err
+      assert_pair_kept(id, hostile.dir)
+      code, out, = wt("remove", hostile.dir.b, "--json", dir: hostile.main)
+
+      assert_equal [20, false], [code, JSON.parse(out)["removed"]]
+
+      File.delete(File.join(hostile.dir, "untracked.md"))
+      File.write(File.join(hostile.main, ".git", "info", "exclude"), "/cache/\n", mode: "a")
+      write_file(hostile.dir, "cache/inside", "inside\n")
+      File.chmod(0o555, File.join(hostile.dir, "cache"))
+      code, out, err = wt("remove", hostile.dir.b, dir: hostile.main)
+
+      refute_match BACKTRACE, err.b
+      assert_equal 20, code, err
+      assert_includes out.b, "[REMOVED] #{hostile.dir}: worktree removed".b
+      assert err.b.start_with?("wt: the worktree was removed, but Git stopped with an error: ".b), err
+      assert_pair_deleted(id)
+    end
+  end
+
   def test_remove_in_a_removed_directory_removes_nothing
     id = attached
     before = untouched
