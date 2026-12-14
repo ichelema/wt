@@ -106,14 +106,15 @@ module Wt
     # marker of a worktree that Git knows stays: without the registry every directory would have no
     # entry (decision of the user of 2026-12-14).
     def unnamed_dirs
-      ids = markers
-      # A marker that wt cannot read may name any directory: none is deleted. Its pair reports the error.
-      return [] unless ids
-
-      named = read.map { it["id"] } + ids
-      Dir.children(pairs_dir).map(&:b).select do |name|
-        name.match?(ID) && File.lstat(File.join(pairs_dir, name)).directory? && !named.include?(name)
+      registered = read.map { it["id"] }
+      candidates = Dir.children(pairs_dir).map(&:b).select do |name|
+        name.match?(ID) && File.lstat(File.join(pairs_dir, name)).directory? && !registered.include?(name)
       end
+      return [] if candidates.empty?
+
+      # A marker that wt cannot read may name any directory: none is deleted. Its pair reports the error.
+      ids = markers or return []
+      candidates - ids
     rescue Errno::ENOENT
       []
     rescue SystemCallError => e
