@@ -60,6 +60,20 @@ module Wt
       raise Error, "not a linked worktree of #{main}: #{shown}"
     end
 
+    # The pairs whose worktree is the registered instance, by id, in the order of Git. A pair whose
+    # marker wt cannot read is kept, from the registry: its worktree is there, only unverifiable,
+    # and the simulation reports the error. Shared with `wt conflicts`, which calls the others missing.
+    def self.current_pairs(repository, pairs, registered)
+      repository.linked_worktrees.select(&:usable?).filter_map do |worktree|
+        pair = begin
+          pairs.find(worktree.path)
+        rescue Error
+          registered.find { it.worktree.b == worktree.path.b }
+        end
+        [pair.id, pair.worktree] if pair
+      end.to_h
+    end
+
     def run
       Sync.locked { |repository, config| status(repository, config) }
     rescue SystemCallError => e
@@ -88,7 +102,7 @@ module Wt
           nil
         end
       end
-      current = current_pairs(registered)
+      current = Status.current_pairs(repository, @pairs, registered)
       last = ->(id) { id && results&.[](id) }
       entries = (live&.pairs || []).map do |report|
         # A pair that the simulation could not verify has no id in its report: the registry has it.
@@ -108,20 +122,6 @@ module Wt
       # An entry that is not valid is an error of its pair, when the pair is shown and present.
       entries.each { errors << it.last.message if it.last.is_a?(Pairs::InvalidResult) }
       finish(entries:, unregistered: live&.unregistered || [], missing:, errors:, live:, results: !results.nil?)
-    end
-
-    # The pairs whose worktree is the registered instance, by id, in the order of Git. A pair whose
-    # marker wt cannot read is kept, from the registry: its worktree is there, only unverifiable,
-    # and the simulation reports the error.
-    def current_pairs(registered)
-      @repository.linked_worktrees.select(&:usable?).filter_map do |worktree|
-        pair = begin
-          @pairs.find(worktree.path)
-        rescue Error
-          registered.find { same?(it.worktree, worktree.path) }
-        end
-        [pair.id, pair.worktree] if pair
-      end.to_h
     end
 
     def missing(registered, current, results)

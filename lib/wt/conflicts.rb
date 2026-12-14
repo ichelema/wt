@@ -37,7 +37,7 @@ module Wt
       entries, invalid = ConflictRegistry.new(repository).entries
       pairs = Pairs.new(repository)
       registered = pairs.all
-      current = current_pairs(pairs, registered)
+      current = Status.current_pairs(repository, pairs, registered)
       scope = scope(registered, current)
       rows = entries.filter_map do |entry|
         next if entry.status != "open" || (scope && entry.pair != scope)
@@ -62,19 +62,6 @@ module Wt
     # The current pair of +worktree+, or else the registered one for its path (a missing worktree).
     def pair_of(worktree, registered, current)
       current.find { |_, path| path.b == worktree.b }&.first || registered.find { it.worktree.b == worktree.b }&.id
-    end
-
-    # The pairs whose worktree is the registered instance, by id, as `wt status` finds them. A pair
-    # whose marker wt cannot read stays: its worktree is there, only unverifiable.
-    def current_pairs(pairs, registered)
-      @repository.linked_worktrees.select(&:usable?).filter_map do |worktree|
-        pair = begin
-          pairs.find(worktree.path)
-        rescue Error
-          registered.find { it.worktree.b == worktree.path.b }
-        end
-        [pair.id, pair.worktree] if pair
-      end.to_h
     end
   end
 end
