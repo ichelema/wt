@@ -125,6 +125,11 @@ anche in [WT_PLAN.md](../WT_PLAN.md).
 - Per i comandi nuovi l'utente preferisce il minimo: niente opzioni in più finché non servono.
 - Le domande vanno fatte una alla volta, con il riquadro delle domande (tool `AskUserQuestion`), non
   in un elenco dentro la risposta (2026-12-12).
+- Il riquadro delle domande copre il testo scritto prima nella stessa risposta: dopo una review
+  l'utente ha chiesto due volte «mostrami la tabella dei finding» invece di rispondere (2026-12-14).
+  Quando la domanda dipende da una tabella o da un report, mostra la tabella e chiudi la risposta
+  con la domanda nel testo, senza il riquadro; oppure metti nel riquadro tutto quello che serve
+  per decidere.
 - Creazione delle issue: dopo la seconda issue l'utente ha detto «dalla prossima non chiedermi
   approvazione» (2026-12-12). Per una issue di un elenco già confermato, Claude Code la crea senza
   mostrare prima il riepilogo, e riporta alla fine i campi salvati. Un elenco nuovo di issue

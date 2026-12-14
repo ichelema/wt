@@ -6,43 +6,47 @@ progetto in [memory/indice.md](memory/indice.md).
 
 ## Stato
 
-- Ultimo merge su `master`: PR #8 (lotto 4c, ICH-731 `wt list`), merge commit `72ce406`. La fase 4
-  è chiusa. Dopo il merge su `master` ci sono solo commit di documenti (fino a `82b5dd2`):
-  decisioni della fase 5, prova E42 e cambio della sezione 5 di `WT_PLAN.md`.
-- Fase 5 «Conflitti»: le quattro issue sono create, nella milestone «5 — Conflitti», tutte in Todo:
-  - ICH-739 registro dei conflitti e `wt conflicts` (M);
-  - ICH-740 helper di merge `wt merge-helper` (L), bloccata da ICH-739;
-  - ICH-741 residui `.unison.merge*` di un merge interrotto (S), bloccata da ICH-740;
-  - ICH-742 `wt resolve` (L), bloccata da ICH-739 e ICH-740.
-- Lotti confermati dall'utente: 5a = ICH-739; 5b = ICH-740 + ICH-741; 5c = ICH-742. Il passo 0
-  del lotto 5a è già fatto (spiegazione data all'utente il 2026-12-14).
-- Prova nuova E42 (sezione 14): con `CURRENTARCH` e senza base Unison non chiama l'helper; la
-  sezione 5 ora usa `CURRENTARCHOPT` come ultimo argomento (4 argomenti = base mancante).
+- Ultimo merge su `master`: PR #9 (lotto 5a, ICH-739 registro dei conflitti e `wt conflicts`),
+  merge commit `96d0faf`; dopo, solo il record delle metriche (`80199bb`) e la chiusura del lotto.
+  ICH-739 è Done.
+- Fase 5 «Conflitti», milestone «5 — Conflitti»:
+  - ICH-740 helper di merge `wt merge-helper` (L), Todo, non più bloccata;
+  - ICH-741 residui `.unison.merge*` di un merge interrotto (S), Todo, bloccata da ICH-740;
+  - ICH-742 `wt resolve` (L), Todo, bloccata da ICH-740;
+  - ICH-744 link simbolico cambiato sui due lati (`symbolic links changed on both sides`) come
+    conflitto (stima 1), Backlog, aperta dalla review della PR #9.
+- Lotti confermati dall'utente: 5b = ICH-740 + ICH-741; 5c = ICH-742. ICH-744 non ha ancora un lotto.
 - Nessun lotto in corso: nessun worktree in `.claude/worktrees/`, nessuna PR aperta.
-- Ultima suite, su `master` il 2026-12-14 prima dei soli commit di documenti:
-  `mise exec -- bin/ptest --coverage`, 484 test, 0 fallimenti, 0 errori, righe 99,09 %, rami
-  94,31 %; RuboCop pulito.
+- Ultima suite, su `master` dopo il merge della PR #9: `mise exec -- bin/ptest --coverage`, 529
+  test, 0 fallimenti, 0 errori, righe 99,1 %, rami 94,3 %; RuboCop pulito.
 - In Backlog, milestone «6 — Consolidamento MVP»: ICH-703, ICH-704, ICH-723, ICH-732, ICH-738.
-- Hindsight: bank `wt`. Retain delle decisioni e della prova E42 della fase 5 fatto il 2026-12-14 (operazione `fbf5efdf-2d2c-4139-992e-87184e7de4c6`).
+- Hindsight: bank `wt`. Retain del lotto 5a fatto il 2026-12-14 (operazione
+  `61c551dc-ce8b-4fd5-8a8f-3ab12efa04da`).
 
 ## Prossimo passo
 
 1. Se non li hai già fatti, esegui i passi 1–6 di «Come riprendere il lavoro» in
-   [CLAUDE.md](CLAUDE.md). Il recall in Hindsight serve al passo 3 qui sotto, che apre il lotto:
-   query su ICH-739, registro `conflicts/`, `wt conflicts`, `Sync`, `SyncReport`, `Pairs`.
-2. Proponi all'utente il passo 1 del lotto 5a:
+   [CLAUDE.md](CLAUDE.md). Il lotto 5b è nuovo: fai il recall in Hindsight con una query su
+   ICH-740, ICH-741, `wt merge-helper`, preferenza `merge`, `CURRENTARCHOPT`, `git merge-file`,
+   residui `.unison.merge*`, registro dei conflitti.
+2. Chiedi all'utente dove va ICH-744 (vedi «Decisioni che servono all'utente»).
+3. Esegui il passo 0 del lotto 5b: spiega ICH-740 e ICH-741 (regola «Passo 0» di `CLAUDE.md`).
+   Il registro dei conflitti esiste già: l'helper vi salva la base e il candidato
+   (`ConflictRegistry`, `lib/wt/conflict_registry.rb`); oggi ogni riga `failed:` è un errore con 20.
+4. Poi proponi il passo 1:
 
    ```text
-   /trinity:workflow:1_create-worktree master ICH-739
+   /trinity:workflow:1_create-worktree master ICH-740 ICH-741
    ```
 
-3. Poi `/trinity:workflow:2_work-issue ICH-739`. Le decisioni del 2026-12-14 su ICH-739
-   (chiusura automatica della voce, istantanee conservate) sono nel commento sulla issue e in
-   `memory/decisioni.md`.
-4. Da riportare all'utente quando si propongono le issue della fase 6: un worktree con un branch
+5. Da riportare all'utente quando si propongono le issue della fase 6: un worktree con un branch
    che traccia un percorso condiviso non si sincronizza (20), quindi `wt remove` resta bloccato e
-   l'hook `PreToolUse` bloccherà ogni `git worktree remove` (D9).
+   l'hook `PreToolUse` bloccherà ogni `git worktree remove` (D9). Inoltre le voci aperte di una
+   coppia cancellata restano `[MISSING]` per sempre in `wt conflicts --all` (nessuna uscita nella
+   v1): l'hook `Stop` deve decidere se le ricorda.
 
 ## Decisioni che servono all'utente
 
-Nessuna.
+- ICH-744: in quale lotto? Proposta: dopo il lotto 5b, perché il suo primo criterio prova se con la
+  preferenza `merge` attiva il motivo resta `skipped:`. In alternativa dentro il lotto 5b (tre
+  issue: serve la scelta esplicita dell'utente, regola «Dimensione del lotto») o nella fase 6.
