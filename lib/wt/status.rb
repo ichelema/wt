@@ -15,8 +15,9 @@ module Wt
     Entry = Data.define(:worktree, :id, :last, :live)
 
     # A registered pair without its worktree (removed, prunable or created again on the same path),
-    # or a worktree that Git lists but that cannot be used, with no pair (+id+ nil).
-    Missing = Data.define(:worktree, :id, :last)
+    # or a worktree that Git lists but that cannot be used, with no pair (+id+ nil). +orphan+: Git no
+    # longer lists the worktree, so the next command that writes deletes the pair (WT_PLAN.md, section 8).
+    Missing = Data.define(:worktree, :id, :last, :orphan)
 
     # +errors+ are the messages of what stopped a part of the report: a refusal before Unison, an
     # unreadable results.json, after which +results+ is false: no last result is known. +message+
@@ -98,11 +99,13 @@ module Wt
     end
 
     def missing(registered, current, results)
-      gone = registered.reject { current.key?(it.id) }.map { Missing.new(worktree: it.worktree, id: it.id, last: results[it.id]) }
+      gone = registered.reject { current.key?(it.id) }.map do
+        Missing.new(worktree: it.worktree, id: it.id, last: results[it.id], orphan: !@repository.listed?(it.worktree))
+      end
       unusable = @repository.linked_worktrees.reject(&:usable?).map(&:path).reject do |path|
         registered.any? { same?(it.worktree, path) }
       end
-      gone + unusable.map { Missing.new(worktree: it, id: nil, last: nil) }
+      gone + unusable.map { Missing.new(worktree: it, id: nil, last: nil, orphan: false) }
     end
 
     # The worktree that --worktree names, as Git or the registry spells it, and whether it is a

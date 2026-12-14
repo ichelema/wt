@@ -126,6 +126,9 @@ controllale di nuovo prima di usarle in una decisione.
 - `FileUtils.rm_rf` lascia senza errore una cartella che contiene una cartella senza permesso di
   scrittura (provato il 2026-12-13). `FileUtils.chmod_R("u+rwx", dir, force: true)` entra anche in
   una cartella `0o000` e non segue i link: `GitSandbox#teardown` lo esegue prima di `rm_rf`.
+  `FileUtils.rm_r` invece solleva `Errno::EACCES` al primo file che non può cancellare e lascia gli
+  altri file della cartella; su un percorso che non esiste solleva `Errno::ENOENT` (provato il
+  2026-12-14). `Wt::Pairs` cancella la directory di una coppia con `rm_r`, per poter segnalare l'errore.
 
 ## Unison
 

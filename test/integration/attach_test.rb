@@ -68,9 +68,10 @@ class AttachTest < Minitest::Test
     end
   end
 
-  # The id of the new pair that the first line of +out+ reports for +tree+.
+  # The id of the new pair that the first line of +out+ reports for +tree+, after the [DELETED] lines
+  # of the generations it replaced.
   def registered(out, tree = @tree)
-    id = out[/\A\[REGISTERED\] #{Regexp.escape(tree)}: new pair (\h{16})\n/, 1]
+    id = out[/\A(?:\[DELETED\] [^\n]*\n)*\[REGISTERED\] #{Regexp.escape(tree)}: new pair (\h{16})\n/, 1]
 
     assert id, out
     assert_equal "#{id}\n", File.read(marker(tree))
@@ -207,20 +208,23 @@ class AttachTest < Minitest::Test
     id = registered(out)
 
     refute_equal old, id
-    assert_equal ["[REGISTERED] #{@tree}: new pair #{id}",
+    assert_equal ["[DELETED] #{@tree}: pair #{old} deleted (replaced by a new registration)",
+      "[REGISTERED] #{@tree}: new pair #{id}",
       "[CONFLICT] #{@tree}: handoff.md (contents changed on both sides)",
       "[CONFLICT] #{@tree}: memory/b.md (contents changed on both sides)",
       "[PARTIAL] #{@tree}: other non-conflicting paths synchronized"], out.lines(chomp: true)
     assert_equal hub, contents(@main)
     assert_equal "c\n", read(@tree, "memory/c.md")
-    assert_equal [[id], [old, id].sort], [registry.map { it["id"] }, pair_dirs]
+    # ICH-729: the generation it replaced is deleted at once, with its last result.
+    assert_equal [[id], [id], [id]], [registry.map { it["id"] }, pair_dirs, results.keys]
   end
 
   # After the last synchronization: a file deleted in the worktree, a new file and a changed file in
   # the hub. Then the block puts the pair, whose id it receives, in recovery, and only `wt attach`
   # takes it out: a union with no base (decision of the user of 2026-12-13), where the deleted file
-  # comes back and the changed one is a conflict.
-  def assert_recovery(reason, keeps_directory: true)
+  # comes back and the changed one is a conflict. The generation in recovery is deleted at once
+  # (decision of the user of 2026-12-13): only the directory of the new one is left.
+  def assert_recovery(reason)
     write_files({"memory/keep.md" => "keep\n", "memory/gone.md" => "gone\n", "memory/changed.md" => "changed\n"}, @main)
     code, out, = attach
     old = registered(out)
@@ -253,14 +257,14 @@ class AttachTest < Minitest::Test
     id = registered(out)
 
     refute_equal old, id
-    assert_equal ["[REGISTERED] #{@tree}: new pair #{id}",
+    assert_equal ["[DELETED] #{@tree}: pair #{old} deleted (replaced by a new registration)",
+      "[REGISTERED] #{@tree}: new pair #{id}",
       "[CONFLICT] #{@tree}: memory/changed.md (contents changed on both sides)",
       "[PARTIAL] #{@tree}: other non-conflicting paths synchronized"], out.lines(chomp: true)
     back = {"memory/gone.md" => "gone\n", "memory/keep.md" => "keep\n", "memory/new.md" => "new\n"}
     [@main, @tree].each { assert_equal back, contents(it).slice(*back.keys), it }
     assert_equal ["changed in the hub\n", "changed\n"], [read(@main, "memory/changed.md"), read(@tree, "memory/changed.md")]
-    assert_equal [id], registry.map { it["id"] }
-    assert_equal keeps_directory, File.directory?(File.join(@state, "pairs", old)), "ICH-729 removes it"
+    assert_equal [[id], [id], [id]], [registry.map { it["id"] }, pair_dirs, results.keys]
   end
 
   def test_recovery_after_the_archives_disappeared
@@ -290,7 +294,7 @@ class AttachTest < Minitest::Test
   end
 
   def test_recovery_after_the_state_directory_of_the_pair_disappeared
-    assert_recovery("the state directory of the pair disappeared", keeps_directory: false) do |id|
+    assert_recovery("the state directory of the pair disappeared") do |id|
       FileUtils.rm_rf(File.join(@state, "pairs", id))
     end
   end
@@ -385,8 +389,8 @@ class AttachTest < Minitest::Test
     refute_path_exists File.join(foreign, "memory")
   end
 
-  # A worktree moved with `git worktree move` is usable at its new path, which has no pair yet; the
-  # entry of the old path stays until ICH-729.
+  # A worktree moved with `git worktree move` is usable at its new path, which has no pair yet; Git no
+  # longer lists the old path, so its pair is an orphan, deleted first (decision of the user of 2026-12-14).
   def test_a_worktree_moved_by_git_gets_a_new_generation_at_its_new_path
     write_file(@main, "memory/a.md", "a\n")
     code, out, = attach
@@ -403,7 +407,8 @@ class AttachTest < Minitest::Test
     id = registered(out, moved)
 
     refute_equal old, id
-    assert_equal [[old, [@tree].pack("m0")], [id, [moved].pack("m0")]], registry.map { it.values_at("id", "worktree") }
+    assert_equal "[DELETED] #{@tree}: pair #{old} deleted (its worktree is no longer listed by Git)", out.lines(chomp: true).first
+    assert_equal [[[id, [moved].pack("m0")]], [id]], [registry.map { it.values_at("id", "worktree") }, pair_dirs]
     assert_equal "b\n", read(moved, "memory/b.md")
   end
 

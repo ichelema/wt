@@ -35,8 +35,10 @@ module Wt
     Unregistered = Data.define(:worktree, :paths, :permissions)
 
     # +passes+ and +converged+ are nil for one pair and for a simulation. +message+ explains a code
-    # other than 0.
-    Report = Data.define(:main, :all, :dry_run, :pairs, :unregistered, :skipped, :passes, :converged, :code, :message)
+    # other than 0. +deleted+ holds the Pairs::Deleted of the stale pairs that the command deleted;
+    # +orphans+ the pairs that a simulation found without a worktree, which the next wt sync deletes.
+    Report = Data.define(:main, :all, :dry_run, :pairs, :unregistered, :skipped, :passes, :converged, :code, :message,
+      :deleted, :orphans)
 
     # Runs the block under the lock with the repository and the configuration, both read again under
     # it. The same lock for `wt sync` and `wt status`: neither reads the state while the other writes it.
@@ -81,16 +83,25 @@ module Wt
       raise Error, "cannot synchronize: #{e.message}"
     end
 
-    # The work of #run, for a caller that already holds the lock.
+    # The work of #run, for a caller that already holds the lock. A command that writes deletes the
+    # stale pairs first, whatever pair it runs (WT_PLAN.md, section 8; decision of the user of
+    # 2026-12-13); a simulation only lists the orphans. A deletion done before an error stays in the
+    # report: no later command would show it.
     def run_locked(repository, config)
       @repository = repository
       @config = config
       @pairs = Pairs.new(repository)
+      @pairs.delete_stale unless @dry_run
       if @attach then attach(@worktree || repository.toplevel)
       elsif @worktree then one_pair(@worktree)
       elsif @all || repository.toplevel == repository.main_worktree then all_pairs
       else one_pair(repository.toplevel)
       end
+    rescue Error => e
+      raise if @pairs.nil? || @pairs.deleted.empty?
+
+      Report.new(main:, all: @all, dry_run: false, pairs: [], unregistered: [], skipped: [], passes: nil, converged: nil,
+        code: e.exit_code, message: e.message, deleted: @pairs.deleted, orphans: [])
     end
 
     private
@@ -126,7 +137,7 @@ module Wt
 
     def main_report
       Report.new(main:, all: false, dry_run: false, pairs: [], unregistered: [], skipped: [], passes: nil,
-        converged: nil, code: EXIT_OK, message: "the main worktree has no pair: nothing to attach")
+        converged: nil, code: EXIT_OK, message: "the main worktree has no pair: nothing to attach", deleted: [], orphans: [])
     end
 
     # `wt attach` (WT_PLAN.md, sections 3, 7 and 8): the explicit registration, without the check of
@@ -425,8 +436,11 @@ module Wt
     end
 
     def finish(pairs:, unregistered:, skipped:, all: false, passes: nil, state: nil)
+      failed = @pairs.deleted.find(&:error)
       code, message = if pairs.any? { it.errors.any? }
         [EXIT_ERROR, "synchronization failed"]
+      elsif failed
+        [EXIT_ERROR, failed.error]
       elsif pairs.any? { it.conflicts.any? }
         [EXIT_CONFLICT, conflict_message(all && !@dry_run)]
       elsif unregistered.any?
@@ -441,7 +455,9 @@ module Wt
       # For every --all that is not a simulation the answer is yes or no: a conflict or an error that
       # stopped the passes is a no, and so is a worktree left to attach, which holds other files.
       converged = (state == :same && unregistered.empty? if all && !@dry_run)
-      Report.new(main:, all:, dry_run: @dry_run, pairs:, unregistered:, skipped:, passes:, converged:, code:, message:)
+      orphans = @dry_run ? @pairs.orphans : []
+      Report.new(main:, all:, dry_run: @dry_run, pairs:, unregistered:, skipped:, passes:, converged:, code:, message:,
+        deleted: @pairs.deleted, orphans:)
     end
 
     # Exit code 10 wins over 11, but the pairs that did not converge stay in the message.

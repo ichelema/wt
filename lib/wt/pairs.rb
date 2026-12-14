@@ -32,12 +32,25 @@ module Wt
     # The time of a result, as #record writes it.
     TIME = /\A\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z\z/
 
+    # The state of a pair that wt deleted, or failed to delete (+error+): an orphan, whose worktree Git
+    # no longer lists; a generation retired by a new registration on its path; a directory of pairs/
+    # that no entry names (+worktree+ nil); the pair of a worktree that `wt remove` removed.
+    Deleted = Data.define(:id, :worktree, :reason, :error)
+
     MARKER = "wt-pair-id"
     ARCHIVE = /\Aar\h{32}\z/
+
+    # The id of a generation, as #register makes it (SecureRandom.hex(8)). A directory is deleted only
+    # under such a name: an id of a damaged registry such as ".." would lead out of pairs/.
+    ID = /\A\h{16}\z/
+
+    # Every deletion of this instance, in order, for the report of the command.
+    attr_reader :deleted
 
     def initialize(repository, unison: Unison.new(runner: repository.runner))
       @repository = repository
       @unison = unison
+      @deleted = []
     end
 
     def registry_path = File.join(@repository.state_dir, "state", "pairs.json")
@@ -84,6 +97,43 @@ module Wt
       FileUtils.rm_rf(copies_dir)
     end
 
+    # The pairs whose worktree Git no longer lists (WT_PLAN.md, section 8, «Rimozione» point 6). A
+    # worktree that Git lists, prunable, locked or moved by hand, is not an orphan.
+    def orphans = all.reject { @repository.listed?(it.worktree) }
+
+    # The ids of the directories of pairs/ that no entry of the registry names: an interrupted
+    # registration, a generation retired before wt deleted them. A directory whose id is in the
+    # marker of a worktree that Git knows stays: without the registry every directory would have no
+    # entry (decision of the user of 2026-12-14).
+    def unnamed_dirs
+      ids = markers
+      # A marker that wt cannot read may name any directory: none is deleted. Its pair reports the error.
+      return [] unless ids
+
+      named = read.map { it["id"] } + ids
+      Dir.children(pairs_dir).map(&:b).select do |name|
+        name.match?(ID) && File.lstat(File.join(pairs_dir, name)).directory? && !named.include?(name)
+      end
+    rescue Errno::ENOENT
+      []
+    rescue SystemCallError => e
+      raise Error, "cannot read #{pairs_dir}: #{e.message}"
+    end
+
+    # Deletes the orphans and the directories without an entry (ICH-729), and the results that name
+    # no pair of the registry. A deletion that fails is in #deleted with its error; the others go on.
+    def delete_stale
+      orphans.each { discard(it.id, it.worktree, "orphan") }
+      unnamed_dirs.each { discard(it.dup.force_encoding(Encoding::UTF_8), nil, "unnamed") }
+      forget_results
+    end
+
+    # Deletes the state of pair +id+, whose worktree `wt remove` removed, and returns its Deleted.
+    def retire(id, worktree)
+      discard(id, worktree, "removed")
+      @deleted.last
+    end
+
     # The pair of +worktree+, or nil when the worktree is not the registered instance.
     def find(worktree)
       worktree = linked_worktree(worktree)
@@ -111,34 +161,16 @@ module Wt
     # Registers a new generation for +worktree+ and returns its pair. The writes go in this order:
     # the directory, the registry, the marker. A failed write takes back the directory and the
     # entry; an interruption leaves at most a directory that no entry names, never a generation
-    # that a new instance reuses.
+    # that a new instance reuses. The generation it replaces is deleted after it (decision of the user
+    # of 2026-12-13): a failure there leaves a directory without an entry, which the next command deletes.
     def register(worktree)
       worktree = linked_worktree(worktree)
       raise Error, "wt is not initialized in this repository: run 'wt init'" unless File.directory?(pairs_dir)
 
-      marker = marker_path(worktree)
       previous = read
-      id = SecureRandom.hex(8)
-      dir = File.join(pairs_dir, id)
-      Dir.mkdir(dir, 0o700)
-      done = false
-      begin
-        Dir.mkdir(File.join(dir, "backup"), 0o700)
-        entries = previous.reject { it["worktree"] == encode(worktree) }
-        write(entries << {"id" => id, "worktree" => encode(worktree), "archives" => nil})
-        written = true
-        write_file(marker, "#{id}\n")
-        done = true
-      ensure
-        # Any failure, a Ctrl-C included: the previous generation stays the registered one.
-        unless done
-          FileUtils.rm_rf(dir)
-          write(previous) if written
-        end
-      end
-      Pair.new(id:, worktree:, dir:)
-    rescue SystemCallError => e
-      raise Error, "cannot register the worktree #{worktree}: #{e.message}"
+      pair = new_generation(worktree, previous)
+      previous.each { discard(it["id"], worktree, "retired", entry: false) if it["worktree"] == encode(worktree) }
+      pair
     end
 
     # Runs Unison for +pair+ and returns its result. Unison starts from scratch, without a word of
@@ -203,6 +235,85 @@ module Wt
     end
 
     private
+
+    # The writes of #register.
+    def new_generation(worktree, previous)
+      marker = marker_path(worktree)
+      id = SecureRandom.hex(8)
+      dir = File.join(pairs_dir, id)
+      Dir.mkdir(dir, 0o700)
+      done = false
+      begin
+        Dir.mkdir(File.join(dir, "backup"), 0o700)
+        entries = previous.reject { it["worktree"] == encode(worktree) }
+        write(entries << {"id" => id, "worktree" => encode(worktree), "archives" => nil})
+        written = true
+        write_file(marker, "#{id}\n")
+        done = true
+      ensure
+        # Any failure, a Ctrl-C included: the previous generation stays the registered one.
+        unless done
+          FileUtils.rm_rf(dir)
+          write(previous) if written
+        end
+      end
+      Pair.new(id:, worktree:, dir:)
+    rescue SystemCallError => e
+      raise Error, "cannot register the worktree #{worktree}: #{e.message}"
+    end
+
+    # Deletes the state of pair +id+ and records the deletion, or its error, in #deleted. The order is
+    # the directory, the registry entry, the result: a directory that cannot be deleted keeps its
+    # entry, and an interruption leaves at most an entry without a directory for a pair that is not
+    # active, which the next command finds again. +entry+ false: #register already replaced it.
+    def discard(id, worktree, reason, entry: true)
+      raise Error, "#{File.join(pairs_dir, id)}: not the id of a pair; wt leaves it as it is" unless id.b.match?(ID)
+
+      begin
+        FileUtils.rm_r(File.join(pairs_dir, id))
+      rescue Errno::ENOENT
+        # Already gone: an interrupted deletion, or a pair in recovery whose directory disappeared.
+      end
+      write(read.reject { it["id"] == id }) if entry
+      forget_results
+      @deleted << Deleted.new(id:, worktree:, reason:, error: nil)
+    rescue Error, SystemCallError => e
+      message = e.is_a?(Error) ? e.message : "cannot delete #{File.join(pairs_dir, id)}: #{e.message}"
+      @deleted << Deleted.new(id:, worktree:, reason:, error: message)
+    end
+
+    # Writes results.json without the results of the pairs that are not in the registry. A file that
+    # is not valid is written again, as #record does.
+    def forget_results
+      return unless File.exist?(results_path)
+
+      data = begin
+        JSON.parse(File.read(results_path))
+      rescue JSON::ParserError
+        nil
+      end
+      results = (data.is_a?(Hash) && data["version"] == 1 && data["pairs"].is_a?(Hash)) ? data["pairs"] : nil
+      ids = read.map { it["id"] }
+      kept = (results || {}).slice(*ids)
+      return if results && kept.size == results.size
+
+      write_file(results_path, "#{JSON.pretty_generate("version" => 1, "pairs" => kept)}\n")
+    end
+
+    # The ids that the markers of the worktrees that Git knows hold, one per private Git directory, or
+    # nil when wt cannot read one of them.
+    def markers
+      admin = File.join(@repository.git_common_dir.b, "worktrees")
+      Dir.children(admin).filter_map do |name|
+        File.read(File.join(admin, name.b, MARKER)).b.chomp
+      rescue Errno::ENOENT, Errno::ENOTDIR
+        nil
+      end
+    rescue Errno::ENOENT
+      []
+    rescue SystemCallError
+      nil
+    end
 
     def pair(entry)
       Pair.new(id: entry["id"], worktree: decode(entry["worktree"]), dir: File.join(pairs_dir, entry["id"]))
