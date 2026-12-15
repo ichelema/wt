@@ -15,6 +15,11 @@ All notable changes to wt are listed here. The format follows
   file that the merge would leave invalid are conflicts (exit code 10), with the base and the
   merge candidate kept in the conflict entry. `auto_merge_text: false` in `config.yml` turns the
   merge off. `wt status` and `wt sync --dry-run` list such a file as a pending `merge` (ICH-740).
+- Before every run of Unison, `wt sync`, `wt sync --all`, `wt attach` and `wt remove` move the
+  leftovers of an interrupted merge (`.unison.merge*` files that a killed Unison left in a replica)
+  to `.git/unison/state/merge-leftovers/`, so that they never reach the other worktrees, and print
+  a `[LEFTOVER]` line for each. `wt status` and `wt sync --dry-run` list them without moving them
+  (ICH-741).
 - `wt sync`, `wt sync --all`, `wt attach` and `wt remove` record every conflict in
   `.git/unison/conflicts/<id>/`, with a copy of the hub and worktree versions, and keep the same id
   while the conflict stays open; a replica that changes adds a new snapshot. An entry closes by

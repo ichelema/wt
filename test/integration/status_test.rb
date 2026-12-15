@@ -539,7 +539,7 @@ class StatusTest < Minitest::Test
     assert_equal 1, out.lines.size
     document = JSON.parse(out)
 
-    assert_equal({"ok" => false, "code" => 10, "message" => CONFLICT, "errors" => []},
+    assert_equal({"ok" => false, "code" => 10, "message" => CONFLICT, "errors" => [], "leftovers" => []},
       document.except("pairs", "unregistered", "missing"))
     last = {"time" => results.fetch(id)["time"], "outcome" => "ok", "conflicts" => [], "errors" => []}
 

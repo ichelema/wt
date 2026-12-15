@@ -203,4 +203,84 @@ class HostilePathsTest < Minitest::Test
       [hostile.main, tree].each { assert_empty Dir.glob("**/.unison.*", File::FNM_DOTMATCH, base: it), it }
     end
   end
+
+  # The leftovers of an interrupted merge that a test plants in the hub: one whose name is not
+  # UTF-8, inside a shared directory, and one next to a shared file, which wt checks with Git.
+  LEFTOVERS = {"memory/.unison.merge1-caf\xE9.md".b => "hub\n", ".unison.merge1-CLAUDE.md".b => "rules\n"}.freeze
+
+  # The folders in .git/unison/state/merge-leftovers/ of +main+, with the root and the path of their
+  # metadata as bytes and the content of the leftover.
+  def moved_leftovers(main)
+    Dir.glob(File.join(main, ".git", "unison", "state", "merge-leftovers", "*")).map do |folder|
+      data = JSON.parse(File.read(File.join(folder, "metadata.json")))
+      [data["root"].unpack1("m0"), data["path"].unpack1("m0"), File.binread(File.join(folder, "file"))]
+    end
+  end
+
+  # ICH-741: the leftovers of the hub leave it before Unison runs, whatever bytes the paths hold, and
+  # reach no worktree. Where wt refuses to run Unison they stay where they are.
+  HostilePaths::NAMES.each do |name|
+    define_method(:"test_leftovers_in_the_#{name}_case") do
+      hostile = hostile_case(name)
+      assert_equal 0, wt("init", dir: hostile.main).first
+      write_file(hostile.main, "memory/a.md", "a\n")
+      LEFTOVERS.each { |path, content| write_file(hostile.main.b, path, content) }
+      refusal = hostile.refusal || hostile.unison_refusal
+      if refusal
+        code, out, err = wt_in(hostile, "sync")
+
+        refute_match BACKTRACE, err
+        assert_equal [20, ""], [code, out]
+        assert_match(/\Awt: .*#{Regexp.escape(refusal)}.*\n\z/, err)
+        LEFTOVERS.each { |path, content| assert_equal content, File.binread(File.join(hostile.main.b, path)) }
+        assert_empty moved_leftovers(hostile.main)
+        next
+      end
+
+      tree = (hostile.dir == hostile.main) ? add_worktree(hostile.main, File.join(sandbox, "linked"), "--detach") : hostile.dir
+
+      code, out, err = wt_in(hostile, "sync")
+
+      refute_match BACKTRACE, err
+      assert_equal [0, ""], [code, err], out
+      LEFTOVERS.each_key do |path|
+        assert_match(/^\[LEFTOVER\] #{Regexp.escape(hostile.main.b)}: #{Regexp.escape(path)} moved to /n, out.b)
+        refute_path_exists File.join(hostile.main.b, path)
+      end
+      assert_equal LEFTOVERS.map { |path, content| [hostile.main.b, path, content.b] }.sort, moved_leftovers(hostile.main).sort
+      assert_equal "a\n", File.read(File.join(tree, "memory/a.md"))
+      [hostile.main, tree].each { assert_empty Dir.glob("**/.unison.*", File::FNM_DOTMATCH, base: it), it }
+
+      # The JSON text is UTF-8: a byte that is not becomes U+FFFD, as for every path of wt.
+      write_file(hostile.main, "memory/.unison.merge2-a.md", "tree\n")
+      code, out, err = wt("sync", "--json", dir: tree)
+      report = JSON.parse(out.dup.force_encoding(Encoding::UTF_8))
+
+      assert_equal [0, ""], [code, err]
+      assert_equal [[hostile.main.scrub, "memory/.unison.merge2-a.md"]], report["leftovers"].map { it.values_at("root", "path") }
+    end
+  end
+
+  # Git variables that a hook inherits do not reach the check of the siblings: the sibling that the
+  # hub tracks stays, the one that the worktree does not track leaves.
+  def test_leftovers_with_inherited_git_variables
+    main = create_repo
+    assert_equal 0, wt("init", dir: main).first
+    tree = add_worktree(main, File.join(sandbox, "linked"), "--detach")
+    commit_file(main, ".unison.merge1-CLAUDE.md", "tracked\n")
+    write_file(main, "memory/a.md", "a\n")
+    assert_equal 0, wt("sync", dir: tree).first
+    write_file(tree, ".unison.merge1-CLAUDE.md", "tree\n")
+    write_file(main, "memory/.unison.merge1-a.md", "hub\n")
+    git_dir = File.join(main, ".git")
+
+    code, out, err = wt("sync", dir: tree, env: {"GIT_DIR" => git_dir, "GIT_WORK_TREE" => main, "GIT_INDEX_FILE" => File.join(git_dir, "index")})
+
+    assert_equal [0, ""], [code, err], out
+    assert_equal [[main, "memory/.unison.merge1-a.md", "hub\n"], [tree, ".unison.merge1-CLAUDE.md", "tree\n"]].sort,
+      moved_leftovers(main).sort
+    assert_equal "tracked\n", File.read(File.join(main, ".unison.merge1-CLAUDE.md"))
+    refute_path_exists File.join(tree, ".unison.merge1-CLAUDE.md")
+    assert_empty git(main, "status", "--porcelain")
+  end
 end

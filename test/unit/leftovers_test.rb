@@ -1,0 +1,239 @@
+# frozen_string_literal: true
+
+require "test_helper"
+require "json"
+require_relative "../support/git_sandbox"
+
+# The leftovers of an interrupted merge (ICH-741; WT_PLAN.md, section 7), without Unison: what wt
+# finds in a replica, and how it moves it into <state>/state/merge-leftovers/, in a real repository.
+class LeftoversTest < Minitest::Test
+  include GitSandbox
+
+  PATHS = %w[CLAUDE.md handoff.md memory .claude/settings.json].freeze
+  FOLDER = /\A\d{8}T\d{6}Z-\h{8}\z/
+  TIME = /\A\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z\z/
+
+  # File.rename across file systems for the sources below the path that a test sets: the copy of
+  # wt renames its temporary file inside the state, which stays a real rename.
+  module CrossDevice
+    def rename(from, to)
+      below = Thread.current[:wt_test_cross_device]
+      raise Errno::EXDEV, from.to_s if below && from.to_s.b.start_with?(below.b)
+
+      super
+    end
+  end
+  File.singleton_class.prepend(CrossDevice)
+
+  def setup
+    @main = create_repo("repo")
+    @repository = Wt::Repository.discover(@main)
+    @parent = File.join(@main, ".git", "unison", "state", "merge-leftovers")
+  end
+
+  def find(paths = PATHS) = Wt::Leftovers.find(@repository, @main, paths)
+
+  # The leftovers that Leftovers.move yields, in order.
+  def move(paths = PATHS)
+    moved = []
+    Wt::Leftovers.move(@repository, @main, paths) { moved << it }
+    moved
+  end
+
+  def folders = Dir.exist?(@parent) ? Dir.children(@parent).sort.map { File.join(@parent, it) } : []
+
+  def metadata(folder) = JSON.parse(File.read(File.join(folder, "metadata.json")))
+
+  def mode(path) = File.lstat(path).mode & 0o777
+
+  def cross_device
+    Thread.current[:wt_test_cross_device] = File.join(@main, "memory", "")
+    yield
+  ensure
+    Thread.current[:wt_test_cross_device] = nil
+  end
+
+  def test_find_looks_inside_a_shared_directory_without_following_links_or_entering_a_leftover
+    outside = File.join(sandbox, "outside")
+    write_file(outside, ".unison.merge1-out.md", "out\n")
+    write_file(@main, "memory/a.md", "a\n")
+    write_file(@main, "memory/.unison.merge1-a.md", "hub\n")
+    write_file(@main, "memory/.unison.other", "other\n")
+    write_file(@main, "memory/sub/deep/.unison.mergenew1-b.md", "new\n")
+    write_file(@main, "memory/.unison.mergedir/.unison.merge1-inner.md", "inner\n")
+    File.symlink(outside, File.join(@main, "memory/link"))
+    File.symlink("a.md", File.join(@main, "memory/.unison.merge2-link"))
+
+    assert_equal %w[memory/.unison.merge1-a.md memory/.unison.merge2-link memory/.unison.mergedir
+      memory/sub/deep/.unison.mergenew1-b.md], find
+    assert(find.all? { it.encoding == Encoding::BINARY })
+  end
+
+  def test_find_takes_only_the_exact_siblings_of_a_shared_file
+    siblings = Wt::Leftovers::SIBLINGS.map { ".unison.merge#{it}-CLAUDE.md" }
+    siblings.each { write_file(@main, it, "#{it}\n") }
+    write_file(@main, ".unison.mergeX-CLAUDE.md", "not a leftover\n")
+    write_file(@main, ".unison.merge1-CLAUDE.md.bak", "not a leftover\n")
+    write_file(@main, ".unison.merge1-other.md", "not a shared path\n")
+    write_file(@main, "handoff.md", "handoff\n")
+    write_file(@main, ".unison.mergearch-handoff.md", "base\n")
+    write_file(@main, ".claude/.unison.merge2-settings.json", "{}\n")
+    write_file(@main, ".claude/.unison.merge1-other.json", "{}\n")
+
+    assert_equal [*siblings, ".unison.mergearch-handoff.md", ".claude/.unison.merge2-settings.json"], find
+  end
+
+  def test_find_leaves_out_a_sibling_that_git_tracks
+    commit_file(@main, ".unison.merge2-CLAUDE.md", "tracked\n")
+    commit_file(@main, ".claude/.unison.merge1-settings.json", "tracked\n")
+    write_file(@main, ".unison.merge1-CLAUDE.md", "hub\n")
+
+    assert_equal [".unison.merge1-CLAUDE.md"], find
+  end
+
+  def test_find_in_missing_shared_paths_finds_nothing
+    assert_empty find
+    assert_empty find(["memory/missing", "notes/todo.md"])
+  end
+
+  def test_list_moves_nothing
+    write_file(@main, "memory/.unison.merge1-a.md", "hub\n")
+    write_file(@main, ".unison.merge1-CLAUDE.md", "hub\n")
+
+    listed = Wt::Leftovers.list(@repository, @main, PATHS)
+
+    assert_equal [[@main, "memory/.unison.merge1-a.md", nil], [@main, ".unison.merge1-CLAUDE.md", nil]], listed.map { [it.root, it.path, it.moved_to] }
+    assert(listed.all? { it.path.encoding == Encoding::UTF_8 })
+    refute_path_exists File.join(@main, ".git", "unison")
+    assert_path_exists File.join(@main, "memory/.unison.merge1-a.md")
+  end
+
+  def test_move_gives_every_leftover_a_private_folder_with_its_metadata
+    file = write_file(@main, "memory/.unison.merge1-a.md", "hub\n")
+    File.chmod(0o644, file)
+    write_file(@main, "memory/.unison.mergedir/inner.md", "inner\n")
+    File.symlink("a.md", File.join(@main, "memory/.unison.merge2-a.md"))
+    write_file(@main, ".unison.mergearch-CLAUDE.md", "base\n")
+    paths = %w[memory/.unison.merge1-a.md memory/.unison.merge2-a.md memory/.unison.mergedir .unison.mergearch-CLAUDE.md]
+
+    moved = move
+
+    assert_equal paths, moved.map(&:path)
+    assert_equal [@main], moved.map(&:root).uniq
+    assert_equal folders, moved.map(&:moved_to).sort
+    assert_equal 0o700, mode(@parent)
+    moved.each do |leftover|
+      folder = leftover.moved_to
+
+      assert_match FOLDER, File.basename(folder)
+      assert_equal [0o700, 0o600], [mode(folder), mode(File.join(folder, "metadata.json"))]
+      data = metadata(folder)
+
+      assert_equal [1, @main, leftover.path], [data["version"], Wt::Pairs.decode(data["root"]), Wt::Pairs.decode(data["path"])]
+      assert_match TIME, data["time"]
+      assert_equal %w[file metadata.json], Dir.children(folder).sort
+      refute_path_exists File.join(@main, leftover.path)
+    end
+    copy = ->(index) { File.join(moved[index].moved_to, "file") }
+
+    assert_equal ["hub\n", 0o600], [File.read(copy.call(0)), mode(copy.call(0))]
+    assert_equal "a.md", File.readlink(copy.call(1))
+    assert_equal "inner\n", File.read(File.join(copy.call(2), "inner.md"))
+    assert_equal "base\n", File.read(copy.call(3))
+    assert_empty find
+  end
+
+  def test_two_leftovers_with_the_same_name_get_two_folders
+    write_file(@main, "memory/.unison.merge1-a.md", "first\n")
+    first = move
+    write_file(@main, "memory/.unison.merge1-a.md", "second\n")
+    second = move
+
+    assert_equal 2, folders.size
+    assert_equal folders, (first + second).map(&:moved_to).sort
+    assert_equal ["first\n", "second\n"], (first + second).map { File.read(File.join(it.moved_to, "file")) }
+  end
+
+  def test_a_name_that_is_not_utf8_keeps_its_bytes
+    name = "memory/.unison.merge1-caf\xE9.md".b
+    write_file(@main, name, "hub\n")
+
+    moved = move
+
+    assert_equal [name], moved.map { it.path.b }
+    assert_equal Encoding::UTF_8, moved.first.path.encoding
+    assert_equal name, metadata(moved.first.moved_to)["path"].unpack1("m0")
+  end
+
+  # The ones before the failure stay moved and reported; the failure names the path.
+  def test_a_leftover_that_cannot_move_raises_with_its_path
+    write_file(@main, "memory/.unison.merge1-a.md", "hub\n")
+    stuck = write_file(@main, "memory/sub/.unison.merge1-b.md", "stuck\n")
+    File.chmod(0o555, File.dirname(stuck))
+    moved = []
+
+    error = assert_raises(Wt::Error) { Wt::Leftovers.move(@repository, @main, PATHS) { moved << it } }
+
+    assert_match(/\Acannot move the leftover of an interrupted merge #{Regexp.escape(stuck)} out of the replica: Permission denied @ .*; Unison did not run, or it would propagate it\z/,
+      error.message)
+    assert_equal ["memory/.unison.merge1-a.md"], moved.map(&:path)
+    assert_equal "stuck\n", File.read(stuck)
+    # The failed move takes back its folder: only the one of the moved leftover is left.
+    assert_equal moved.map(&:moved_to), folders
+  end
+
+  def test_a_directory_that_cannot_be_read_raises
+    locked = File.join(@main, "memory/locked")
+    FileUtils.mkdir_p(locked)
+    File.chmod(0o000, locked)
+
+    error = assert_raises(Wt::Error) { find }
+
+    assert_match(/\Acannot look for the leftovers of an interrupted merge in #{Regexp.escape(locked)}: Permission denied @ /,
+      error.message)
+  end
+
+  # Across file systems a rename fails with EXDEV: a regular file is copied, then removed.
+  def test_across_file_systems_a_regular_file_is_copied
+    source = write_file(@main, "memory/.unison.merge1-a.md", "hub\n" * 1000)
+
+    moved = cross_device { move }
+
+    target = File.join(moved.first.moved_to, "file")
+
+    assert_equal ["hub\n" * 1000, 0o600], [File.read(target), mode(target)]
+    assert_equal %w[file metadata.json], Dir.children(moved.first.moved_to).sort
+    refute_path_exists source
+  end
+
+  def test_across_file_systems_a_link_is_created_again
+    source = File.join(@main, "memory/.unison.merge2-a.md")
+    FileUtils.mkdir_p(File.dirname(source))
+    File.symlink("../elsewhere/a.md", source)
+
+    moved = cross_device { move }
+
+    assert_equal "../elsewhere/a.md", File.readlink(File.join(moved.first.moved_to, "file"))
+    refute File.symlink?(source)
+  end
+
+  # A FIFO or a directory cannot be copied safely: it stays, and Unison does not run.
+  def test_across_file_systems_anything_else_stays_where_it_is
+    fifo = File.join(@main, "memory/.unison.merge1-fifo")
+    FileUtils.mkdir_p(File.dirname(fifo))
+    File.mkfifo(fifo)
+
+    error = assert_raises(Wt::Error) { cross_device { move } }
+
+    assert_includes error.message, "cannot move the leftover of an interrupted merge #{fifo} out of the replica: "
+    assert_includes error.message, "#{fifo} is not a regular file or a link; Unison did not run, or it would propagate it"
+    assert File.pipe?(fifo)
+    File.delete(fifo)
+    directory = write_file(@main, "memory/.unison.mergedir/inner.md", "inner\n")
+
+    error = assert_raises(Wt::Error) { cross_device { move } }
+
+    assert_includes error.message, "#{File.dirname(directory)} is not a regular file or a link"
+    assert_equal "inner\n", File.read(directory)
+  end
+end

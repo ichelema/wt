@@ -22,7 +22,8 @@ module Wt
     # +errors+ are the messages of what stopped a part of the report: a refusal before Unison, an
     # unreadable results.json, after which +results+ is false: no last result is known. +message+
     # explains a code other than 0.
-    Report = Data.define(:main, :entries, :unregistered, :missing, :errors, :results, :code, :message) do
+    # +leftovers+ are the leftovers of an interrupted merge that the simulation found.
+    Report = Data.define(:main, :entries, :unregistered, :missing, :errors, :results, :code, :message, :leftovers) do
       # SyncReport words the simulated pairs as a simulation.
       def dry_run = true
     end
@@ -143,7 +144,8 @@ module Wt
       elsif code == EXIT_ERROR then "the last synchronization of a pair ended with an error"
       else "the last synchronization of a pair ended with a conflict"
       end
-      Report.new(main: @repository.main_worktree, entries:, unregistered:, missing:, errors:, results:, code:, message:)
+      Report.new(main: @repository.main_worktree, entries:, unregistered:, missing:, errors:, results:, code:, message:,
+        leftovers: live&.leftovers || [])
     end
   end
 end
