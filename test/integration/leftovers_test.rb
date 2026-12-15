@@ -563,7 +563,6 @@ class MergeLeftoversTest < Minitest::Test
     [@main, @tree, third].each { assert_empty unison_files(it), it }
   end
 
-  # Next to a shared file only the exact names of Unison move, and never a file that Git tracks.
   # A shared file with a name of 248 bytes, legal, has no sibling leftover: with the prefix the name
   # would be too long for the file system. Its change on one side propagates, with the merge off too.
   def test_a_shared_file_with_a_long_name_propagates_a_change_on_one_side
@@ -578,6 +577,7 @@ class MergeLeftoversTest < Minitest::Test
     assert_equal "hub, changed\n", read(@tree, long)
   end
 
+  # Next to a shared file only the exact names of Unison move, and never a file that Git tracks.
   def test_the_siblings_of_a_shared_file_move_unless_git_tracks_them
     commit_file(@main, ".unison.merge2-CLAUDE.md", "tracked\n")
     synchronized("CLAUDE.md" => "rules\n", "handoff.md" => "next\n")
