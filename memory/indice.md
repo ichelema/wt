@@ -9,7 +9,7 @@ tema. Leggi questo indice, poi apri solo i file che servono. Le regole d'uso son
 | File | Contenuto |
 |---|---|
 | [decisioni.md](decisioni.md) | Decisioni dell'utente con data e motivo: strategia, merge automatico, Ruby 4, forma dei comandi, lista di default, rifinitura del piano (revisione 4), scelte dei lotti delle fasi 1, 2 e 3, archivi e interruzioni della coppia, preferenze sul modo di spiegare e di lavorare |
-| [ambiente.md](ambiente.md) | Cartella del progetto, versioni installate, Ruby 4.0.7 e default gem, comando della suite, comportamenti di mise, OptionParser, Minitest e dello stdout di Ruby, codifica dei percorsi, Psych, `File#flock`, `Thread.handle_interrupt` e i segnali, strumenti per le prove (tmux, `ls`, `bc`), Unison, Git, reviewer non-Claude, Linear, Hindsight e risoluzione del bank, hook dell'utente |
+| [ambiente.md](ambiente.md) | Cartella del progetto, versioni installate, Ruby 4.0.7 e default gem, comando della suite, comportamenti di mise, OptionParser, Minitest e dello stdout di Ruby, codifica dei percorsi, Psych, `File#flock`, `Thread.handle_interrupt` e i segnali, `ENAMETOOLONG` e `PATH_MAX`, strumenti per le prove (tmux, `ls`, `bc`), Unison, Git, reviewer non-Claude, Linear, Hindsight e risoluzione del bank, hook dell'utente |
 
 ## Fuori da `memory/`
 

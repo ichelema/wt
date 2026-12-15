@@ -151,6 +151,18 @@ controllale di nuovo prima di usarle in una decisione.
   `FileUtils.rm_r` invece solleva `Errno::EACCES` al primo file che non può cancellare e lascia gli
   altri file della cartella; su un percorso che non esiste solleva `Errno::ENOENT` (provato il
   2026-12-14). `Wt::Pairs` cancella la directory di una coppia con `rm_r`, per poter segnalare l'errore.
+- `File.lstat` solleva `Errno::ENAMETOOLONG` in due casi diversi (provato il 2026-12-15 su ext4,
+  `NAME_MAX` 255 e `PATH_MAX` 4096 con il NUL): un componente più lungo di `NAME_MAX`, che nessuna
+  voce può avere, e un percorso assoluto più lungo di `PATH_MAX`, la cui voce può esistere ed è
+  raggiungibile con un percorso relativo. Non leggere l'errore come «voce assente»:
+  `Wt::Leftovers.siblings_of` legge i nomi della cartella con `Dir.children` (review della PR #10).
+  `FileUtils.rm_rf` lascia senza errore le voci oltre `PATH_MAX`: un test che le crea le cancella
+  con un comando avviato con `chdir:` nella loro cartella. RuboCop (`ThreadSafety/DirChdir`)
+  rifiuta `Dir.chdir`: nei test usa `system` o `IO.popen` con `chdir:`.
+- Minitest: due file di test che definiscono la stessa classe la riaprono. Caricati nello stesso
+  processo (`rake`, `red-green.sh` con più file), il secondo sostituisce `setup` e gli helper del
+  primo, e `bin/ptest` lo nasconde quando mette i due file in processi diversi (PR #10). Ogni
+  classe di test ha un nome suo.
 
 ## Unison
 
@@ -193,6 +205,10 @@ controllale di nuovo prima di usarle in una decisione.
   reviewer GPT ha lavorato 5 minuti, poi le sue 12 risposte sono state questo errore, e due
   `SendMessage` non sono serviti. Quando un agente `litellm-bridge` finisce senza report, cerca
   `usage_limit_reached` nel file `<output-file>` della notifica prima di mandargli un messaggio.
+- `git worktree remove` si ferma con «Nome del file troppo lungo» quando il worktree contiene un
+  percorso oltre `PATH_MAX`: il 2026-12-15 il reviewer della PR #10 ne ha creato uno in
+  `.review-tmp/`. Git toglie comunque il worktree dal suo elenco, e la cartella rimasta si cancella
+  con `rm -rf`, che scende con percorsi relativi.
 - `ruby -i -pe` con un errore nello script ha lasciato vuoto `lib/wt/pairs.rb` (2026-12-12):
   cambia il codice con Edit o Write.
 - Strumenti per le prove (controllato il 2026-12-12):

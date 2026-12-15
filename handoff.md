@@ -1,42 +1,44 @@
 # Handoff — prossima sessione
 
-Aggiornato il 2026-12-14. Questo file dice solo cosa fare nella prossima sessione. Le regole di
+Aggiornato il 2026-12-15. Questo file dice solo cosa fare nella prossima sessione. Le regole di
 lavoro sono in [CLAUDE.md](CLAUDE.md), la specifica in [WT_PLAN.md](WT_PLAN.md), la memoria del
 progetto in [memory/indice.md](memory/indice.md).
 
 ## Stato
 
-- Ultimo merge su `master`: PR #9 (lotto 5a, ICH-739 registro dei conflitti e `wt conflicts`),
-  merge commit `96d0faf`; dopo, solo il record delle metriche (`80199bb`) e la chiusura del lotto.
-  ICH-739 è Done.
+- Ultimo merge su `master`: PR #10 (lotto 5b, ICH-740 helper di merge `wt merge-helper` e ICH-741
+  residui di un merge interrotto), merge commit `9f225f9`; dopo, solo la chiusura del lotto e il
+  record delle metriche. ICH-740 e ICH-741 sono Done.
+- I fix `6d7b247` e `5cc41c3` della review mirata sono entrati senza una seconda review mirata, per
+  scelta dell'utente. Gli script di verify non sono stati rieseguiti dopo i fix delle review: il
+  prossimo verify li ripete tutti.
 - Fase 5 «Conflitti», milestone «5 — Conflitti»:
-  - ICH-740 helper di merge `wt merge-helper` (L), Todo, non più bloccata;
-  - ICH-741 residui `.unison.merge*` di un merge interrotto (S), Todo, bloccata da ICH-740;
-  - ICH-742 `wt resolve` (L), Todo, bloccata da ICH-740;
+  - ICH-742 `wt resolve` (stima 5), Todo, non più bloccata;
   - ICH-744 link simbolico cambiato sui due lati (`symbolic links changed on both sides`) come
-    conflitto (stima 1), Backlog, aperta dalla review della PR #9.
-- Lotti confermati dall'utente: 5b = ICH-740 + ICH-741; 5c = ICH-742; ICH-744 in un lotto suo dopo
-  il 5b (decisione del 2026-12-14); l'ordine fra ICH-744 e il 5c si decide alla chiusura del 5b.
+    conflitto (stima 1), Backlog;
+  - ICH-754 test T26 instabile sotto `bin/ptest` parallelo, Backlog, aperta durante la review
+    della PR #10.
+- Lotti confermati dall'utente: 5c = ICH-742; ICH-744 in un lotto suo dopo il 5b (decisione del
+  2026-12-14). L'ordine fra ICH-744 e il 5c, e il posto di ICH-754, sono da decidere.
 - Nessun lotto in corso: nessun worktree in `.claude/worktrees/`, nessuna PR aperta.
-- Ultima suite, su `master` dopo il merge della PR #9: `mise exec -- bin/ptest --coverage`, 529
-  test, 0 fallimenti, 0 errori, righe 99,1 %, rami 94,3 %; RuboCop pulito.
+- Ultima suite, su `master` dopo il merge della PR #10: `mise exec -- bin/ptest --coverage`, 662
+  test, 0 fallimenti, 0 errori, righe 99,29 %, rami 94,44 %; RuboCop pulito.
 - In Backlog, milestone «6 — Consolidamento MVP»: ICH-703, ICH-704, ICH-723, ICH-732, ICH-738.
-- Hindsight: bank `wt`. Retain del lotto 5a fatto il 2026-12-14 (operazione
-  `61c551dc-ce8b-4fd5-8a8f-3ab12efa04da`).
+- Hindsight: bank `wt`. Retain del lotto 5b fatto il 2026-12-15 (operazione
+  `3f3f941a-9c8b-4b45-8e72-e2d2c0b746f9`).
 
 ## Prossimo passo
 
 1. Se non li hai già fatti, esegui i passi 1–6 di «Come riprendere il lavoro» in
-   [CLAUDE.md](CLAUDE.md). Il lotto 5b è nuovo: fai il recall in Hindsight con una query su
-   ICH-740, ICH-741, `wt merge-helper`, preferenza `merge`, `CURRENTARCHOPT`, `git merge-file`,
-   residui `.unison.merge*`, registro dei conflitti.
-2. Esegui il passo 0 del lotto 5b: spiega ICH-740 e ICH-741 (regola «Passo 0» di `CLAUDE.md`).
-   Il registro dei conflitti esiste già: l'helper vi salva la base e il candidato
-   (`ConflictRegistry`, `lib/wt/conflict_registry.rb`); oggi ogni riga `failed:` è un errore con 20.
-3. Poi proponi il passo 1:
+   [CLAUDE.md](CLAUDE.md).
+2. Chiedi all'utente le decisioni della sezione sotto. Il lotto scelto è nuovo: fai il recall in
+   Hindsight con una query sulle sue issue (per il 5c: ICH-742, `wt resolve`, registro dei
+   conflitti, candidato del merge, `ConflictRegistry`).
+3. Esegui il passo 0 del lotto scelto (regola «Passo 0» di `CLAUDE.md`), poi proponi il passo 1,
+   per esempio:
 
    ```text
-   /trinity:workflow:1_create-worktree master ICH-740 ICH-741
+   /trinity:workflow:1_create-worktree master ICH-742
    ```
 
 4. Da riportare all'utente quando si propongono le issue della fase 6: un worktree con un branch
@@ -47,4 +49,7 @@ progetto in [memory/indice.md](memory/indice.md).
 
 ## Decisioni che servono all'utente
 
-Nessuna.
+- Ordine dei prossimi lotti della fase 5: prima ICH-744 (link simbolici, stima 1) o prima il 5c
+  (ICH-742 `wt resolve`, stima 5)?
+- Dove va ICH-754 (test T26 instabile): nello stesso lotto di ICH-744, in un lotto suo, o nella
+  fase 6?
