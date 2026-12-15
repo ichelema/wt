@@ -24,11 +24,19 @@ module Wt
     PREFERENCES = ["-ui", "text", "-auto", "-batch", "-dumbtty", "-fastcheck", "false",
       "-backuplocation", "central", "-backupcurrent", "Name *", "-backup", "Name *"].freeze
 
+    # Unison writes .unison.mergenewarch-<name> next to the file, 21 bytes more than its name: with
+    # NAME_MAX 255 a longer name fails before the helper runs (section 14, E45). The merge takes the
+    # names up to this many bytes; a longer one changed on both sides is a normal conflict (decision
+    # of the user of 2026-12-15).
+    MERGE_NAME_MAX = 234
+
     # The merge preference (section 5). Unison runs the command with a shell and replaces its keywords
     # also inside the values it already put in: only PATH, the last one, arrives whole (section 14,
     # E44). So the template holds PATH alone, and the program comes from the environment, which
-    # Unison does not rewrite. No name in it contains a keyword of Unison.
-    MERGE = ["-merge", 'Name * -> "$WT_RUBY" -I "$WT_LIB" "$WT_EXE" merge-helper PATH'].freeze
+    # Unison does not rewrite. No name in it contains a keyword of Unison. The pattern is a POSIX
+    # regular expression on bytes, without ".", which a line break in a name would not match (E45).
+    MERGE = ["-merge", "Regex ([^/]*/)*[^/]{1,#{MERGE_NAME_MAX}} -> " \
+                       '"$WT_RUBY" -I "$WT_LIB" "$WT_EXE" merge-helper PATH'].freeze
 
     # The Ruby, lib/ and exe/wt of this copy of wt: the helper runs the same code. A RUBYOPT or a
     # RUBYLIB of the user (bundler/setup of another project) would make it fail at start.

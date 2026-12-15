@@ -210,11 +210,14 @@ class MergeTest < Minitest::Test
     assert_no_leftovers
   end
 
-  # E45: Unison writes .unison.mergenewarch-<name> next to the file, 21 bytes more than its name. With
-  # NAME_MAX 255 the helper merges a name of 234 bytes; from 235 bytes Unison stops before it, with
-  # the replicas intact: an error of the pair (20) without an entry in the registry.
-  def test_a_name_longer_than_234_bytes_is_an_error_without_a_merge
-    skip "NAME_MAX of the sandbox is not 255" unless IO.popen(["getconf", "NAME_MAX", sandbox], &:read).strip == "255"
+  # The names of 234 and 235 bytes below need NAME_MAX 255 or more: the merge of the first one too.
+  def long_names?(dir = sandbox) = IO.popen(["getconf", "NAME_MAX", dir], &:read).to_i >= 255
+
+  # E45: Unison writes .unison.mergenewarch-<name> next to the file, 21 bytes more than its name. The
+  # merge takes names up to 234 bytes (decision of the user of 2026-12-15): a longer name changed on
+  # both sides gets no merge and is a normal conflict, with its entry, in the simulation too.
+  def test_a_name_longer_than_234_bytes_gets_no_merge_and_is_a_conflict
+    skip "NAME_MAX of the sandbox is below 255" unless long_names?
 
     fits = "memory/#{"m" * 234}"
     long = "memory/#{"n" * 235}"
@@ -222,17 +225,39 @@ class MergeTest < Minitest::Test
     diverge(fits)
     diverge(long)
 
+    code, out, err = sync("--dry-run")
+
+    assert_equal [10, CONFLICT_MESSAGE], [code, err], out
+    assert_equal ["[CONFLICT] #{@tree}: #{long} (contents changed on both sides)", "[PENDING] #{@tree}: merge #{fits}"],
+      out.lines(chomp: true).sort
     code, out, err = sync
 
-    assert_equal [20, "wt: synchronization failed\n"], [code, err], out
+    assert_equal [10, CONFLICT_MESSAGE], [code, err], out
     assert_merged(fits)
-    error = out.lines(chomp: true).grep(/\A\[ERROR\] /)
+    data = assert_conflict(out, long, "contents changed on both sides")
 
-    assert_equal 1, error.size, out
-    assert error.first.start_with?("[ERROR] #{@tree}: #{long}: Error in querying file information: File name too long "), out
+    refute data["snapshots"].last.key?("candidate")
+    refute_includes out, "[ERROR]"
     assert_equal [lines(0 => "hub\n"), lines(8 => "worktree\n")], [read(@main, long), read(@tree, long)]
-    assert_empty conflict_entries
     assert_no_leftovers
+  end
+
+  # Without a base too: the union of wt attach, with a version of its own in the worktree, is a
+  # conflict with its entry, never 20 (criterion of ICH-740).
+  def test_a_long_name_in_the_union_of_wt_attach_is_a_conflict
+    skip "NAME_MAX of the sandbox is below 255" unless long_names?
+
+    long = "memory/#{"n" * 235}"
+    third = tree("third")
+    write_file(@main, long, lines(0 => "hub\n"))
+    write_file(third, long, lines(8 => "worktree\n"))
+
+    code, out, err = wt("attach", dir: third)
+
+    assert_equal [10, CONFLICT_MESSAGE], [code, err], out
+    refute assert_conflict(out, long, "contents changed on both sides", third)["snapshots"].last.key?("candidate")
+    assert_equal [lines(0 => "hub\n"), lines(8 => "worktree\n")], [read(@main, long), read(third, long)]
+    assert_no_leftovers(@main, third)
   end
 
   # T31: Unison exits with 2 for both: only the record of the helper makes a failed path a conflict.

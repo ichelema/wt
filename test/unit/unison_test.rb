@@ -228,7 +228,7 @@ class UnisonUnitTest < Minitest::Test
     command, env = runner.calls.first
     lib = File.expand_path("../../lib", __dir__)
 
-    assert_equal ["-merge", 'Name * -> "$WT_RUBY" -I "$WT_LIB" "$WT_EXE" merge-helper PATH'], command.last(2)
+    assert_equal ["-merge", 'Regex ([^/]*/)*[^/]{1,234} -> "$WT_RUBY" -I "$WT_LIB" "$WT_EXE" merge-helper PATH'], command.last(2)
     assert_equal 1, command.count("-merge")
     assert_equal({"UNISON" => @pair, "UNISONBACKUPDIR" => File.join(@pair, "backup"), "UNISONLOCALHOSTNAME" => "wt",
                   "WT_RUBY" => RbConfig.ruby, "WT_LIB" => lib, "WT_EXE" => File.expand_path("../../exe/wt", __dir__),

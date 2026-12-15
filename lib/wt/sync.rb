@@ -494,9 +494,11 @@ module Wt
     end
 
     # A simulation runs without the merge helper: a regular file changed on both sides is a merge
-    # that wt sync will try, not a pending conflict (decision of the user of 2026-12-15).
+    # that wt sync will try, not a pending conflict (decision of the user of 2026-12-15). A name
+    # longer than the merge takes stays a conflict, as in wt sync.
     def merge_pending?(pair, path, reason)
       return false unless @dry_run && @config.auto_merge_text && reason == "contents changed on both sides"
+      return false if File.basename(path.b).bytesize > Unison::MERGE_NAME_MAX
 
       [main, pair.worktree].all? { entry(it, path)&.file? }
     end
