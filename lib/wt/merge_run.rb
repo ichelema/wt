@@ -57,11 +57,10 @@ module Wt
 
           run = new(File.join(dir, name))
           begin
-            run.wait(timeout)
+            run.locked(timeout) { FileUtils.rm_rf(run.dir) }
           rescue SystemCallError
             next
           end
-          FileUtils.rm_rf(run.dir)
         end
       end
     end
@@ -90,17 +89,26 @@ module Wt
     # Waits for the helpers of the run, up to +timeout+ seconds, then removes the run. A run that
     # stays is an error: rm_rf would leave it without a word.
     def close(timeout:)
-      wait(timeout)
-      FileUtils.rm_r(dir)
+      locked(timeout) { FileUtils.rm_r(dir) }
     rescue Errno::ENOENT
       # Already gone.
     rescue SystemCallError => e
       raise Error, "cannot remove #{dir}: #{e.message}"
     end
 
-    # Waits until no helper holds the lock of the run, up to +timeout+ seconds.
-    def wait(timeout)
-      File.open(File.join(dir, LOCK), File::RDONLY) do |lock|
+    # Runs the block once no helper holds the lock of the run, waiting up to +timeout+ seconds, and
+    # holds the exclusive lock while it runs. A helper that opened the lock earlier and takes its
+    # shared flock only after the block finds the lock no longer at its path (MergeHelper), so the
+    # run is removed under the lock: released before, the helper would get its flock and write NEW
+    # after wt is gone.
+    def locked(timeout)
+      lock = begin
+        File.open(File.join(dir, LOCK), File::RDONLY)
+      rescue Errno::ENOENT
+        # A run without its lock: a wt killed while it created the run, before any helper.
+        return yield
+      end
+      begin
         deadline = Process.clock_gettime(Process::CLOCK_MONOTONIC) + timeout
         until lock.flock(File::LOCK_EX | File::LOCK_NB)
           if Process.clock_gettime(Process::CLOCK_MONOTONIC) >= deadline
@@ -110,9 +118,10 @@ module Wt
 
           sleep POLL_SECONDS
         end
+        yield
+      ensure
+        lock.close
       end
-    rescue Errno::ENOENT
-      # A run without its lock: a wt killed while it created the run, before any helper.
     end
 
     private

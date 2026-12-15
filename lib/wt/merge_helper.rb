@@ -47,9 +47,12 @@ module Wt
       raise UsageError, "usage: wt merge-helper <path>" unless args.size == 1
 
       run_dir, hub = context
-      # The shared flock tells wt that this helper still runs: wt removes the run only after it.
-      File.open(File.join(run_dir, MergeRun::LOCK), File::RDONLY) do |lock|
-        raise Error, OUTSIDE unless lock.flock(File::LOCK_SH | File::LOCK_NB)
+      # The shared flock tells wt that this helper still runs: wt removes the run only after it, and
+      # under its exclusive lock. A flock taken after that removal holds a lock that is no longer at
+      # its path: the run is over, and the helper must write nothing (MergeRun#locked).
+      path = File.join(run_dir, MergeRun::LOCK)
+      File.open(path, File::RDONLY) do |lock|
+        raise Error, OUTSIDE unless lock.flock(File::LOCK_SH | File::LOCK_NB) && same_file?(lock, path)
 
         merge(run_dir, hub, args.first.b)
       end
@@ -67,6 +70,9 @@ module Wt
       @output.error(error.message)
       error.exit_code
     end
+
+    # Whether the open +file+ is still the one at +path+. A missing path raises ENOENT: outside a run.
+    def same_file?(file, path) = File.stat(path).then { [it.dev, it.ino] } == file.stat.then { [it.dev, it.ino] }
 
     # The run and the hub that wt passes in the environment of Unison.
     def context

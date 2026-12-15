@@ -8,6 +8,20 @@ require "tmpdir"
 # The folder of one run of Unison with the merge helper, pairs/<id>/merge-<hex>/ (ICH-740;
 # WT_PLAN.md, section 5): its records, and its removal once no helper holds its lock.
 class MergeRunTest < Minitest::Test
+  # Records whether another descriptor could take the shared flock of the run while FileUtils
+  # removed it: Thread.current[:wt_test_removed_under] names the lock to try.
+  module RemovalProbe
+    def rm_r(list, **)
+      lock = Thread.current[:wt_test_removed_under]
+      if lock
+        Thread.current[:wt_test_shared_free] = File.open(lock) { it.flock(File::LOCK_SH | File::LOCK_NB) }
+        Thread.current[:wt_test_removed_under] = nil
+      end
+      super
+    end
+  end
+  FileUtils.singleton_class.prepend(RemovalProbe)
+
   def setup
     @dir = File.realpath(Dir.mktmpdir("wt-merge-run"))
     @pairs = File.join(@dir, "pairs")
@@ -222,5 +236,18 @@ class MergeRunTest < Minitest::Test
 
     assert_includes error.message, "cannot remove #{run.dir}: Permission denied"
     assert_path_exists run.dir
+  end
+
+  # A helper that takes its shared flock between the wait and the removal would merge in a run that
+  # is gone: wt removes the run while it holds the exclusive flock.
+  def test_close_removes_the_run_under_the_exclusive_lock
+    run = Wt::MergeRun.open(@pair)
+    Thread.current[:wt_test_removed_under] = lock(run)
+    run.close(timeout: 0)
+
+    refute_path_exists run.dir
+    refute Thread.current[:wt_test_shared_free], "a helper could take the shared flock while wt removed the run"
+  ensure
+    Thread.current[:wt_test_removed_under] = Thread.current[:wt_test_shared_free] = nil
   end
 end

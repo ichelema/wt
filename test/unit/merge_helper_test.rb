@@ -9,6 +9,28 @@ require "tmpdir"
 # Unison leaves next to the file in the hub, a run of wt with its lock, and the real git merge-file.
 # The helpers that Unison starts in the integration tests are not measured by the coverage.
 class MergeHelperTest < Minitest::Test
+  # The run of wt ends right after the helper opened its lock: Thread.current[:wt_test_run_ends]
+  # names the lock, and the removal of the run takes it away as soon as the helper holds the open
+  # file, while the folder of the run is still there.
+  module RunEnds
+    def open(path, *rest, **options, &block)
+      lock = Thread.current[:wt_test_run_ends]
+      return super unless lock && path.to_s == lock
+
+      Thread.current[:wt_test_run_ends] = nil
+      file = super(path, *rest, **options, &nil)
+      File.unlink(lock)
+      return file unless block
+
+      begin
+        yield file
+      ensure
+        file.close
+      end
+    end
+  end
+  File.singleton_class.prepend(RunEnds)
+
   OUTSIDE = "wt: wt merge-helper runs only inside wt sync\n"
   PATH = "memory/a.md"
 
@@ -364,5 +386,18 @@ class MergeHelperTest < Minitest::Test
 
     assert_equal 0, helper(PATH, runner:)
     assert held, "the exclusive flock was free while the helper ran"
+  end
+
+  # A helper that opened the lock before wt removed the run gets its shared flock on a lock that is
+  # no longer at its path: the run is over, and it writes nothing, not even NEW in the hub.
+  def test_a_helper_whose_run_ended_before_its_flock_writes_nothing
+    unison_copies(hub: lines(0, "hub\n"), worktree: lines(8, "worktree\n"), base: lines)
+    Thread.current[:wt_test_run_ends] = File.join(@run.dir, Wt::MergeRun::LOCK)
+
+    assert_equal [20, OUTSIDE], [helper(PATH), @stderr.string]
+    refute_path_exists new_file
+    assert_empty Dir.children(@run.dir)
+  ensure
+    Thread.current[:wt_test_run_ends] = nil
   end
 end
