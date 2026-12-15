@@ -70,6 +70,9 @@ module Wt
     end
 
     def run(argv)
+      # Unison runs the merge helper with a path, which no option parser may read (WT_PLAN.md, section 5).
+      return MergeHelper.new(output: @output).run(argv.drop(1)) if argv.first == "merge-helper"
+
       # OptionParser matches arguments with UTF-8 regexps and raises ArgumentError on invalid bytes.
       # Binary strings keep the bytes, which are legal in Linux file names.
       args = argv.map { it.valid_encoding? ? it : it.b }

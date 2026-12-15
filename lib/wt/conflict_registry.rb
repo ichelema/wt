@@ -65,17 +65,20 @@ module Wt
 
     # Records the run of Unison of +pair+ over +paths+: +conflicts+ and +errors+ as Sync gathers them,
     # [path, reason]. The run must be one whose output names every path it skipped or failed: only
-    # then a path that it does not name is no longer in conflict. Returns the ids, in the order of
-    # +conflicts+ (nil where a new entry could not be written), and the errors of the writes as [path, message].
-    def update(pair, conflicts:, errors:, paths:)
+    # then a path that it does not name is no longer in conflict. +records+ holds the records of the
+    # merge helper by path as bytes (MergeRun::Record), with the copies of the base and of the
+    # candidate. Returns the ids, in the order of +conflicts+ (nil where a new entry could not be
+    # written), and the errors of the writes as [path, message].
+    def update(pair, conflicts:, errors:, paths:, records: {})
       valid = entries.first
       clean_leftovers(valid.map(&:id))
       failures = []
       open = valid.select { it.pair == pair.id && it.status == "open" }
       ids = conflicts.map do |path, reason|
         entry = open.find { same?(it.path, path) }
+        merge = records[path.b]
         begin
-          record(pair, path, reason, entry)
+          record(pair, path, reason, entry, (merge if merge&.conflict?))
         rescue Error, SystemCallError => e
           failures << [path, "cannot record the conflict in #{dir}: #{ConflictRegistry.text(e.message)}"]
           # A failed snapshot leaves the open entry as it was: the conflict is still that entry.
@@ -114,12 +117,12 @@ module Wt
     def same?(path, other) = path.b == other.b
 
     # The id of the entry of the conflict at +path+: +entry+, with a new snapshot when a replica
-    # changed, or a new entry.
-    def record(pair, path, reason, entry)
+    # changed, or a new entry. +merge+ is the record of the merge helper for the path, or nil.
+    def record(pair, path, reason, entry, merge)
       check_path(path)
-      return add_snapshot(entry, pair, path, reason) if entry
+      return add_snapshot(entry, pair, path, reason, merge) if entry
 
-      create(pair, path, reason)
+      create(pair, path, reason, merge)
     end
 
     # Unison prints paths relative to the roots. Anything else is not copied from anywhere.
@@ -131,12 +134,12 @@ module Wt
     end
 
     # A new entry is built in a directory that no reader lists, then renamed to its id.
-    def create(pair, path, reason)
+    def create(pair, path, reason, merge)
       building = File.join(dir, ".new-#{SecureRandom.hex(8)}")
       Dir.mkdir(building, 0o700)
       begin
         Dir.mkdir(File.join(building, "files"), 0o700)
-        snapshot = snapshot(building, pair, path, reason)
+        snapshot = snapshot(building, pair, path, reason, merge)
         # Under the lock no other process adds entries: a name that is free stays free.
         id = loop do
           candidate = "c-#{SecureRandom.hex(4)}"
@@ -145,7 +148,7 @@ module Wt
         write_file(File.join(building, METADATA),
           {"version" => 1, "id" => id, "pair" => pair.id, "worktree" => encode(pair.worktree), "path" => encode(path),
            "kind" => reason, "opened" => snapshot["time"], "status" => "open", "resolved" => nil,
-           "base" => {"available" => false}, "snapshots" => [snapshot]})
+           "base" => {"available" => snapshot.key?("base")}, "snapshots" => [snapshot]})
         File.rename(building, File.join(dir, id))
         id
       ensure
@@ -153,22 +156,39 @@ module Wt
       end
     end
 
-    def add_snapshot(entry, pair, path, reason)
+    # A new snapshot also when the merge helper brings another base or another candidate: a run
+    # without a record changes neither, nor whether the entry has a base.
+    def add_snapshot(entry, pair, path, reason, merge)
       folder = File.join(dir, entry.id)
       metadata = JSON.parse(File.read(File.join(folder, METADATA)))
       last = metadata["snapshots"].last
       current = {"hub" => side_state(@repository.main_worktree, path), "worktree" => side_state(pair.worktree, path)}
-      changed = current.any? { |side, state| key(state) != key(last[side]) }
+      changed = current.any? { |side, state| key(state) != key(last[side]) } ||
+        (merge && merge_key(merge, current) != %w[base candidate].map { last.dig(it, "sha256") })
       return entry.id if !changed && metadata["kind"] == reason
 
       metadata["kind"] = reason
-      metadata["snapshots"] << snapshot(folder, pair, path, reason) if changed
+      if changed
+        snapshot = snapshot(folder, pair, path, reason, merge)
+        metadata["snapshots"] << snapshot
+        metadata["base"] = {"available" => snapshot.key?("base")} if merge
+      end
       write_file(File.join(folder, METADATA), metadata)
       entry.id
     end
 
     # What tells two versions of a side apart: the type, the permissions and the content.
     def key(state) = state.values_at("type", "mode", "sha256")
+
+    # The SHA-256 of the base and of the candidate that a snapshot with +merge+ would keep.
+    def merge_key(merge, sides)
+      [merge.base && Digest::SHA256.file(merge.base).hexdigest,
+        (Digest::SHA256.file(merge.candidate).hexdigest if candidate?(merge, sides))]
+    end
+
+    # The candidate belongs to the snapshot only when the helper merged the versions it holds: a
+    # replica changed after the helper read it would make it the candidate of other versions.
+    def candidate?(merge, sides) = merge.candidate && [merge.hub, merge.worktree] == sides.values_at("hub", "worktree").map { it["sha256"] }
 
     def close(entry)
       path = File.join(dir, entry.id, METADATA)
@@ -177,11 +197,20 @@ module Wt
       write_file(path, metadata)
     end
 
-    # The hub and the worktree at +path+ now, with a copy of every regular file in +folder+/files.
-    def snapshot(folder, pair, path, reason)
-      {"time" => now, "reason" => reason,
-       "hub" => side(folder, @repository.main_worktree, path), "worktree" => side(folder, pair.worktree, path)}
+    # The hub and the worktree at +path+ now, with a copy of every regular file in +folder+/files,
+    # and the base and the candidate of the merge helper when +merge+ has them.
+    def snapshot(folder, pair, path, reason, merge = nil)
+      snapshot = {"time" => now, "reason" => reason,
+                  "hub" => side(folder, @repository.main_worktree, path), "worktree" => side(folder, pair.worktree, path)}
+      return snapshot unless merge
+
+      snapshot["base"] = keep(folder, merge.base) if merge.base
+      snapshot["candidate"] = keep(folder, merge.candidate) if candidate?(merge, snapshot)
+      snapshot
     end
+
+    # Copies a file of the run of the merge helper into +folder+/files: {"size", "sha256"}.
+    def keep(folder, file) = File.open(file, File::RDONLY | File::NOFOLLOW) { copy(folder, it) }
 
     # The state of +path+ in the replica at +root+, copied when it is a regular file. The SHA-256 of a
     # file is the one of the copy, so that it describes the bytes kept.

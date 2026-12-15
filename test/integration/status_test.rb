@@ -129,7 +129,10 @@ class StatusTest < Minitest::Test
     write_file(first, "memory/b.md", "b, first\n")
     File.delete(File.join(first, "memory/c.md"))
     write_file(@main, "memory/a.md", "a, hub\n")
-    write_file(second, "memory/a.md", "a, second\n")
+    File.delete(File.join(second, "memory/a.md"))
+    # The same line changed on both sides: the simulation shows a merge, which wt sync finds in conflict.
+    write_file(@main, "memory/keep.md", "keep, hub\n")
+    write_file(second, "memory/keep.md", "keep, second\n")
     replicas = [@main, first, second, third]
     unchanged = -> { [replicas.map { shared(it) }, state, replicas.map { git(it, "status", "--porcelain") }] }
     before = unchanged.call
@@ -142,9 +145,10 @@ class StatusTest < Minitest::Test
     end
     out = runs.first[1]
 
-    assert_includes out, "[CONFLICT] #{second}: memory/a.md (contents changed on both sides)\n"
+    assert_includes out, "[CONFLICT] #{second}: memory/a.md (conflicting updates)\n"
+    assert_includes out, "[PENDING] #{second}: merge memory/keep.md\n"
     assert_includes out, "[UNREGISTERED] #{third}: its shared files differ from the hub: memory/mine.md\n"
-    assert_equal ["create memory/h.md", "delete memory/c.md", "update memory/a.md", "update memory/b.md"],
+    assert_equal ["create memory/h.md", "delete memory/c.md", "update memory/a.md", "update memory/b.md", "update memory/keep.md"],
       out.lines(chomp: true).grep(/\A\[PENDING\] #{Regexp.escape(first)}: /).map { it.split(": ", 2).last }.sort
     assert_equal before, unchanged.call
     refute_path_exists tmp
@@ -159,7 +163,9 @@ class StatusTest < Minitest::Test
     end
 
     assert_equal pending_paths(runs.first[1]).uniq.sort, changed.uniq.sort
-    assert_equal ["a, hub\n", "a, second\n"], [@main, second].map { File.read(File.join(it, "memory/a.md")) }
+    assert_equal "a, hub\n", File.read(File.join(@main, "memory/a.md"))
+    refute_path_exists File.join(second, "memory/a.md")
+    assert_equal ["keep, hub\n", "keep, second\n"], [@main, second].map { File.read(File.join(it, "memory/keep.md")) }
     assert_equal contents_before[third], contents(third)
   end
 
@@ -187,22 +193,63 @@ class StatusTest < Minitest::Test
     code, out, err = status
 
     assert_equal [10, "wt: #{LAST_CONFLICT}\n"], [code, err]
-    assert_equal [last_line(tree, "conflict"), "[LAST CONFLICT] #{tree}: memory/a.md (contents changed on both sides)",
+    assert_equal [last_line(tree, "conflict"), "[LAST CONFLICT] #{tree}: memory/a.md (merge conflict)",
       "[OK] #{tree}: nothing to synchronize"], out.lines(chomp: true)
   end
 
   def test_a_conflict_found_only_by_the_simulation_exits_with_10
     tree = trees("tree").first
     synchronized("memory/a.md" => "a\n", "memory/b.md" => "b\n")
+    # A delete/modify: with auto_merge_text a change of contents on both sides is a merge, not a conflict.
     write_file(@main, "memory/a.md", "a, hub\n")
-    write_file(tree, "memory/a.md", "a, worktree\n")
+    File.delete(File.join(tree, "memory/a.md"))
     write_file(tree, "memory/b.md", "b, worktree\n")
 
     code, out, err = status
 
     assert_equal [10, "wt: #{CONFLICT}\n"], [code, err]
-    assert_equal [last_line(tree, "ok"), "[CONFLICT] #{tree}: memory/a.md (contents changed on both sides)",
+    assert_equal [last_line(tree, "ok"), "[CONFLICT] #{tree}: memory/a.md (conflicting updates)",
       "[PENDING] #{tree}: update memory/b.md"], out.lines(chomp: true)
+  end
+
+  # With auto_merge_text a regular file changed on both sides is a merge that wt sync will try: the
+  # simulation never runs the merge helper, so it cannot tell a clean merge from a conflict, and
+  # shows a merge also when the same line changed (decision of the user of 2026-12-15).
+  def test_a_file_changed_on_both_sides_is_a_pending_merge
+    tree = trees("tree").first
+    configure(auto_merge_text: true)
+    lines = %w[one two three four five].map { "#{it}\n" }
+    synchronized("memory/a.md" => lines.join)
+    write_file(@main, "memory/a.md", ["one, hub\n", *lines.drop(1)].join)
+    write_file(tree, "memory/a.md", [*lines.take(4), "five, worktree\n"].join)
+    simulated = lambda do
+      code, out, err = status
+
+      assert_equal [0, ""], [code, err]
+      assert_equal [last_line(tree, "ok"), "[PENDING] #{tree}: merge memory/a.md"], out.lines(chomp: true)
+      assert_equal [0, "[PENDING] #{tree}: merge memory/a.md\n", ""], wt("sync", "--dry-run", dir: tree)
+      assert_empty Dir.glob(File.join(@state, "pairs", "*", "merge-*"))
+      assert_empty Dir.children(conflicts_dir)
+    end
+
+    simulated.call
+    code, out, err = wt("sync", dir: tree)
+
+    assert_equal [0, ""], [code, err], out
+    merged = ["one, hub\n", *lines[1, 3], "five, worktree\n"].join
+
+    assert_equal [merged, merged], [@main, tree].map { File.read(File.join(it, "memory/a.md")) }
+    assert_empty Dir.children(conflicts_dir)
+
+    write_file(@main, "memory/a.md", "one, hub again\n")
+    write_file(tree, "memory/a.md", "one, worktree again\n")
+    simulated.call
+    code, out, err = wt("sync", dir: tree)
+
+    assert_equal [10, "wt: #{CONFLICT}\n"], [code, err]
+    assert_equal ["[CONFLICT] #{tree}: memory/a.md (merge conflict)", "  id: #{conflict_id("memory/a.md")}",
+      "[PARTIAL] #{tree}: other non-conflicting paths synchronized"], out.lines(chomp: true)
+    assert_equal ["one, hub again\n", "one, worktree again\n"], [@main, tree].map { File.read(File.join(it, "memory/a.md")) }
   end
 
   # T19: archives changed by hand stop the pair before Unison, in the simulation too.
@@ -329,7 +376,7 @@ class StatusTest < Minitest::Test
     assert_equal [last_line(kept, "ok"), "[OK] #{kept}: nothing to synchronize",
       "[MISSING] #{gone}: pair #{ids[0]} has no usable worktree (removed, prunable or created again); " \
       "last result #{results.fetch(ids[0])["time"]} conflict; the next wt sync deletes it",
-      "[LAST CONFLICT] #{gone}: memory/a.md (contents changed on both sides)",
+      "[LAST CONFLICT] #{gone}: memory/a.md (merge conflict)",
       "[MISSING] #{pruned}: pair #{ids[1]} has no usable worktree (removed, prunable or created again); " \
       "last result #{results.fetch(ids[1])["time"]} ok",
       "[MISSING] #{never}: missing or prunable worktree, not registered"], out.lines(chomp: true)
@@ -347,9 +394,10 @@ class StatusTest < Minitest::Test
 
   def test_worktree_limits_the_report_and_the_code_to_one_pair
     first, second = trees("first", "second")
-    synchronized
+    # memory/keep.md stays, or the deletion would empty memory/ and stop on confirmbigdel (E30).
+    synchronized("memory/a.md" => "a\n", "memory/keep.md" => "keep\n")
     write_file(@main, "memory/a.md", "a, hub\n")
-    write_file(second, "memory/a.md", "a, second\n")
+    File.delete(File.join(second, "memory/a.md"))
     expected = [last_line(first, "ok"), "[PENDING] #{first}: update memory/a.md"]
 
     [first, "../first", "#{first}/"].each do |argument|
@@ -366,7 +414,7 @@ class StatusTest < Minitest::Test
     code, out, err = status("--worktree", second)
 
     assert_equal [10, "wt: #{CONFLICT}\n"], [code, err]
-    assert_equal [last_line(second, "ok"), "[CONFLICT] #{second}: memory/a.md (contents changed on both sides)"],
+    assert_equal [last_line(second, "ok"), "[CONFLICT] #{second}: memory/a.md (conflicting updates)"],
       out.lines(chomp: true)
   end
 
@@ -388,7 +436,7 @@ class StatusTest < Minitest::Test
     assert_equal [0, ""], [code, err]
     assert_equal ["[MISSING] #{gone}: pair #{id} has no usable worktree (removed, prunable or created again); " \
                   "last result #{results.fetch(id)["time"]} conflict; the next wt sync deletes it",
-      "[LAST CONFLICT] #{gone}: memory/a.md (contents changed on both sides)"], out.lines(chomp: true)
+      "[LAST CONFLICT] #{gone}: memory/a.md (merge conflict)"], out.lines(chomp: true)
   end
 
   # The registry and Git hold real paths, also for a worktree whose directory is gone (section 14,
@@ -478,7 +526,7 @@ class StatusTest < Minitest::Test
     synchronized("memory/a.md" => "a\n", "memory/b.md" => "b\n")
     id = pair_id(first)
     write_file(@main, "memory/a.md", "a, hub\n")
-    write_file(first, "memory/a.md", "a, first\n")
+    File.delete(File.join(first, "memory/a.md"))
     write_file(first, "memory/b.md", "b, first\n")
     gone_id = pair_id(second)
     git(@main, "worktree", "remove", "--force", second)
@@ -491,7 +539,7 @@ class StatusTest < Minitest::Test
     assert_equal 1, out.lines.size
     document = JSON.parse(out)
 
-    assert_equal({"ok" => false, "code" => 10, "message" => CONFLICT, "errors" => []},
+    assert_equal({"ok" => false, "code" => 10, "message" => CONFLICT, "errors" => [], "leftovers" => []},
       document.except("pairs", "unregistered", "missing"))
     last = {"time" => results.fetch(id)["time"], "outcome" => "ok", "conflicts" => [], "errors" => []}
 
@@ -501,7 +549,7 @@ class StatusTest < Minitest::Test
                    "conflicts" => [], "errors" => []},
       {"worktree" => first, "id" => id, "last" => last, "would_register" => false, "outcome" => "conflict",
        "pending" => [{"path" => "memory/b.md", "change" => "update"}],
-       "conflicts" => [{"path" => "memory/a.md", "reason" => "contents changed on both sides", "id" => nil}],
+       "conflicts" => [{"path" => "memory/a.md", "reason" => "conflicting updates", "id" => nil}],
        "errors" => []}], document["pairs"].sort_by { it["worktree"] }
     assert_equal [{"worktree" => different, "paths" => ["memory/mine.md"], "permissions" => [],
                    "action" => "wt attach #{Shellwords.escape(different)}"}], document["unregistered"]
@@ -523,7 +571,7 @@ class StatusTest < Minitest::Test
 
     assert_equal 10, code
     assert_equal({"time" => results.fetch(id)["time"], "outcome" => "conflict",
-                   "conflicts" => [{"path" => "memory/a.md", "reason" => "contents changed on both sides"}],
+                   "conflicts" => [{"path" => "memory/a.md", "reason" => "merge conflict"}],
                    "errors" => []}, last)
 
     git(tree, "init", "-q", "memory/tool")
@@ -592,8 +640,9 @@ class StatusTest < Minitest::Test
 
     assert_equal [0, "", ""], status("--quiet")
 
+    # A delete/modify, which the simulation still finds in conflict: a merge would be a pending change.
     write_file(@main, "memory/a.md", "a, hub\n")
-    write_file(first, "memory/a.md", "a, first\n")
+    File.delete(File.join(first, "memory/a.md"))
 
     assert_equal 10, wt("sync", dir: first).first
     write_file(second, "memory/b.md", "b, second\n")
@@ -603,8 +652,8 @@ class StatusTest < Minitest::Test
     code, out, err = status("--quiet")
 
     assert_equal [10, "wt: #{CONFLICT}\n"], [code, err]
-    assert_equal ["[LAST CONFLICT] #{first}: memory/a.md (contents changed on both sides)",
-      "[CONFLICT] #{first}: memory/a.md (contents changed on both sides)", "  id: #{conflict_id("memory/a.md")}",
+    assert_equal ["[LAST CONFLICT] #{first}: memory/a.md (conflicting updates)",
+      "[CONFLICT] #{first}: memory/a.md (conflicting updates)", "  id: #{conflict_id("memory/a.md")}",
       "[UNREGISTERED] #{different}: its shared files differ from the hub: memory/mine.md",
       "  action: wt attach #{Shellwords.escape(different)}"], out.lines(chomp: true)
 
@@ -858,20 +907,27 @@ class StatusTest < Minitest::Test
   # WtCommand starts wt with LC_ALL=C: the names below go through without a locale.
   def test_a_conflict_on_a_name_that_is_not_utf8
     tree = trees("tree").first
-    synchronized
     name = "memory/caf\xE9.md"
+    synchronized("memory/a.md" => "a\n", name => "base\n")
+    # A delete/modify is a conflict for the simulation; a file added on both sides is a merge.
     write_file(@main, name, "hub\n")
-    write_file(tree, name, "worktree\n")
+    File.delete(File.join(tree, name))
+    added = "memory/n\xE9w.md"
+    write_file(@main, added, "hub\n")
+    write_file(tree, added, "worktree\n")
 
     code, out, err = status(env: {"LC_ALL" => "C"})
 
     assert_equal [10, "wt: #{CONFLICT}\n"], [code, err]
-    assert_includes out.b, "[CONFLICT] #{tree}: #{name} (contents changed on both sides)\n".b
+    assert_includes out.b, "[CONFLICT] #{tree}: #{name} (conflicting updates)\n".b
+    assert_includes out.b, "[PENDING] #{tree}: merge #{added}\n".b
     code, out, = status("--json")
 
     assert_equal 10, code
-    assert_equal [{"path" => "memory/caf\uFFFD.md", "reason" => "contents changed on both sides", "id" => nil}],
-      JSON.parse(out)["pairs"].first["conflicts"]
+    pair = JSON.parse(out)["pairs"].first
+
+    assert_equal [{"path" => "memory/caf\uFFFD.md", "reason" => "conflicting updates", "id" => nil}], pair["conflicts"]
+    assert_equal [{"path" => "memory/n\uFFFDw.md", "change" => "merge"}], pair["pending"]
   end
 
   # A hook, an alias or `git rebase --exec` hands GIT_DIR to wt: it must not read another repository.

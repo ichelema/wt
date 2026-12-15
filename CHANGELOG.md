@@ -8,6 +8,19 @@ All notable changes to wt are listed here. The format follows
 
 ### Added
 
+- Three-way merge of the shared text files: when a file changed on both sides, `wt sync`,
+  `wt sync --all`, `wt attach` and `wt remove` merge the two versions with their common base
+  (`git merge-file`). A clean merge reaches both replicas; changes on the same lines, a missing
+  base, a file that is not text (valid UTF-8 without NUL bytes) and a `.json`, `.yml` or `.yaml`
+  file that the merge would leave invalid are conflicts (exit code 10), with the base and the
+  merge candidate kept in the conflict entry. `auto_merge_text: false` in `config.yml` turns the
+  merge off. `wt status` and `wt sync --dry-run` list such a file as a pending `merge`. A file whose
+  name is longer than 234 bytes gets no merge: a change on both sides is a conflict (ICH-740).
+- Before every run of Unison, `wt sync`, `wt sync --all`, `wt attach` and `wt remove` move the
+  leftovers of an interrupted merge (`.unison.merge*` files that a killed Unison left in a replica)
+  to `.git/unison/state/merge-leftovers/`, so that they never reach the other worktrees, and print
+  a `[LEFTOVER]` line for each. `wt status` and `wt sync --dry-run` list them without moving them,
+  and name `wt attach` for those of a worktree that `wt sync` leaves unregistered (ICH-741).
 - `wt sync`, `wt sync --all`, `wt attach` and `wt remove` record every conflict in
   `.git/unison/conflicts/<id>/`, with a copy of the hub and worktree versions, and keep the same id
   while the conflict stays open; a replica that changes adds a new snapshot. An entry closes by

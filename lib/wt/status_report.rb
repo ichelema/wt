@@ -8,6 +8,7 @@ module Wt
   module StatusReport
     def self.lines(report, quiet:)
       lines = report.errors.map { "[ERROR] #{it}" }
+      lines.concat(SyncReport.leftover_lines(report, quiet))
       report.entries.each do |entry|
         lines.concat(last_lines(report, entry, quiet))
         lines.concat(SyncReport.pair_lines(report, entry.live, quiet)) if entry.live
@@ -31,7 +32,8 @@ module Wt
           }
         end,
         unregistered: report.unregistered.map { SyncReport.unregistered_json(it) },
-        missing: report.missing.map { {worktree: it.worktree, id: it.id, last: last_json(it.last), orphan: it.orphan} }
+        missing: report.missing.map { {worktree: it.worktree, id: it.id, last: last_json(it.last), orphan: it.orphan} },
+        leftovers: SyncReport.leftovers_json(report.leftovers)
       }
     end
 

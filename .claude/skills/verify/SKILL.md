@@ -216,8 +216,9 @@ ugrep -a -v '^ok  ' "$V/fase4.log"   # atteso: i titoli dei gruppi e la riga TOT
 
 ## 8. Prove della fase 5: lo script `fase5.sh`
 
-`fase5.sh` prova il registro dei conflitti e `wt conflicts` (lotto 5a, ICH-739) sulla gem
-installata. Si esegue sulla stessa installazione, in una cartella `$V` senza `f5/`:
+`fase5.sh` prova il registro dei conflitti e `wt conflicts` (lotto 5a, ICH-739, gruppi A–K) e
+l'helper di merge e i residui di un merge interrotto (lotto 5b, ICH-740 e ICH-741, gruppi L–O) sulla
+gem installata. Si esegue sulla stessa installazione, in una cartella `$V` senza `f5/`:
 
 ```bash
 bash .claude/skills/verify/fase5.sh "$V" "$RB" > "$V/fase5.log" 2>&1
@@ -237,10 +238,16 @@ ugrep -a -v '^ok  ' "$V/fase5.log"   # atteso: i titoli dei gruppi e la riga TOT
 | I | T35: worktree rimosso con Git, coppia cancellata, voce `[MISSING]` |
 | J | Voce non valida: 20 con le altre elencate, `wt sync` non la tocca; residuo `.new-*` cancellato |
 | K | Senza locale: nome non UTF-8 (testo a byte, JSON con U+FFFD, stesso id), `GIT_DIR` ereditata, directory corrente cancellata, sottocartella |
+| L | Merge (ICH-740), in un repository suo (`f5/merge`): T07, conflitto con candidato e marcatori `hub`/`base`/`worktree`, add/add `no common base`, T25 binario, T33 JSON e YAML, nomi con `NEW`, `PATH`, `CURRENT1`, `;` e non UTF-8 (nessun comando eseguito), `[PENDING] merge` in `--dry-run` e `wt status`, `wt help` senza `merge-helper`, `wt merge-helper` diretto (64, 20), `auto_merge_text: false`, permessi dopo il merge, gem installata in un percorso con spazio e lettere accentate, Ctrl-C in tmux durante 40 merge |
+| M | Residui (ICH-741): elencati da `wt status` e `--dry-run` senza `create`, spostati da `wt sync --all` con cartella, metadati e permessi, fratello di `CLAUDE.md` spostato e nome non esatto lasciato, residuo del worktree, `--json`, `--quiet`, residuo non spostabile (20, Unison non avviato), `wt remove` |
+| N | T26 sulla gem installata: Unison fermato con `SIGSTOP` quando i file del merge sono nell'hub, poi `kill -9`; residui solo nell'hub, spostati dalla sync di un'altra coppia; coppia in recovery; `wt attach` |
+| O | Senza locale: merge di un nome non UTF-8 con `GIT_DIR` ereditata, residuo non UTF-8 (byte nel testo, U+FFFD nel JSON), directory corrente cancellata |
 | Z | `HOME` di prova vuota e `~/.unison` invariato |
 
 Dopo il gruppo G il worktree `feat` ha un conflitto aperto su `memory/d`: ogni `wt sync --all`
-successivo esce con 10.
+successivo esce con 10. Dal gruppo L, con il merge attivo, un file cambiato sulle stesse righe dei
+due lati è `merge conflict`, un add/add è `no common base`, e la simulazione mostra un cambio sui
+due lati come `[PENDING] … merge` con 0 (`fase3.sh` e `fase4.sh` lo sanno già).
 
 ## Trappole
 
@@ -256,7 +263,9 @@ successivo esce con 10.
 
 - Ogni script di fase lavora in una sua sottocartella di `$V` (`fase3.sh` usa `$V/f3`): gli script
   girano sulla stessa installazione, e un repository lasciato da `fase2.sh` in `$V/repo` falsa le
-  prove successive.
+  prove successive. `fase4.sh` scrive però `ctrlc.out` e `ctrlc.code` direttamente in `$V`: per
+  ripetere gli script usa una cartella `$V` nuova, non solo una senza `f4/`, o il gruppo I legge il
+  codice del giro prima e cattura l'output a metà.
 
 - Prova ogni comando anche senza locale (`env -i`, come fa `run`) e in un percorso con caratteri
   non ASCII e con un nome che non è UTF-8 (`$'caf\xE9 repo'`): la suite gira con il locale UTF-8

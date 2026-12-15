@@ -47,6 +47,11 @@ class SyncTest < Minitest::Test
     end
   end
 
+  # The entries of +shared+ without the modification time of the directories.
+  def without_directory_times(entries)
+    entries.transform_values { |type, mode, time, sha| [type, mode, (time unless type == "directory"), sha] }
+  end
+
   def read(dir, relative) = File.read(File.join(dir, relative))
 
   def registry_path = File.join(@state, "state", "pairs.json")
@@ -145,7 +150,7 @@ class SyncTest < Minitest::Test
     status, stdout, stderr = sync
 
     assert_equal 10, status
-    assert_equal ["[CONFLICT] #{@tree}: memory/a.md (contents changed on both sides)", "  id: #{conflict_id("memory/a.md")}",
+    assert_equal ["[CONFLICT] #{@tree}: memory/a.md (merge conflict)", "  id: #{conflict_id("memory/a.md")}",
       "[PARTIAL] #{@tree}: other non-conflicting paths synchronized"], stdout.lines(chomp: true)
     assert_equal CONFLICT_MESSAGE, stderr
     assert_equal "a, hub version\n", read(@main, "memory/a.md")
@@ -172,10 +177,12 @@ class SyncTest < Minitest::Test
 
     assert_includes lines, "[CONFLICT] #{@tree}: memory/a.md (conflicting updates)"
     assert_includes lines, "[CONFLICT] #{@tree}: memory/b.md (conflicting updates)"
-    assert_includes lines, "[CONFLICT] #{@tree}: memory/c.md (contents changed on both sides)"
+    assert_includes lines, "[CONFLICT] #{@tree}: memory/c.md (no common base)"
     assert_includes lines, "[PARTIAL] #{@tree}: other non-conflicting paths synchronized"
     assert_equal CONFLICT_MESSAGE, stderr
-    assert_equal hub, shared(@main)
+    # The merge of memory/c.md creates and removes the files of Unison next to it in the hub, the
+    # first root (section 14, E44): only the modification time of memory/ changes there.
+    assert_equal without_directory_times(hub), without_directory_times(shared(@main))
     assert_equal tree, shared(@tree)
   end
 
@@ -410,10 +417,13 @@ class SyncTest < Minitest::Test
   end
 
   def test_dry_run_with_a_pending_conflict_exits_with_10_and_changes_no_replica
-    synchronized("memory/a.md" => "a\n", "memory/b.md" => "b\n")
-    write_file(@main, "memory/a.md", "a, hub\n")
+    synchronized("memory/a.md" => "a\n", "memory/b.md" => "b\n", "memory/c.md" => "c\n")
+    # A delete/modify stays a conflict; a change of contents on both sides is a merge that wt sync will try.
+    File.delete(File.join(@main, "memory/a.md"))
     write_file(@tree, "memory/a.md", "a, worktree\n")
     write_file(@tree, "memory/b.md", "b, worktree\n")
+    write_file(@main, "memory/c.md", "c, hub\n")
+    write_file(@tree, "memory/c.md", "c, worktree\n")
     hub = shared(@main)
     tree = shared(@tree)
     results = File.read(results_path)
@@ -421,8 +431,8 @@ class SyncTest < Minitest::Test
     status, stdout, stderr = sync("--dry-run")
 
     assert_equal 10, status
-    assert_equal ["[CONFLICT] #{@tree}: memory/a.md (contents changed on both sides)",
-      "[PENDING] #{@tree}: update memory/b.md"], stdout.lines(chomp: true)
+    assert_equal ["[CONFLICT] #{@tree}: memory/a.md (conflicting updates)",
+      "[PENDING] #{@tree}: merge memory/c.md", "[PENDING] #{@tree}: update memory/b.md"], stdout.lines(chomp: true)
     assert_equal CONFLICT_MESSAGE, stderr
     assert_equal hub, shared(@main)
     assert_equal tree, shared(@tree)
@@ -565,7 +575,7 @@ class SyncTest < Minitest::Test
     entry = results["pairs"].fetch(id)
 
     assert_equal({"worktree" => [@tree].pack("m0"), "outcome" => "conflict", "code" => 10,
-                   "conflicts" => [{"path" => ["memory/a.md"].pack("m0"), "reason" => "contents changed on both sides"}],
+                   "conflicts" => [{"path" => ["memory/a.md"].pack("m0"), "reason" => "merge conflict"}],
                    "errors" => []}, entry.except("time"))
   end
 
@@ -598,7 +608,7 @@ class SyncTest < Minitest::Test
 
     assert_equal [false, 10, "unresolved conflict: the conflicting paths were left as they are"],
       document.values_at("ok", "code", "message")
-    assert_equal ["conflict", [{"path" => "memory/a.md", "reason" => "contents changed on both sides", "id" => conflict_id("memory/a.md")}]],
+    assert_equal ["conflict", [{"path" => "memory/a.md", "reason" => "merge conflict", "id" => conflict_id("memory/a.md")}]],
       document["pairs"].first.values_at("outcome", "conflicts")
   end
 
@@ -613,7 +623,7 @@ class SyncTest < Minitest::Test
     status, stdout, stderr = sync("--quiet")
 
     assert_equal 10, status
-    assert_equal ["[CONFLICT] #{@tree}: memory/a.md (contents changed on both sides)", "  id: #{conflict_id("memory/a.md")}",
+    assert_equal ["[CONFLICT] #{@tree}: memory/a.md (merge conflict)", "  id: #{conflict_id("memory/a.md")}",
       "[PARTIAL] #{@tree}: other non-conflicting paths synchronized"], stdout.lines(chomp: true)
     assert_equal CONFLICT_MESSAGE, stderr
   end

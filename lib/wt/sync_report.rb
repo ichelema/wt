@@ -9,7 +9,7 @@ module Wt
     NEXT_SYNC_DELETES = "the next wt sync deletes it"
 
     def self.lines(report, quiet:)
-      lines = deleted_lines(report, report.deleted, quiet)
+      lines = leftover_lines(report, quiet) + deleted_lines(report, report.deleted, quiet)
       lines.concat(report.pairs.flat_map { pair_lines(report, it, quiet) })
       lines.concat(unregistered_lines(report))
       unless quiet
@@ -39,9 +39,27 @@ module Wt
         unregistered: report.unregistered.map { unregistered_json(it) },
         skipped: report.skipped.map { {worktree: it, reason: "missing or prunable worktree"} },
         deleted: report.deleted.map { {worktree: it.worktree, id: it.id, reason: it.reason, error: it.error} },
-        orphans: report.orphans.map { {worktree: it.worktree, id: it.id} }
+        orphans: report.orphans.map { {worktree: it.worktree, id: it.id} },
+        leftovers: leftovers_json(report.leftovers)
       }
     end
+
+    # The leftovers of an interrupted merge that the command moved out of the replicas, or that a
+    # simulation found (WT_PLAN.md, section 7). They need no action: --quiet leaves them out. wt sync
+    # does not touch a worktree that stays unregistered: wt attach moves its leftovers.
+    def self.leftover_lines(report, quiet)
+      return [] if quiet
+
+      report.leftovers.map do |leftover|
+        where = if leftover.moved_to then " moved to #{leftover.moved_to}"
+        elsif report.unregistered.any? { it.worktree.b == leftover.root.b } then "; wt attach moves it"
+        else "; wt sync moves it"
+        end
+        "[LEFTOVER] #{short_name(report, leftover.root)}: #{leftover.path}#{where}"
+      end
+    end
+
+    def self.leftovers_json(leftovers) = leftovers.map { {root: it.root, path: it.path, moved_to: it.moved_to} }
 
     DELETED_REASONS = {"orphan" => "its worktree is no longer listed by Git", "retired" => "replaced by a new registration",
                        "removed" => "its worktree was removed"}.freeze

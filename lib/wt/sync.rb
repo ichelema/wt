@@ -40,12 +40,16 @@ module Wt
     # +passes+ and +converged+ are nil for one pair and for a simulation. +message+ explains a code
     # other than 0. +deleted+ holds the Pairs::Deleted of the stale pairs that the command deleted;
     # +orphans+ the pairs that a simulation found without a worktree, which the next wt sync deletes.
+    # +leftovers+ holds the Leftovers::Leftover of an interrupted merge that the command moved out of
+    # the replicas, or that a simulation found there.
     Report = Data.define(:main, :all, :dry_run, :pairs, :unregistered, :skipped, :passes, :converged, :code, :message,
-      :deleted, :orphans)
+      :deleted, :orphans, :leftovers)
 
     # Runs the block under the lock with the repository and the configuration, both read again under
     # it. The same lock for `wt sync` and `wt status`: neither reads the state while the other writes it.
-    # First it removes the copies that a killed simulation left: every command under the lock does.
+    # First it removes the copies that a killed simulation left, and the runs of the merge helper that
+    # a killed wt left, once their helpers are gone: a helper that outlived Unison may still write
+    # NEW in the hub (decision of the user of 2026-12-15). Every command under the lock does.
     def self.locked
       # Dir.pwd raises when the current directory was removed: it is read here, where the error is reported.
       dir = Dir.pwd
@@ -54,7 +58,9 @@ module Wt
       Lock.hold(repository.lock_path, timeout: config.lock_timeout_seconds) do
         repository = Repository.discover(dir, runner: repository.runner)
         config = load_config(repository)
-        Pairs.new(repository).remove_copies
+        pairs = Pairs.new(repository)
+        pairs.remove_copies
+        MergeRun.settle(pairs.pairs_dir, timeout: config.lock_timeout_seconds)
         yield repository, config
       end
     end
@@ -91,11 +97,12 @@ module Wt
 
     # The work of #run, for a caller that already holds the lock. A command that writes deletes the
     # stale pairs first, whatever pair it runs (WT_PLAN.md, section 8; decision of the user of
-    # 2026-12-13); a simulation only lists the orphans. A deletion done before an error stays in the
-    # report: no later command would show it.
+    # 2026-12-13); a simulation only lists the orphans. A deletion or a move of a leftover done before
+    # an error stays in the report: no later command would show it.
     def run_locked(repository, config)
       @repository = repository
       @config = config
+      @leftovers = []
       @pairs = @given_pairs || Pairs.new(repository)
       @pairs.delete_stale unless @given_pairs || @dry_run
       if @attach then attach(@worktree || repository.toplevel)
@@ -104,10 +111,10 @@ module Wt
       else one_pair(repository.toplevel)
       end
     rescue Error => e
-      raise if @pairs.nil? || @pairs.deleted.empty?
+      raise if @pairs.nil? || (@pairs.deleted.empty? && @leftovers.empty?)
 
-      Report.new(main:, all: @all, dry_run: false, pairs: [], unregistered: [], skipped: [], passes: nil, converged: nil,
-        code: e.exit_code, message: e.message, deleted: @pairs.deleted, orphans: [])
+      Report.new(main:, all: @all, dry_run: @dry_run, pairs: [], unregistered: [], skipped: [], passes: nil, converged: nil,
+        code: e.exit_code, message: e.message, deleted: @pairs.deleted, orphans: [], leftovers: @leftovers)
     end
 
     # Whether the hub and +worktree+ hold the same shared files, twice in a row: [state, message],
@@ -154,7 +161,8 @@ module Wt
 
     def main_report
       Report.new(main:, all: false, dry_run: false, pairs: [], unregistered: [], skipped: [], passes: nil,
-        converged: nil, code: EXIT_OK, message: "the main worktree has no pair: nothing to attach", deleted: [], orphans: [])
+        converged: nil, code: EXIT_OK, message: "the main worktree has no pair: nothing to attach", deleted: [], orphans: [],
+        leftovers: [])
     end
 
     # `wt attach` (WT_PLAN.md, sections 3, 7 and 8): the explicit registration, without the check of
@@ -260,8 +268,14 @@ module Wt
     # E35), and no Git repository inside a shared path (decisions of the user of 2026-12-13).
     # Returns the manifests of the replicas by root, and the message of every linked worktree that
     # wt could not read or cannot synchronize: with +isolate+ that is an error of its pair alone,
-    # the hub is always everybody's.
+    # the hub is always everybody's. After the checks, and before D14 compares the worktrees with
+    # the hub, the leftovers of an interrupted merge leave the hub (WT_PLAN.md, section 7).
     def check(replicas, isolate: false)
+      manifests, unreadable = checked(replicas, isolate)
+      [hub_leftovers(manifests), unreadable]
+    end
+
+    def checked(replicas, isolate)
       Allowlist.validate!(paths, @repository, replicas:)
       unreadable = {}
       manifests = replicas.filter_map do |root|
@@ -282,6 +296,45 @@ module Wt
         [root, manifest]
       end
       [manifests.to_h, unreadable]
+    end
+
+    # Moves the leftovers of the hub, or lists them in a simulation, and returns +manifests+ with the
+    # hub as wt sync leaves it before Unison: a leftover must not make a worktree look divergent,
+    # nor reach it (D14), nor be a file that a simulation would copy.
+    def hub_leftovers(manifests)
+      if @dry_run
+        found = Leftovers.list(@repository, main, paths)
+        @leftovers.concat(found)
+        return manifests.merge(main => manifests.fetch(main).reject { |path, _| found.any? { below?(path, it.path) } })
+      end
+
+      before = @leftovers.size
+      Leftovers.move(@repository, main, paths) { @leftovers << it }
+      (@leftovers.size > before) ? manifests.merge(main => Manifest.of(main, paths)) : manifests
+    end
+
+    # A simulation runs with the leftovers in place, which wt sync moves before Unison: what Unison
+    # says about them, or about what is below a leftover directory, is not a pending change.
+    def leftover?(pair, path)
+      @dry_run && @leftovers.any? { |found| [main, pair.worktree].any? { it.b == found.root.b } && below?(path, found.path) }
+    end
+
+    # Whether +path+ is +top+ or below it, compared as bytes.
+    def below?(path, top) = path.b == top.b || path.b.start_with?("#{top.b}/")
+
+    # Before every run of Unison the leftovers of both replicas leave them (WT_PLAN.md, section 7):
+    # Unison would propagate them as normal files. A simulation lists those of the worktree; the
+    # check listed the ones of the hub.
+    def leftovers(pair)
+      return @leftovers.concat(Leftovers.list(@repository, pair.worktree, paths)) if @dry_run
+
+      [main, pair.worktree].each { |root| Leftovers.move(@repository, root, paths) { @leftovers << it } }
+    end
+
+    # A simulation lists the leftovers of a worktree whose pair it does not run as well: the ones of
+    # a worktree that D14 leaves unregistered, which wt attach moves, and of one it would register.
+    def unrun_leftovers(worktree)
+      @leftovers.concat(Leftovers.list(@repository, worktree, paths)) if @dry_run
     end
 
     # A check stopped the pair of +worktree+ before Unison: when the pair exists, that is its last
@@ -320,7 +373,10 @@ module Wt
       return [pair, false, false] if pair && @pairs.synchronized?(pair)
 
       paths, permissions = divergences(worktree, manifests.fetch(main), manifests.fetch(worktree))
-      return Unregistered.new(worktree:, paths:, permissions:) if paths.any? || permissions.any?
+      if paths.any? || permissions.any?
+        unrun_leftovers(worktree)
+        return Unregistered.new(worktree:, paths:, permissions:)
+      end
       return [pair, false, true] if pair
       return would_register(worktree, manifests) if @dry_run
 
@@ -353,6 +409,7 @@ module Wt
     # The entries the hub would copy into a worktree that a simulation found ready to register. A
     # directory is listed only when nothing is below it: the entries below one say it already.
     def would_register(worktree, manifests)
+      unrun_leftovers(worktree)
       hub = manifests.fetch(main)
       tree = manifests.fetch(worktree)
       parents = hub.keys.to_h { [File.dirname(it), true] }
@@ -379,14 +436,22 @@ module Wt
       report
     end
 
+    # A run with the merge helper keeps the copies of its records until the registry has them.
     def run_pair(pair, registered)
-      result = @pairs.synchronize(pair, paths:, simulate: @dry_run)
-      result = @pairs.synchronize(pair, paths:, simulate: @dry_run, confirmbigdel: false) if emptied_files_only?(pair, result)
+      runs = []
+      result, records = unison(pair, runs)
+      # After a clean merge Unison leaves the permissions that changed on one side as they were until
+      # the next run (section 14, E44): one more run propagates them, or finds them in conflict.
+      result, records = unison(pair, runs) if records.each_value.any? { !it.conflict? }
       conflicts = []
       errors = []
       pending = []
       result.skipped.each do |path, reason|
-        if CONFLICT_REASONS.include?(reason)
+        next if leftover?(pair, path)
+
+        if merge_pending?(pair, path, reason)
+          pending << [path, "merge"]
+        elsif CONFLICT_REASONS.include?(reason)
           conflicts << [path, reason]
         elsif @dry_run && reason.to_s.start_with?("would ")
           pending << [path, change(pair, path, reason)]
@@ -394,24 +459,61 @@ module Wt
           errors << [path, reason || "skipped by Unison"]
         end
       end
-      result.failed.each { |path, reason| errors << [path, reason || "failed"] }
+      # Unison exits with 2 for a conflict of the helper and for an error of transfer alike: only a
+      # record of the helper in the same run makes a failed path a conflict (section 3).
+      result.failed.each do |path, reason|
+        record = records[path.b]
+        if record&.conflict? then conflicts << [path, record.kind]
+        else errors << [path, reason || "failed"]
+        end
+      end
       problem = run_problem(result, errors)
       errors << [nil, problem] if problem
-      ids = conflict_ids(pair, result, conflicts, errors)
+      # Skipped and failed paths come in two lists: the report keeps the order of the paths.
+      conflicts.sort_by! { it.first.b }
+      ids = conflict_ids(pair, result, conflicts, errors, records)
       conflicts = conflicts.zip(ids).map { |(path, reason), id| [path, reason, id] }
       PairReport.new(worktree: pair.worktree, id: pair.id, registered:, would_register: false, conflicts:, errors:, pending:)
+    ensure
+      runs&.each { it.close(timeout: @config.lock_timeout_seconds) }
+    end
+
+    # One run of Unison for +pair+, run again without confirmbigdel when it stopped only on shared
+    # files that one side deleted. Returns the result and the records of the merge helper by path.
+    # The merge runs only when wt writes and auto_merge_text is true; a pair whose directory is gone
+    # gets no run: Pairs#synchronize reports the recovery.
+    def unison(pair, runs)
+      leftovers(pair)
+      run = MergeRun.open(pair.dir).tap { runs << it } if !@dry_run && @config.auto_merge_text && File.directory?(pair.dir)
+      merge = run&.dir
+      result = @pairs.synchronize(pair, paths:, simulate: @dry_run, merge:)
+      if emptied_files_only?(pair, result)
+        result = @pairs.synchronize(pair, paths:, simulate: @dry_run, confirmbigdel: false, merge:)
+      end
+      [result, run ? run.records : {}]
+    end
+
+    # A simulation runs without the merge helper: a regular file changed on both sides is a merge
+    # that wt sync will try, not a pending conflict (decision of the user of 2026-12-15). A name
+    # longer than the merge takes stays a conflict, as in wt sync.
+    def merge_pending?(pair, path, reason)
+      return false unless @dry_run && @config.auto_merge_text && reason == "contents changed on both sides"
+      return false if File.basename(path.b).bytesize > Unison::MERGE_NAME_MAX
+
+      [main, pair.worktree].all? { entry(it, path)&.file? }
     end
 
     # The id in the registry of every conflict (WT_PLAN.md, section 5). Only a run that wt trusts to
     # name every path it skipped or failed writes the registry: it opens, updates and closes entries
-    # (decisions of the user of 2026-12-14). A simulation, or a run that stopped or that wt cannot
+    # (decisions of the user of 2026-12-14), with the copies of the base and of the candidate that
+    # the merge helper left in +records+. A simulation, or a run that stopped or that wt cannot
     # read, shows the ids of the open entries and writes nothing. A failed write is an error of the pair.
-    def conflict_ids(pair, result, conflicts, errors)
+    def conflict_ids(pair, result, conflicts, errors, records)
       registry = (@registry ||= ConflictRegistry.new(@repository))
       trusted = !@dry_run && [0, 1, 2].include?(result.status) && errors.none? { |path, _| path.nil? }
       return registry.open_ids(pair.id, conflicts) unless trusted
 
-      ids, failures = registry.update(pair, conflicts:, errors:, paths:)
+      ids, failures = registry.update(pair, conflicts:, errors:, paths:, records:)
       errors.concat(failures)
       ids
     rescue Error, SystemCallError => e
@@ -443,8 +545,8 @@ module Wt
       nil
     end
 
-    # What went wrong with the run as a whole, or nil. A run is fine only with status 0, or with
-    # status 1 and the skipped paths that explain it.
+    # What went wrong with the run as a whole, or nil. A run is fine only with status 0, with status
+    # 1 and the skipped paths that explain it, or with status 2 and the failed paths that explain it.
     def run_problem(result, errors)
       detail = result.diagnostic.empty? ? "" : ": #{result.diagnostic}"
       if result.status.nil?
@@ -455,8 +557,19 @@ module Wt
         "Unison aborted#{detail}"
       elsif result.indeterminate
         "the output of Unison does not say which paths were synchronized#{detail}"
-      elsif errors.empty? && !(result.complete && (result.status == 0 || (result.status == 1 && result.skipped.any?)))
+      elsif errors.empty? && !explained?(result)
         "Unison exited with #{result.status}#{detail}"
+      end
+    end
+
+    # A run of Unison whose exit status the lines of its output explain. With the merge helper a run
+    # whose only failures are conflicts of the helper exits with 2 and "Synchronization incomplete".
+    def explained?(result)
+      case result.status
+      when 0 then result.complete
+      when 1 then result.complete && result.skipped.any?
+      when 2 then result.failed.any?
+      else false
       end
     end
 
@@ -494,7 +607,7 @@ module Wt
       converged = (state == :same && unregistered.empty? if all && !@dry_run)
       orphans = @dry_run ? @pairs.orphans : []
       Report.new(main:, all:, dry_run: @dry_run, pairs:, unregistered:, skipped:, passes:, converged:, code:, message:,
-        deleted: @pairs.deleted, orphans:)
+        deleted: @pairs.deleted, orphans:, leftovers: @leftovers)
     end
 
     # Exit code 10 wins over 11, but the pairs that did not converge stay in the message.

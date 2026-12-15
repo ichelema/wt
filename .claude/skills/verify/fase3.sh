@@ -236,7 +236,7 @@ check "dry-run senza cambi" 0 "[OK] .claude/worktrees/a: nothing to synchronize"
 
 section "N. conflitti senza merge (T08, T09, E30)"
 echo hub >> "$S/memory/a.md"; echo tree >> "$WS/a/memory/a.md"; echo other > "$WS/a/memory/other.md"
-check "T08: conflitto, codice 10" 10 "[CONFLICT] .claude/worktrees/a: memory/a.md (contents changed on both sides)" "$WS/a" sync
+check "T08: conflitto, codice 10" 10 "[CONFLICT] .claude/worktrees/a: memory/a.md (merge conflict)" "$WS/a" sync
 expect "T08: PARTIAL e messaggio su stderr" bash -c "grep -qF '[PARTIAL]' '$V/out' && grep -qF 'wt: unresolved conflict' '$V/err'"
 expect "T08: originali intatti" bash -c "tail -1 '$S/memory/a.md' | grep -qx hub && tail -1 '$WS/a/memory/a.md' | grep -qx tree"
 expect "T08: l'altro file è passato" test -s "$S/memory/other.md"
@@ -376,10 +376,13 @@ expect "T22: .git/unison e repliche invariate (contenuto, date, permessi), nessu
 check "sync --all propaga i cambi elencati" 0 "All replicas hold the same files" "$T" sync --all
 expect "update, delete e create arrivati ovunque" bash -c "test \"\$(cat '$WT/b/memory/a.md')\" = 'a, hub' && test ! -e '$T/memory/c.md' && test -s '$WT/a/memory/n.md'"
 echo "hub 2" > "$T/memory/a.md"; echo "worktree a" > "$WT/a/memory/a.md"
-check "conflitto trovato dalla simulazione: codice 10" 10 "[CONFLICT] .claude/worktrees/a: memory/a.md (contents changed on both sides)" "$T" status
+# With the merge on, a file changed on both sides is a pending merge (lotto 5b, decisione del 2026-12-15).
+check "cambio sui due lati: merge in attesa, codice 0" 0 "[PENDING] .claude/worktrees/a: merge memory/a.md" "$T" status
+rm "$WT/a/memory/a.md"
+check "conflitto trovato dalla simulazione: codice 10" 10 "[CONFLICT] .claude/worktrees/a: memory/a.md (conflicting updates)" "$T" status
 check "sync --all con il conflitto: codice 10" 10 "" "$T" sync --all
 echo "hub 2" > "$WT/a/memory/a.md"
-check "conflitto risolto a mano, noto solo dall'ultimo risultato: codice 10" 10 "[LAST CONFLICT] .claude/worktrees/a: memory/a.md (contents changed on both sides)" "$T" status
+check "conflitto risolto a mano, noto solo dall'ultimo risultato: codice 10" 10 "[LAST CONFLICT] .claude/worktrees/a: memory/a.md (conflicting updates)" "$T" status
 expect "la simulazione non trova più il conflitto" bash -c "! grep -q '^\[CONFLICT\]' '$V/out'"
 expect "messaggio dell'ultimo risultato su stderr" grep -qF "wt: the last synchronization of a pair ended with a conflict" "$V/err"
 check "status --quiet: solo il conflitto" 10 "[LAST CONFLICT]" "$T" status --quiet

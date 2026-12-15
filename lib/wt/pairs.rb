@@ -204,8 +204,9 @@ module Wt
     # since the last synchronization would come back (section 14, E20 and E21). So the archives must
     # be the ones the last run left, and their fingerprint is saved after every run that ended with
     # an exit status. A simulation runs on a copy of the archives (section 14, E34): the archives,
-    # their fingerprint and the registry stay as they are, so the base does not move.
-    def synchronize(pair, paths:, simulate: false, confirmbigdel: true)
+    # their fingerprint and the registry stay as they are, so the base does not move. It never runs
+    # the merge helper. +merge+ is the folder of the run of the helper (MergeRun), or nil.
+    def synchronize(pair, paths:, simulate: false, confirmbigdel: true, merge: nil)
       return simulation(pair, paths:, confirmbigdel:) if simulate
 
       check_archives(pair)
@@ -215,7 +216,7 @@ module Wt
       Runner.holding_signals do
         size = File.size?(log).to_i
         result = @unison.sync(pair_dir: pair.dir, roots: [@repository.main_worktree, pair.worktree], paths:, simulate:,
-          confirmbigdel:)
+          confirmbigdel:, merge:)
         settle(pair, result.status, started: File.size?(log).to_i > size)
         result
       end
