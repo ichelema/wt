@@ -45,12 +45,16 @@ module Wt
     end
 
     # The leftovers of an interrupted merge that the command moved out of the replicas, or that a
-    # simulation found (WT_PLAN.md, section 7). They need no action: --quiet leaves them out.
+    # simulation found (WT_PLAN.md, section 7). They need no action: --quiet leaves them out. wt sync
+    # does not touch a worktree that stays unregistered: wt attach moves its leftovers.
     def self.leftover_lines(report, quiet)
       return [] if quiet
 
       report.leftovers.map do |leftover|
-        where = leftover.moved_to ? " moved to #{leftover.moved_to}" : "; wt sync moves it"
+        where = if leftover.moved_to then " moved to #{leftover.moved_to}"
+        elsif report.unregistered.any? { it.worktree.b == leftover.root.b } then "; wt attach moves it"
+        else "; wt sync moves it"
+        end
         "[LEFTOVER] #{short_name(report, leftover.root)}: #{leftover.path}#{where}"
       end
     end

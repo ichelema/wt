@@ -18,8 +18,8 @@ All notable changes to wt are listed here. The format follows
 - Before every run of Unison, `wt sync`, `wt sync --all`, `wt attach` and `wt remove` move the
   leftovers of an interrupted merge (`.unison.merge*` files that a killed Unison left in a replica)
   to `.git/unison/state/merge-leftovers/`, so that they never reach the other worktrees, and print
-  a `[LEFTOVER]` line for each. `wt status` and `wt sync --dry-run` list them without moving them
-  (ICH-741).
+  a `[LEFTOVER]` line for each. `wt status` and `wt sync --dry-run` list them without moving them,
+  and name `wt attach` for those of a worktree that `wt sync` leaves unregistered (ICH-741).
 - `wt sync`, `wt sync --all`, `wt attach` and `wt remove` record every conflict in
   `.git/unison/conflicts/<id>/`, with a copy of the hub and worktree versions, and keep the same id
   while the conflict stays open; a replica that changes adds a new snapshot. An entry closes by

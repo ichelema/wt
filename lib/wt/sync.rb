@@ -331,6 +331,12 @@ module Wt
       [main, pair.worktree].each { |root| Leftovers.move(@repository, root, paths) { @leftovers << it } }
     end
 
+    # A simulation lists the leftovers of a worktree whose pair it does not run as well: the ones of
+    # a worktree that D14 leaves unregistered, which wt attach moves, and of one it would register.
+    def unrun_leftovers(worktree)
+      @leftovers.concat(Leftovers.list(@repository, worktree, paths)) if @dry_run
+    end
+
     # A check stopped the pair of +worktree+ before Unison: when the pair exists, that is its last
     # result, as for a worktree that --all could not read (decision of the user of 2026-12-13).
     def record_refusal(worktree, error)
@@ -367,7 +373,10 @@ module Wt
       return [pair, false, false] if pair && @pairs.synchronized?(pair)
 
       paths, permissions = divergences(worktree, manifests.fetch(main), manifests.fetch(worktree))
-      return Unregistered.new(worktree:, paths:, permissions:) if paths.any? || permissions.any?
+      if paths.any? || permissions.any?
+        unrun_leftovers(worktree)
+        return Unregistered.new(worktree:, paths:, permissions:)
+      end
       return [pair, false, true] if pair
       return would_register(worktree, manifests) if @dry_run
 
@@ -400,6 +409,7 @@ module Wt
     # The entries the hub would copy into a worktree that a simulation found ready to register. A
     # directory is listed only when nothing is below it: the entries below one say it already.
     def would_register(worktree, manifests)
+      unrun_leftovers(worktree)
       hub = manifests.fetch(main)
       tree = manifests.fetch(worktree)
       parents = hub.keys.to_h { [File.dirname(it), true] }

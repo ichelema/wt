@@ -540,6 +540,58 @@ class MergeLeftoversTest < Minitest::Test
     assert_empty folders
   end
 
+  # A simulation lists the leftover of a worktree that D14 leaves unregistered too. wt sync does not
+  # touch that worktree: wt attach moves the leftover before Unison (decision of the user of 2026-12-15).
+  def test_status_and_dry_run_list_the_leftover_of_an_unregistered_worktree
+    synchronized
+    third = tree("third")
+    write_file(third, "memory/.unison.merge1-x.md", "third\n")
+    replicas = -> { [shared(@main), shared(@tree), shared(third), snapshot(@state).except(".")] }
+    before = replicas.call
+    line = "[LEFTOVER] #{third}: memory/.unison.merge1-x.md; wt attach moves it"
+
+    [wt("status", dir: @main), wt("sync", "--all", "--dry-run", dir: @main), sync("--dry-run", dir: third)].each do |code, out, err|
+      assert_equal [10, "wt: a worktree with its own shared files is not registered: run 'wt attach' for it\n"], [code, err], out
+      assert_equal [line], leftover_lines(out), out
+      assert_includes out, "[UNREGISTERED] #{third}: ", out
+    end
+    [wt("status", "--json", dir: @main), sync("--dry-run", "--json", dir: third)].each do |_, out, _|
+      assert_equal [{"root" => third, "path" => "memory/.unison.merge1-x.md", "moved_to" => nil}], JSON.parse(out)["leftovers"]
+    end
+    assert_equal before, replicas.call
+    assert_empty folders
+
+    code, out, err = wt("attach", dir: third)
+
+    assert_equal [0, ""], [code, err], out
+    assert_moved(out, third, "memory/.unison.merge1-x.md", "third\n")
+    assert_equal "a\n", read(third, "memory/a.md")
+  end
+
+  # An empty leftover directory is no difference for D14: the simulation would register the worktree,
+  # and lists the leftover that wt sync moves before the first run of the new pair.
+  def test_dry_run_lists_the_leftover_of_a_worktree_it_would_register
+    synchronized
+    third = tree("third")
+    FileUtils.mkdir_p(File.join(third, "memory/.unison.merge1-d"))
+
+    code, out, err = wt("sync", "--all", "--dry-run", dir: @main)
+
+    assert_equal [0, ""], [code, err], out
+    assert_includes out, "[PENDING] #{third}: create memory/a.md\n"
+    assert_equal [listed(third, "memory/.unison.merge1-d")], leftover_lines(out), out
+    assert_empty folders
+
+    code, out, err = wt("sync", "--all", dir: @main)
+
+    assert_equal [0, ""], [code, err], out
+    assert_includes out, "[REGISTERED] #{third}: new pair "
+    line = leftover_lines(out).first.to_s
+
+    assert line.start_with?("[LEFTOVER] #{third}: memory/.unison.merge1-d moved to #{leftovers_dir}/"), out
+    assert_empty unison_files(third)
+  end
+
   # D14: a linked worktree without a pair and without files of its own is registered by itself. The
   # leftover of the hub leaves before the check, and does not reach it.
   def test_an_unregistered_worktree_without_files_is_registered_without_the_leftover
