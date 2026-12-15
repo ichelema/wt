@@ -90,15 +90,17 @@ module Wt
       record = ->(kind, candidate = nil) { record(run_dir, path, kind, versions, base, candidate) }
 
       return record.call(KINDS[:no_base]) unless base
-      return record.call(KINDS[:binary]) unless [versions[:hub], base, versions[:worktree]].all? { text?(it) }
 
-      result = three_way(run_dir, versions[:hub], base, versions[:worktree])
+      three = {hub: versions[:hub], base:, worktree: versions[:worktree]}
+      return record.call(KINDS[:binary]) unless three.each_value.all? { text?(it) }
+
+      result = three_way(run_dir, three)
       status = result.status
       return record.call(KINDS[:conflict], result.stdout) if status&.between?(1, 127)
       raise Error, "git merge-file failed on #{text(path)}" unless status == 0
 
       kind = SYNTAX[File.extname(name)]
-      if kind && [versions[:hub], base, versions[:worktree]].all? { valid?(kind, it) } && !valid?(kind, result.stdout)
+      if kind && three.each_value.all? { valid?(kind, it) } && !valid?(kind, result.stdout)
         return record.call(KINDS[kind], result.stdout)
       end
 
@@ -123,12 +125,11 @@ module Wt
 
     # git merge-file on copies in a folder of the run, never on the files of Unison in the replica.
     # The labels name the sides in the markers of the candidate, instead of the temporary files.
-    def three_way(run_dir, hub, base, worktree)
+    # +three+ holds the hub, the base and the worktree, in the order of git merge-file.
+    def three_way(run_dir, three)
       work = File.join(run_dir, ".work-#{SecureRandom.hex(8)}")
       Dir.mkdir(work, 0o700)
-      files = {hub:, base:, worktree:}.map do |side, content|
-        File.join(work, side.to_s).tap { File.open(it, File::WRONLY | File::CREAT | File::EXCL, 0o600) { |io| io.write(content) } }
-      end
+      files = three.map { |side, content| File.join(work, side.to_s).tap { File.write(it, content, perm: 0o600) } }
       # In the directory of the pair, like Unison; Runner removes the local variables of Git (E15).
       @runner.run("git", "merge-file", "-p", "--diff3", "-L", "hub", "-L", "base", "-L", "worktree", *files,
         chdir: File.dirname(run_dir))
@@ -164,9 +165,7 @@ module Wt
       building = File.join(run_dir, ".new-#{name}")
       Dir.mkdir(building, 0o700)
       {"base" => base, "candidate" => candidate}.each do |file, content|
-        next unless content
-
-        File.open(File.join(building, file), File::WRONLY | File::CREAT | File::EXCL, 0o600) { it.write(content) }
+        File.write(File.join(building, file), content, perm: 0o600) if content
       end
       data = {"version" => 1, "path" => Pairs.encode(path), "kind" => kind,
               "hub" => Digest::SHA256.hexdigest(versions[:hub]), "worktree" => Digest::SHA256.hexdigest(versions[:worktree]),
