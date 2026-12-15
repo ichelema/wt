@@ -108,7 +108,7 @@ module Wt
       transfer(File.join(root.b, path), File.join(folder, "file"))
       folder
     rescue SystemCallError => e
-      FileUtils.rm_rf(folder) if folder && !File.symlink?(File.join(folder, "file")) && !File.exist?(File.join(folder, "file"))
+      FileUtils.rm_rf(folder) if folder && !lstat(File.join(folder, "file"))
       raise Error, "cannot move the leftover of an interrupted merge #{utf8(File.join(root.b, path))} out of the " \
                    "replica: #{utf8(e.message)}; Unison did not run, or it would propagate it"
     end
