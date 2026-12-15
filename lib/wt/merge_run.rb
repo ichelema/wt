@@ -17,7 +17,6 @@ module Wt
     PREFIX = "merge-"
     LOCK = "lock"
     RECORD = "record.json"
-    POLL_SECONDS = 0.05
 
     # A record of the helper. +kind+ is one of MergeHelper::KINDS, or MERGED for a clean merge.
     # +hub+ and +worktree+ are the SHA-256 of the versions the helper read; +base+ and +candidate+
@@ -109,15 +108,11 @@ module Wt
         return yield
       end
       begin
-        deadline = Process.clock_gettime(Process::CLOCK_MONOTONIC) + timeout
-        until lock.flock(File::LOCK_EX | File::LOCK_NB)
-          if Process.clock_gettime(Process::CLOCK_MONOTONIC) >= deadline
-            raise Error, "a merge helper of an interrupted run is still running in #{dir} (waited #{timeout} seconds); " \
-                         "nothing was synchronized"
-          end
-
-          sleep POLL_SECONDS
+        unless Lock.exclusive(lock, timeout)
+          raise Error, "a merge helper of an interrupted run is still running in #{dir} (waited #{timeout} seconds); " \
+                       "nothing was synchronized"
         end
+
         yield
       ensure
         lock.close

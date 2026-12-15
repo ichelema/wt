@@ -15,17 +15,24 @@ module Wt
     # needs no cleanup. Ruby opens files close-on-exec: the programs wt starts never inherit the lock.
     def self.hold(path, timeout:)
       File.open(path, File::RDWR | File::CREAT, 0o600) do |file|
-        deadline = monotonic_time + timeout
-        until file.flock(File::LOCK_EX | File::LOCK_NB)
-          remaining = deadline - monotonic_time
-          if remaining <= 0
-            raise NotConvergedError, "another wt process holds the lock #{path} (waited #{timeout} seconds)"
-          end
-
-          sleep [POLL_SECONDS, remaining].min
+        unless exclusive(file, timeout)
+          raise NotConvergedError, "another wt process holds the lock #{path} (waited #{timeout} seconds)"
         end
+
         yield
       end
+    end
+
+    # Waits up to +timeout+ seconds for an exclusive flock on the open +file+. Returns whether it came.
+    def self.exclusive(file, timeout)
+      deadline = monotonic_time + timeout
+      until file.flock(File::LOCK_EX | File::LOCK_NB)
+        remaining = deadline - monotonic_time
+        return false if remaining <= 0
+
+        sleep [POLL_SECONDS, remaining].min
+      end
+      true
     end
 
     def self.monotonic_time
