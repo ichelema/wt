@@ -116,7 +116,7 @@ check "sync nel worktree in recovery: 20 con il comando" 20 "starts a new base" 
 check "sync --all: 20" 20 "recovery needed" "$R" sync --all
 check "status: 20 con wt attach" 20 "wt attach" "$R" status
 expect "il recovery non cambia la coppia" test "$(marker "$R" own)" = "$OWN"
-check "attach: generazione nuova, conflitto sul file cambiato (10)" 10 "memory/a.md (contents changed on both sides)" "$R" attach "$W/own"
+check "attach: generazione nuova, conflitto sul file cambiato (10)" 10 "memory/a.md (no common base)" "$R" attach "$W/own"
 expect "attach: marcatore nuovo" test "$(marker "$R" own)" != "$OWN"
 expect "attach: il file cancellato torna nel worktree" test -f "$W/own/memory/solo.md"
 expect "attach: il file nuovo dell'hub arriva" test -f "$W/own/memory/nuovo.md"
