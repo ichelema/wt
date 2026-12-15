@@ -10,7 +10,7 @@ require_relative "../support/conflict_entries"
 # command that runs Unison moves them out of the replicas first, into
 # .git/unison/state/merge-leftovers/, and `wt status` and `wt sync --dry-run` list them. Real Git
 # worktrees and the real Unison; every wt runs as WtCommand starts it.
-class LeftoversTest < Minitest::Test
+class MergeLeftoversTest < Minitest::Test
   include GitSandbox
   include WtCommand
   include ConflictEntries
