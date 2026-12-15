@@ -101,6 +101,15 @@ class LeftoversTest < Minitest::Test
     assert_equal [".unison.merge2-CLAUDE.md"], find
   end
 
+  # A shared file whose name is legal but too long for the prefix of a leftover: no leftover can
+  # have that name, so there is none, and the search does not fail.
+  def test_find_next_to_a_shared_file_with_a_long_name_finds_nothing
+    long = "#{"n" * 248}.md"[0, 248]
+    write_file(@main, long, "hub\n")
+
+    assert_empty find([long])
+  end
+
   def test_find_in_missing_shared_paths_finds_nothing
     assert_empty find
     assert_empty find(["memory/missing", "notes/todo.md"])

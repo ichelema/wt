@@ -54,9 +54,11 @@ module Wt
       find(repository, root, paths).map { Leftover.new(root:, path: utf8(it), moved_to: nil) }
     end
 
+    # The entry at +full+, or nil when there is none. A name too long for the file system names no
+    # entry: neither Unison nor anyone else can have created it (the sibling of a long shared name).
     def self.lstat(full)
       File.lstat(full)
-    rescue Errno::ENOENT, Errno::ENOTDIR
+    rescue Errno::ENOENT, Errno::ENOTDIR, Errno::ENAMETOOLONG
       nil
     end
 
