@@ -191,6 +191,25 @@ class MergeTest < Minitest::Test
     assert_no_leftovers
   end
 
+  # T31 on a name that ends with a carriage return: Unison prints it byte for byte, and only the line
+  # feed ends its record, so the failed path is the path of the record of the helper.
+  def test_a_conflict_on_a_name_that_ends_with_a_carriage_return_is_10_with_its_entry
+    name = "memory/n\r"
+    synchronized(name => lines, "memory/keep.md" => "keep\n")
+    write_file(@main, name, lines(4 => "hub\n"))
+    write_file(@tree, name, lines(4 => "worktree\n"))
+
+    code, out, err = sync
+
+    assert_equal [10, CONFLICT_MESSAGE], [code, err], out
+    data = assert_conflict(out, name, "merge conflict")
+
+    assert_equal name.b, data["path"].b
+    assert_equal lines, kept(data, "base")
+    assert_equal [lines(4 => "hub\n"), lines(4 => "worktree\n")], [read(@main, name), read(@tree, name)]
+    assert_no_leftovers
+  end
+
   # T31: Unison exits with 2 for both: only the record of the helper makes a failed path a conflict.
   def test_t31_a_true_conflict_is_10_and_an_error_of_transfer_is_20
     synchronized("memory/a.md" => lines, "memory/sub/keep.md" => "keep\n")

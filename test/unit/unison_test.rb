@@ -154,6 +154,21 @@ class UnisonUnitTest < Minitest::Test
     assert_equal [["memory/x (1).md", "Error in copying locally: Permission denied [open]"]], result.failed
   end
 
+  # Unison prints names byte for byte (section 14, E22): a carriage return at the end of a name, or
+  # before a line break in it, belongs to the name. Only the line feed ends a record.
+  def test_a_carriage_return_before_a_line_feed_belongs_to_the_name
+    result, = run_unison(status: 2, stderr: <<~TEXT.b, stdout: "Failed [memory/n\r]: Merge program didn't change either temp file\n")
+      Synchronization incomplete at 10:00:00  (0 items transferred, 1 skipped, 1 failed)
+        skipped: memory/a\r
+      b.md (contents changed on both sides)
+        failed: memory/n\r
+    TEXT
+
+    refute result.indeterminate
+    assert_equal [["memory/a\r\nb.md", "contents changed on both sides"]], result.skipped
+    assert_equal [["memory/n\r", "Merge program didn't change either temp file"]], result.failed
+  end
+
   # Section 14, E32: confirmbigdel lists every emptied path, one per line.
   def test_the_paths_that_confirmbigdel_found_emptied_are_read
     result, = run_unison(status: 3, stdout: "Aborting...\n", stderr: <<~TEXT)

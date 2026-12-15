@@ -135,7 +135,9 @@ module Wt
       text = text.delete_suffix("Terminated!\n")
       entries = []
       unread = false
-      text.each_line(chomp: true) do |line|
+      # Only the line feed ends a line: chomp would take a carriage return of the name with it.
+      text.each_line do |line|
+        line = line.delete_suffix("\n")
         if (start = RECORD.match(line))
           entries << [start[1], start.post_match]
         elsif entries.empty?
