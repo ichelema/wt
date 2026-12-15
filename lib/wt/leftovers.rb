@@ -84,7 +84,8 @@ module Wt
       end
     end
 
-    # The siblings that Git does not track: a tracked one is code of the project, not a leftover.
+    # The siblings that Git does not track: a tracked one, or a directory that holds a tracked file,
+    # is code of the project, not a leftover. Git lists the files below a directory it is asked about.
     def self.untracked(repository, root, siblings)
       return [] if siblings.empty?
 
@@ -92,7 +93,7 @@ module Wt
       raise Error, result.failure("cannot list the files tracked by Git in #{root}") unless result.success?
 
       tracked = result.stdout.b.split("\0")
-      siblings.reject { tracked.include?(it) }
+      siblings.reject { |sibling| tracked.any? { it == sibling || it.start_with?("#{sibling}/") } }
     end
 
     # The folder is written first: an interruption leaves at most a folder without its file, never a

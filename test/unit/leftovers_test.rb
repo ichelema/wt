@@ -91,6 +91,16 @@ class LeftoversTest < Minitest::Test
     assert_equal [".unison.merge1-CLAUDE.md"], find
   end
 
+  # A sibling that is a directory holding a file that Git tracks is code of the project too: moving
+  # it would take the tracked file out of the checkout.
+  def test_find_leaves_out_a_sibling_directory_with_a_tracked_file
+    commit_file(@main, ".unison.merge1-CLAUDE.md/tracked", "tracked\n")
+    commit_file(@main, ".claude/.unison.mergearch-settings.json/deep/tracked", "tracked\n")
+    write_file(@main, ".unison.merge2-CLAUDE.md/untracked", "hub\n")
+
+    assert_equal [".unison.merge2-CLAUDE.md"], find
+  end
+
   def test_find_in_missing_shared_paths_finds_nothing
     assert_empty find
     assert_empty find(["memory/missing", "notes/todo.md"])
