@@ -54,11 +54,9 @@ module Wt
       find(repository, root, paths).map { Leftover.new(root:, path: utf8(it), moved_to: nil) }
     end
 
-    # The entry at +full+, or nil when there is none. A name too long for the file system names no
-    # entry: neither Unison nor anyone else can have created it (the sibling of a long shared name).
     def self.lstat(full)
       File.lstat(full)
-    rescue Errno::ENOENT, Errno::ENOTDIR, Errno::ENAMETOOLONG
+    rescue Errno::ENOENT, Errno::ENOTDIR
       nil
     end
 
@@ -77,13 +75,23 @@ module Wt
       raise Error, "cannot look for the leftovers of an interrupted merge in #{utf8(File.join(root, relative))}: #{utf8(e.message)}"
     end
 
+    # The siblings are read from the directory of the shared file, never probed by name: a name too
+    # long for the file system (the sibling of a long shared name) is simply not there, while a
+    # directory that wt cannot read stops the search, as in walk.
     def self.siblings_of(root, path)
       dir = File.dirname(path)
+      present = Dir.children(File.join(root, dir)).map(&:b)
       SIBLINGS.filter_map do |kind|
         name = "#{PREFIX}#{kind}-#{File.basename(path)}".b
-        sibling = (dir == ".") ? name : File.join(dir, name)
-        sibling if lstat(File.join(root, sibling))
+        next unless present.include?(name)
+
+        (dir == ".") ? name : File.join(dir, name)
       end
+    rescue Errno::ENOENT, Errno::ENOTDIR
+      # No directory, no sibling.
+      []
+    rescue SystemCallError => e
+      raise Error, "cannot look for the leftovers of an interrupted merge in #{utf8(File.join(root, dir))}: #{utf8(e.message)}"
     end
 
     # The siblings that Git does not track: a tracked one, or a directory that holds a tracked file,

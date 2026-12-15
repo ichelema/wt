@@ -110,6 +110,59 @@ class LeftoversTest < Minitest::Test
     assert_empty find([long])
   end
 
+  # A directory below +top+ whose absolute path takes +size+ bytes, in components of at most 200
+  # bytes. Returns its path relative to the repository.
+  def deep_dir(top, size)
+    parts = [top]
+    until (remaining = size - File.join(@main, *parts).bytesize) <= 0
+      parts << ("d" * ((remaining - 1 <= 200) ? remaining - 1 : 150))
+    end
+    FileUtils.mkdir_p(File.join(@main, *parts))
+    File.join(*parts)
+  end
+
+  # Writes +name+ inside the directory +relative+ by a relative path, from a child process that
+  # starts there: its absolute path may be longer than PATH_MAX. Yields, then removes what it
+  # wrote, which rm_rf could not.
+  def written_below(relative, name, content)
+    dir = File.join(@main, relative)
+    system("sh", "-c", 'mkdir -p "$(dirname "$1")" && printf %s "$2" > "$1"', "sh", name, content, chdir: dir, exception: true)
+    yield
+  ensure
+    system("rm", "-rf", "--", name.split("/").first, chdir: dir, exception: true)
+  end
+
+  def read_below(relative, name) = IO.popen(["cat", "--", name], chdir: File.join(@main, relative), &:read)
+
+  # PATH_MAX is 4096 bytes: the sibling of a shared file in a deep directory has an absolute path too
+  # long for the file system, while its name is short. It is a leftover all the same: found, and
+  # never taken for missing. wt cannot move it, so the run of Unison does not start.
+  def test_a_sibling_beyond_path_max_is_found_and_stops_the_move
+    deep = deep_dir("notes", 4080)
+    write_file(@main, File.join(deep, "note"), "shared\n")
+
+    written_below(deep, ".unison.merge1-note", "hub\n") do
+      assert_equal [File.join(deep, ".unison.merge1-note")], find([File.join(deep, "note")])
+      error = assert_raises(Wt::Error) { move([File.join(deep, "note")]) }
+
+      assert_includes error.message, "cannot move the leftover of an interrupted merge"
+      assert_equal "hub\n", read_below(deep, ".unison.merge1-note")
+      assert_empty folders
+    end
+  end
+
+  # Inside a shared directory an entry whose absolute path is too long cannot be read: the search
+  # stops with an error, never skips what may be below it.
+  def test_a_directory_beyond_path_max_stops_the_search
+    deep = deep_dir("memory", 4080)
+
+    written_below(deep, "child-of-a-deep-dir/.unison.merge1-x.md", "hub\n") do
+      error = assert_raises(Wt::Error) { find(["memory"]) }
+
+      assert_includes error.message, "cannot look for the leftovers of an interrupted merge"
+    end
+  end
+
   def test_find_in_missing_shared_paths_finds_nothing
     assert_empty find
     assert_empty find(["memory/missing", "notes/todo.md"])
