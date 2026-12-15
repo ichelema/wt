@@ -210,6 +210,31 @@ class MergeTest < Minitest::Test
     assert_no_leftovers
   end
 
+  # E45: Unison writes .unison.mergenewarch-<name> next to the file, 21 bytes more than its name. With
+  # NAME_MAX 255 the helper merges a name of 234 bytes; from 235 bytes Unison stops before it, with
+  # the replicas intact: an error of the pair (20) without an entry in the registry.
+  def test_a_name_longer_than_234_bytes_is_an_error_without_a_merge
+    skip "NAME_MAX of the sandbox is not 255" unless IO.popen(["getconf", "NAME_MAX", sandbox], &:read).strip == "255"
+
+    fits = "memory/#{"m" * 234}"
+    long = "memory/#{"n" * 235}"
+    synchronized(fits => lines, long => lines)
+    diverge(fits)
+    diverge(long)
+
+    code, out, err = sync
+
+    assert_equal [20, "wt: synchronization failed\n"], [code, err], out
+    assert_merged(fits)
+    error = out.lines(chomp: true).grep(/\A\[ERROR\] /)
+
+    assert_equal 1, error.size, out
+    assert error.first.start_with?("[ERROR] #{@tree}: #{long}: Error in querying file information: File name too long "), out
+    assert_equal [lines(0 => "hub\n"), lines(8 => "worktree\n")], [read(@main, long), read(@tree, long)]
+    assert_empty conflict_entries
+    assert_no_leftovers
+  end
+
   # T31: Unison exits with 2 for both: only the record of the helper makes a failed path a conflict.
   def test_t31_a_true_conflict_is_10_and_an_error_of_transfer_is_20
     synchronized("memory/a.md" => lines, "memory/sub/keep.md" => "keep\n")
