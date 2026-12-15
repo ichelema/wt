@@ -1,5 +1,7 @@
 # frozen_string_literal: true
 
+require "rbconfig"
+
 module Wt
   # Runs Unison for one pair: the main worktree and one linked worktree (WT_PLAN.md, sections 3 and 4).
   #
@@ -17,10 +19,24 @@ module Wt
       def success? = status == 0 && complete && !indeterminate && skipped.empty? && failed.empty?
     end
 
-    # The preferences of section 4, without merge: the merge helper comes in phase 5. Never prefer,
-    # force, ignorearchives or ignorelocks; confirmbigdel keeps its default.
+    # The preferences of section 4. Never prefer, force, ignorearchives or ignorelocks; confirmbigdel
+    # keeps its default.
     PREFERENCES = ["-ui", "text", "-auto", "-batch", "-dumbtty", "-fastcheck", "false",
       "-backuplocation", "central", "-backupcurrent", "Name *", "-backup", "Name *"].freeze
+
+    # The merge preference (section 5). Unison runs the command with a shell and replaces its keywords
+    # also inside the values it already put in: only PATH, the last one, arrives whole (section 14,
+    # E44). So the template holds PATH alone, and the program comes from the environment, which
+    # Unison does not rewrite. No name in it contains a keyword of Unison.
+    MERGE = ["-merge", 'Name * -> "$WT_RUBY" -I "$WT_LIB" "$WT_EXE" merge-helper PATH'].freeze
+
+    # The Ruby, lib/ and exe/wt of this copy of wt: the helper runs the same code. A RUBYOPT or a
+    # RUBYLIB of the user (bundler/setup of another project) would make it fail at start.
+    def self.helper_env
+      lib = File.expand_path("..", __dir__)
+      {"WT_RUBY" => RbConfig.ruby, "WT_LIB" => lib, "WT_EXE" => File.join(File.dirname(lib), "exe", "wt"),
+       "RUBYOPT" => nil, "RUBYLIB" => nil}
+    end
 
     # The sentences that end a run with nothing to propagate, as proved with Unison 2.54.0 (section
     # 14, E22 and E24). Another sentence, from another version, is not taken as a success.
@@ -48,8 +64,9 @@ module Wt
     # Synchronizes +paths+ (relative to the roots) between the two +roots+. With +simulate+ nothing
     # is created, deleted or updated on either side (section 14, E11): the pending changes come back
     # as skipped paths. Unison still rewrites its archives. confirmbigdel: false lets Unison empty a
-    # whole shared path; the caller decides when (WT_PLAN.md, section 4).
-    def sync(pair_dir:, roots:, paths:, simulate: false, confirmbigdel: true)
+    # whole shared path; the caller decides when (WT_PLAN.md, section 4). +merge+ is the folder of
+    # the run (MergeRun) where the merge helper leaves its records, or nil for no merge.
+    def sync(pair_dir:, roots:, paths:, simulate: false, confirmbigdel: true, merge: nil)
       unless pair_dir.start_with?("/") && File.directory?(pair_dir)
         raise Error, "the state directory of the pair is missing: #{pair_dir}"
       end
@@ -57,6 +74,7 @@ module Wt
       raise Error, "no shared paths to synchronize" if paths.empty?
 
       roots.each { Unison.check_root(it) }
+      hub = roots.first
 
       # Unison drops the white space at the end of a root, and would synchronize another directory
       # (section 14, E23): the final slash keeps the name whole.
@@ -68,6 +86,11 @@ module Wt
       command << "-confirmbigdel=false" unless confirmbigdel
       # The archive names depend on the host name too (E26): a fixed one survives a renamed host.
       env = {"UNISON" => pair_dir, "UNISONBACKUPDIR" => File.join(pair_dir, "backup"), "UNISONLOCALHOSTNAME" => "wt"}
+      if merge
+        command.concat(MERGE)
+        # The helper finds the files of Unison next to the file in the first root, the hub (E44).
+        env.update(Unison.helper_env, "WT_MERGE_DIR" => merge, "WT_HUB" => hub)
+      end
       # Unison reads the current directory at start, and stops with 3 when it is gone.
       parse(@runner.run(*command, chdir: pair_dir, env:), paths)
     end

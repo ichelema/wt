@@ -95,7 +95,7 @@ class HostilePathsTest < Minitest::Test
       end
 
       assert_equal [0, ""], [code, err]
-      expected = linked ? "[CONFLICT] #{hostile.dir}: memory/a.md (contents changed on both sides)\n" : "No open conflicts\n"
+      expected = linked ? "[CONFLICT] #{hostile.dir}: memory/a.md (merge conflict)\n" : "No open conflicts\n"
 
       assert out.b.start_with?(expected.b), out
       code, out, err = wt_in(hostile, "conflicts", "--json")
@@ -148,6 +148,59 @@ class HostilePathsTest < Minitest::Test
       assert_equal [true, true, true], report.values_at("ok", "all", "converged")
       listed = git(hostile.main, "worktree", "list", "--porcelain", "-z").b.split("\0".b).grep(/\Aworktree /)
       listed.drop(1).each { assert_equal "a\n", File.read(File.join(it.delete_prefix("worktree "), "memory/a.md")), it }
+    end
+  end
+
+  # Nine numbered lines, with the line at every index of +changes+ replaced.
+  def numbered(changes = {})
+    content = (1..9).map { "line #{it}\n" }
+    changes.each { |index, text| content[index] = text }
+    content.join
+  end
+
+  # ICH-740: the merge helper finds the files of Unison in a hub whose path holds these bytes, and
+  # wt reads its records back: a clean merge and a conflict with its candidate. Where wt refuses to
+  # run Unison, no helper runs. The superproject case runs in the hub: it gets a linked worktree.
+  HostilePaths::NAMES.each do |name|
+    define_method(:"test_merge_in_the_#{name}_case") do
+      hostile = hostile_case(name)
+      assert_equal 0, wt("init", dir: hostile.main).first
+      state = File.join(hostile.main, ".git", "unison")
+      write_file(hostile.main, "memory/a.md", numbered)
+      write_file(hostile.main, "memory/b.md", numbered)
+      refusal = hostile.refusal || hostile.unison_refusal
+      if refusal
+        code, out, err = wt_in(hostile, "sync")
+
+        refute_match BACKTRACE, err
+        assert_equal [20, ""], [code, out]
+        assert_match(/\Awt: .*#{Regexp.escape(refusal)}.*\n\z/, err)
+        assert_empty Dir.glob(File.join(state, "pairs", "*", "merge-*"))
+        next
+      end
+
+      tree = (hostile.dir == hostile.main) ? add_worktree(hostile.main, File.join(sandbox, "linked"), "--detach") : hostile.dir
+      assert_equal 0, wt("sync", dir: tree).first
+      write_file(hostile.main, "memory/a.md", numbered(0 => "hub\n"))
+      write_file(tree, "memory/a.md", numbered(8 => "worktree\n"))
+      write_file(hostile.main, "memory/b.md", numbered(4 => "hub\n"))
+      write_file(tree, "memory/b.md", numbered(4 => "worktree\n"))
+
+      code, out, err = wt("sync", dir: tree)
+
+      refute_match BACKTRACE, err
+      assert_equal [10, "wt: unresolved conflict: the conflicting paths were left as they are\n"], [code, err], out
+      assert_includes out.b, "[CONFLICT] #{tree}: memory/b.md (merge conflict)\n".b
+      merged = numbered(0 => "hub\n", 8 => "worktree\n")
+
+      assert_equal [merged, merged], [hostile.main, tree].map { File.read(File.join(it, "memory/a.md")) }
+      assert_equal [numbered(4 => "hub\n"), numbered(4 => "worktree\n")], [hostile.main, tree].map { File.read(File.join(it, "memory/b.md")) }
+      entries = Dir.glob(File.join(state, "conflicts", "c-*", "metadata.json")).map { JSON.parse(File.read(it)) }
+
+      assert_equal [["merge conflict", {"available" => true}]], entries.map { it.values_at("kind", "base") }
+      assert entries.first["snapshots"].last.key?("candidate"), entries.inspect
+      assert_empty Dir.glob(File.join(state, "pairs", "*", "merge-*"))
+      [hostile.main, tree].each { assert_empty Dir.glob("**/.unison.*", File::FNM_DOTMATCH, base: it), it }
     end
   end
 end

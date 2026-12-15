@@ -106,7 +106,7 @@ class StalePairsTest < Minitest::Test
     assert_equal [0, ""], first.values_at(0, 2), first[1]
     assert_equal ["[LAST] #{kept}: #{results.fetch(pair_id(kept))["time"]} ok", "[OK] #{kept}: nothing to synchronize",
       missing_line(gone, id, "last result #{time} conflict"),
-      "[LAST CONFLICT] #{gone}: memory/a.md (contents changed on both sides)"], first[1].lines(chomp: true)
+      "[LAST CONFLICT] #{gone}: memory/a.md (merge conflict)"], first[1].lines(chomp: true)
     assert_equal before, state
     assert_equal first, wt("status", dir: @main)
     assert_equal before, state
@@ -129,7 +129,7 @@ class StalePairsTest < Minitest::Test
     code, out, err = wt("conflicts", "--all", dir: @main)
 
     assert_equal [0, ""], [code, err]
-    assert_equal ["[MISSING] #{gone}: memory/a.md (contents changed on both sides): pair #{id} has no usable worktree " \
+    assert_equal ["[MISSING] #{gone}: memory/a.md (merge conflict): pair #{id} has no usable worktree " \
                   "(removed, prunable or created again)", "  id: #{entry}"], out.lines(chomp: true).first(2)
 
     code, out, err = wt("status", dir: @main)

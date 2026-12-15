@@ -288,7 +288,7 @@ class RemoveTest < Minitest::Test
     code, out, err = remove(@tree)
 
     assert_blocked(code, out, err, 10, CONFLICT, id)
-    assert_equal ["[CONFLICT] #{@tree}: memory/a.md (contents changed on both sides)", "  id: #{conflict_id("memory/a.md")}",
+    assert_equal ["[CONFLICT] #{@tree}: memory/a.md (merge conflict)", "  id: #{conflict_id("memory/a.md")}",
       "[PARTIAL] #{@tree}: other non-conflicting paths synchronized"], out.lines(chomp: true)
     assert_equal ["a, hub\n", "a, tree\n"], [read(@main, "memory/a.md"), read(@tree, "memory/a.md")]
     assert_equal "conflict", results.fetch(id)["outcome"]
@@ -605,7 +605,7 @@ class RemoveTest < Minitest::Test
     write_file(other, "memory/a.md", "a, other\n")
     code, out, = remove(other, "--quiet")
 
-    assert_equal [10, "[CONFLICT] #{other}: memory/a.md (contents changed on both sides)\n" \
+    assert_equal [10, "[CONFLICT] #{other}: memory/a.md (merge conflict)\n" \
                       "  id: #{conflict_id("memory/a.md")}\n" \
                       "[PARTIAL] #{other}: other non-conflicting paths synchronized\n"], [code, out]
     assert_pair_kept(other_id, other)
@@ -632,7 +632,7 @@ class RemoveTest < Minitest::Test
 
     assert_equal 20, code, out
     assert out.start_with?("[ERROR] #{gone}: #{message}"), out
-    assert_includes out, "[CONFLICT] #{@tree}: memory/a.md (contents changed on both sides)\n"
+    assert_includes out, "[CONFLICT] #{@tree}: memory/a.md (merge conflict)\n"
     assert err.start_with?("wt: #{CONFLICT}; #{UNSAFE}; #{message}"), err
     assert_pair_kept(id)
     assert_includes registered_ids, gone_id

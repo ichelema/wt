@@ -203,4 +203,31 @@ class UnisonUnitTest < Minitest::Test
     refute result.indeterminate
     assert_equal [["memory/big.bin", "Aborted by user request"]], result.failed
   end
+
+  # ICH-740: the template holds PATH alone, and the program comes from the environment (section 14,
+  # E44; decision of the user of 2026-12-15).
+  def test_the_merge_preference_runs_the_helper_of_this_copy_of_wt
+    runner = FakeRunner.new(Wt::Runner::Result.new(stdout: "", stderr: "", status: 0), [])
+    run = File.join(@pair, "merge-0123456789abcdef")
+    Wt::Unison.new(runner:).sync(pair_dir: @pair, roots: %w[/hub /tree], paths: ["memory"], merge: run)
+    command, env = runner.calls.first
+    lib = File.expand_path("../../lib", __dir__)
+
+    assert_equal ["-merge", 'Name * -> "$WT_RUBY" -I "$WT_LIB" "$WT_EXE" merge-helper PATH'], command.last(2)
+    assert_equal 1, command.count("-merge")
+    assert_equal({"UNISON" => @pair, "UNISONBACKUPDIR" => File.join(@pair, "backup"), "UNISONLOCALHOSTNAME" => "wt",
+                  "WT_RUBY" => RbConfig.ruby, "WT_LIB" => lib, "WT_EXE" => File.expand_path("../../exe/wt", __dir__),
+                  "RUBYOPT" => nil, "RUBYLIB" => nil, "WT_MERGE_DIR" => run, "WT_HUB" => "/hub"}, env)
+    assert_path_exists env["WT_EXE"]
+    # PATH is the only keyword of Unison in the template: Unison replaces them also inside the values (E44).
+    assert_equal ["PATH"], command.last.scan(/CURRENT\w*|NEW|PATH/)
+  end
+
+  def test_without_a_run_there_is_no_merge_preference
+    _, calls = run_unison
+    command, env = calls.first
+
+    refute_includes command, "-merge"
+    assert_empty env.keys.grep(/\AWT_|\ARUBY/)
+  end
 end

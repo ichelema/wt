@@ -19,7 +19,8 @@ class ConflictsTest < Minitest::Test
   TIME = /\A\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ\z/
   SHA = /\A\h{64}\z/
   EMPTY = Digest::SHA256.hexdigest("")
-  BOTH = "contents changed on both sides"
+  MERGE = "merge conflict"
+  NO_BASE = "no common base"
   UPDATES = "conflicting updates"
   PROPERTIES = "properties changed on both sides"
   USAGE = "Usage: wt conflicts [--all] [--worktree <path>] [--json]"
@@ -84,6 +85,13 @@ class ConflictsTest < Minitest::Test
     conflict_id(path, tree)
   end
 
+  # The candidate of the merge helper for one line changed on both sides: git merge-file --diff3
+  # with the labels of the sides.
+  def candidate(hub, base, worktree) = "<<<<<<< hub\n#{hub}||||||| base\n#{base}=======\n#{worktree}>>>>>>> worktree\n"
+
+  # The state that the registry gives to a copy of the merge helper.
+  def kept(content) = {"size" => content.bytesize, "sha256" => sha(content)}
+
   def mode(dir, relative) = format("%04o", File.lstat(File.join(dir, relative)).mode & 0o7777)
 
   # The state that the registry gives to a regular file.
@@ -112,18 +120,22 @@ class ConflictsTest < Minitest::Test
     id = conflict_id("memory/a.md")
 
     assert_match ID, id
-    assert_equal ["[CONFLICT] #{@tree}: memory/a.md (#{BOTH})", "  id: #{id}",
+    assert_equal ["[CONFLICT] #{@tree}: memory/a.md (#{MERGE})", "  id: #{id}",
       "[PARTIAL] #{@tree}: other non-conflicting paths synchronized"], out.lines(chomp: true)
     assert_equal ["a, hub version\n", "a, worktree version\n"], [read(@main, "memory/a.md"), read(@tree, "memory/a.md")]
     data = conflict_entries.fetch(id)
 
     assert_equal({"version" => 1, "id" => id, "pair" => pair_id, "worktree" => @tree, "path" => "memory/a.md",
-                  "kind" => BOTH, "status" => "open", "resolved" => nil, "base" => {"available" => false}},
+                  "kind" => MERGE, "status" => "open", "resolved" => nil, "base" => {"available" => true}},
       data.except("opened", "snapshots"))
     assert_match TIME, data["opened"]
-    assert_equal [{"time" => data["opened"], "reason" => BOTH, "hub" => hub, "worktree" => worktree}], data["snapshots"]
-    assert_equal [hub["sha256"], worktree["sha256"]].sort, copies(id)
-    assert_equal ["a, hub version\n", "a, worktree version\n"], [copy(id, hub["sha256"]), copy(id, worktree["sha256"])]
+    merged = candidate("a, hub version\n", "a\n", "a, worktree version\n")
+
+    assert_equal [{"time" => data["opened"], "reason" => MERGE, "hub" => hub, "worktree" => worktree,
+                   "base" => kept("a\n"), "candidate" => kept(merged)}], data["snapshots"]
+    assert_equal [hub["sha256"], worktree["sha256"], sha("a\n"), sha(merged)].sort, copies(id)
+    assert_equal ["a, hub version\n", "a, worktree version\n", "a\n", merged],
+      [copy(id, hub["sha256"]), copy(id, worktree["sha256"]), copy(id, sha("a\n")), copy(id, sha(merged))]
     raw = JSON.parse(File.read(metadata(id)))
 
     assert_equal [[@tree].pack("m0"), ["memory/a.md"].pack("m0")], raw.values_at("worktree", "path")
@@ -135,14 +147,14 @@ class ConflictsTest < Minitest::Test
     assert_equal [0, ""], [code, err]
     assert_equal({"ok" => true, "code" => 0, "message" => nil, "errors" => [],
                   "conflicts" => [{"id" => id, "pair" => pair_id, "worktree" => @tree, "path" => "memory/a.md",
-                                   "kind" => BOTH, "opened" => data["opened"], "missing" => false,
-                                   "base" => {"available" => false}, "snapshots" => data["snapshots"]}]},
+                                   "kind" => MERGE, "opened" => data["opened"], "missing" => false,
+                                   "base" => {"available" => true}, "snapshots" => data["snapshots"]}]},
       JSON.parse(out))
 
     code, out, = sync("--json")
 
     assert_equal 10, code
-    assert_equal [{"path" => "memory/a.md", "reason" => BOTH, "id" => id}], JSON.parse(out)["pairs"].first["conflicts"]
+    assert_equal [{"path" => "memory/a.md", "reason" => MERGE, "id" => id}], JSON.parse(out)["pairs"].first["conflicts"]
   end
 
   # T09: delete/modify in both directions and add/add. memory/keep.md stays, or the deletions would
@@ -157,7 +169,7 @@ class ConflictsTest < Minitest::Test
     write_file(@tree, "memory/c.md", "c, worktree\n")
     expected = {"memory/a.md" => [UPDATES, {"type" => "missing"}, file_state(@tree, "memory/a.md")],
                 "memory/b.md" => [UPDATES, file_state(@main, "memory/b.md"), {"type" => "missing"}],
-                "memory/c.md" => [BOTH, file_state(@main, "memory/c.md"), file_state(@tree, "memory/c.md")]}
+                "memory/c.md" => [NO_BASE, file_state(@main, "memory/c.md"), file_state(@tree, "memory/c.md")]}
 
     code, out, = sync
 
@@ -166,7 +178,7 @@ class ConflictsTest < Minitest::Test
       id = conflict_id(path)
       data = conflict_entries.fetch(id)
 
-      assert_equal reason, data["kind"], path
+      assert_equal [reason, {"available" => false}], data.values_at("kind", "base"), path
       assert_equal [hub, worktree], data["snapshots"].first.values_at("hub", "worktree"), path
       assert_equal [hub, worktree].filter_map { it["sha256"] }.sort, copies(id), path
       assert_includes out, "[CONFLICT] #{@tree}: #{path} (#{reason})\n  id: #{id}\n"
@@ -280,7 +292,7 @@ class ConflictsTest < Minitest::Test
     ids = names.to_h { [it, conflict_id(it)] }
 
     assert_equal ids.values.sort, conflict_entries.keys
-    names.each { assert_includes out.b, "[CONFLICT] #{@tree}: #{it} (#{BOTH})\n  id: #{ids[it]}\n".b }
+    names.each { assert_includes out.b, "[CONFLICT] #{@tree}: #{it} (#{MERGE})\n  id: #{ids[it]}\n".b }
     raw = JSON.parse(File.read(metadata(ids["memory/caf\xE9.md"])))
 
     assert_equal "memory/caf\xE9.md".b, raw["path"].unpack1("m0")
@@ -288,14 +300,14 @@ class ConflictsTest < Minitest::Test
 
     [sync, sync, wt("sync", "--all", dir: @main)].each do |again, again_out, _|
       assert_equal 10, again
-      names.each { assert_includes again_out.b, "[CONFLICT] #{@tree}: #{it} (#{BOTH})\n  id: #{ids[it]}\n".b }
+      names.each { assert_includes again_out.b, "[CONFLICT] #{@tree}: #{it} (#{MERGE})\n  id: #{ids[it]}\n".b }
     end
     assert_equal before, snapshot(conflicts_dir)
 
     code, out, err = conflicts
 
     assert_equal [0, ""], [code, err]
-    names.each { assert_includes out.b, "[CONFLICT] #{@tree}: #{it} (#{BOTH})\n  id: #{ids[it]}\n".b }
+    names.each { assert_includes out.b, "[CONFLICT] #{@tree}: #{it} (#{MERGE})\n  id: #{ids[it]}\n".b }
     code, out, = conflicts("--json")
 
     assert_equal 0, code
@@ -316,11 +328,18 @@ class ConflictsTest < Minitest::Test
     snapshots = conflict_entries.fetch(id)["snapshots"]
 
     assert_equal 2, snapshots.size
-    assert_equal [BOTH, BOTH], snapshots.map { it["reason"] }
+    assert_equal [MERGE, MERGE], snapshots.map { it["reason"] }
     assert_equal snapshots[0]["hub"], snapshots[1]["hub"]
     assert_equal [sha("first version\n"), sha("second version\n")], snapshots.map { it["worktree"]["sha256"] }
-    assert_equal [sha("memory/a.md, hub\n"), sha("first version\n"), sha("second version\n")].sort, copies(id)
+    # Every snapshot keeps the base, which stays the same, and the candidate of its versions.
+    candidates = ["first version\n", "second version\n"].map { candidate("memory/a.md, hub\n", "a\n", it) }
+
+    assert_equal [[kept("a\n"), kept(candidates[0])], [kept("a\n"), kept(candidates[1])]],
+      snapshots.map { it.values_at("base", "candidate") }
+    assert_equal [sha("memory/a.md, hub\n"), sha("first version\n"), sha("second version\n"), sha("a\n"),
+      *candidates.map { sha(it) }].sort, copies(id)
     assert_equal ["first version\n", "second version\n"], [copy(id, sha("first version\n")), copy(id, sha("second version\n"))]
+    assert_equal candidates, candidates.map { copy(id, sha(it)) }
     snapshots.each { assert_match TIME, it["time"] }
 
     assert_equal 10, sync.first
@@ -342,7 +361,7 @@ class ConflictsTest < Minitest::Test
     data = conflict_entries.fetch(id)
 
     assert_equal [PROPERTIES, "open"], data.values_at("kind", "status")
-    assert_equal [BOTH, PROPERTIES], data["snapshots"].map { it["reason"] }
+    assert_equal [MERGE, PROPERTIES], data["snapshots"].map { it["reason"] }
     assert_equal %w[0600 0640], data["snapshots"].last.values_at("hub", "worktree").map { it["mode"] }
     assert_equal [id], conflict_entries.keys
   end
@@ -455,23 +474,30 @@ class ConflictsTest < Minitest::Test
   # Only the commands that write touch the registry (decision of the user of 2026-12-13): a
   # simulation shows the id of an open entry, and opens or closes nothing.
   def test_a_simulation_and_status_read_the_registry_and_write_nothing
-    synchronized("memory/a.md" => "a\n", "memory/b.md" => "b\n")
-    id = conflicting("memory/a.md")
+    # Delete/modify conflicts, which the simulation finds too: with auto_merge_text a change of
+    # contents on both sides is a merge for the simulation. memory/keep.md keeps memory/ from emptying (E30).
+    synchronized("memory/a.md" => "a\n", "memory/b.md" => "b\n", "memory/keep.md" => "keep\n")
+    File.delete(File.join(@main, "memory/a.md"))
+    write_file(@tree, "memory/a.md", "a, worktree\n")
+    code, out, = sync
+
+    assert_equal 10, code, out
+    id = conflict_id("memory/a.md")
     write_file(@main, "memory/b.md", "b, hub\n")
-    write_file(@tree, "memory/b.md", "b, worktree\n")
+    File.delete(File.join(@tree, "memory/b.md"))
     before = snapshot(conflicts_dir)
 
     code, out, = sync("--dry-run")
 
     assert_equal 10, code
-    assert_equal ["[CONFLICT] #{@tree}: memory/a.md (#{BOTH})", "  id: #{id}", "[CONFLICT] #{@tree}: memory/b.md (#{BOTH})"],
+    assert_equal ["[CONFLICT] #{@tree}: memory/a.md (#{UPDATES})", "  id: #{id}", "[CONFLICT] #{@tree}: memory/b.md (#{UPDATES})"],
       out.lines(chomp: true)
     code, out, = wt("status", dir: @main)
 
     assert_equal 10, code
-    assert_includes out, "[CONFLICT] #{@tree}: memory/a.md (#{BOTH})\n  id: #{id}\n[CONFLICT] #{@tree}: memory/b.md (#{BOTH})\n"
+    assert_includes out, "[CONFLICT] #{@tree}: memory/a.md (#{UPDATES})\n  id: #{id}\n[CONFLICT] #{@tree}: memory/b.md (#{UPDATES})\n"
     [sync("--dry-run", "--json"), wt("status", "--json", dir: @main)].each do |_, json, _|
-      assert_equal [{"path" => "memory/a.md", "reason" => BOTH, "id" => id}, {"path" => "memory/b.md", "reason" => BOTH, "id" => nil}],
+      assert_equal [{"path" => "memory/a.md", "reason" => UPDATES, "id" => id}, {"path" => "memory/b.md", "reason" => UPDATES, "id" => nil}],
         JSON.parse(json)["pairs"].first["conflicts"]
     end
     assert_equal before, snapshot(conflicts_dir)
@@ -494,7 +520,7 @@ class ConflictsTest < Minitest::Test
     id = conflicting("memory/a.md")
     pair = pair_id
     git(@main, "worktree", "remove", "--force", @tree)
-    missing = ["[MISSING] #{@tree}: memory/a.md (#{BOTH}): pair #{pair} has no usable worktree (removed, prunable or created again)",
+    missing = ["[MISSING] #{@tree}: memory/a.md (#{MERGE}): pair #{pair} has no usable worktree (removed, prunable or created again)",
       "  id: #{id}", "  opened: #{entry("memory/a.md")["opened"]}"]
 
     assert_equal [0, "#{missing.join("\n")}\n", ""], conflicts("--worktree", @tree, dir: @main)
@@ -521,7 +547,9 @@ class ConflictsTest < Minitest::Test
 
     assert_equal 0, code, out
     refute_path_exists @tree
-    assert_equal ["resolved", 2], [conflict_entries.fetch(id)["status"], copies(id).size]
+    versions = ["memory/a.md, hub\n", "memory/a.md, worktree\n", "a\n", candidate("memory/a.md, hub\n", "a\n", "memory/a.md, worktree\n")]
+
+    assert_equal ["resolved", versions.map { sha(it) }.sort], [conflict_entries.fetch(id)["status"], copies(id)]
   end
 
   # A worktree without a pair has no entries (D14); the union of `wt attach` records its conflicts.
@@ -538,7 +566,7 @@ class ConflictsTest < Minitest::Test
     assert_equal 10, code
     id = conflict_id("memory/a.md")
 
-    assert_includes out, "[CONFLICT] #{@tree}: memory/a.md (#{BOTH})\n  id: #{id}\n"
+    assert_includes out, "[CONFLICT] #{@tree}: memory/a.md (#{NO_BASE})\n  id: #{id}\n"
     assert_equal [pair_id, [sha("hub\n"), sha("mine\n")].sort], [conflict_entries.fetch(id)["pair"], copies(id)]
   end
 
@@ -713,8 +741,14 @@ class ConflictsTest < Minitest::Test
   end
 
   def test_a_registry_that_cannot_be_read
-    synchronized("memory/a.md" => "a\n")
-    conflicting("memory/a.md")
+    # An open delete/modify, which the simulation finds too, and an open conflict of the merge helper,
+    # which the simulation shows as a merge. memory/keep.md keeps memory/ from emptying (E30).
+    synchronized("memory/a.md" => "a\n", "memory/b.md" => "b\n", "memory/keep.md" => "keep\n")
+    File.delete(File.join(@main, "memory/a.md"))
+    write_file(@tree, "memory/a.md", "a, worktree\n")
+
+    assert_equal 10, sync.first
+    conflicting("memory/b.md")
     File.chmod(0o000, conflicts_dir)
 
     code, out, err = conflicts
@@ -724,7 +758,7 @@ class ConflictsTest < Minitest::Test
     code, out, = sync("--dry-run")
 
     assert_equal 10, code, "a simulation shows the conflict without its id"
-    assert_equal ["[CONFLICT] #{@tree}: memory/a.md (#{BOTH})"], out.lines(chomp: true)
+    assert_equal ["[CONFLICT] #{@tree}: memory/a.md (#{UPDATES})", "[PENDING] #{@tree}: merge memory/b.md"], out.lines(chomp: true)
     code, out, = sync
 
     assert_equal 20, code
@@ -745,7 +779,7 @@ class ConflictsTest < Minitest::Test
 
     assert_equal 20, code
     assert_includes out, "[ERROR] #{@tree}: memory/a.md: cannot record the conflict in #{conflicts_dir}: Permission denied"
-    assert_includes out, "[CONFLICT] #{@tree}: memory/a.md (#{BOTH})\n  id: #{id}\n[PARTIAL]"
+    assert_includes out, "[CONFLICT] #{@tree}: memory/a.md (#{MERGE})\n  id: #{id}\n[PARTIAL]"
     write_file(@tree, "memory/a.md", "memory/a.md, hub\n")
 
     code, out, = sync
@@ -772,7 +806,7 @@ class ConflictsTest < Minitest::Test
     assert_equal 20, code, out
     assert_includes out, "[ERROR] #{@tree}: memory/a.md: cannot record the conflict in #{conflicts_dir}: Permission denied"
     # The entry is still the one of the conflict: its id stays (finding #2 of the second review of PR #9).
-    assert_includes out, "[CONFLICT] #{@tree}: memory/a.md (#{BOTH})\n  id: #{id}\n"
+    assert_includes out, "[CONFLICT] #{@tree}: memory/a.md (#{MERGE})\n  id: #{id}\n"
     assert_equal before, File.read(metadata(id))
     code, out, = sync("--json")
 
@@ -837,7 +871,9 @@ class ConflictsTest < Minitest::Test
 
     assert_equal 10, sync.first
     refute_path_exists leftover
-    assert_equal 2, copies(id).size
+    versions = ["memory/a.md, hub\n", "memory/a.md, worktree\n", "a\n", candidate("memory/a.md, hub\n", "a\n", "memory/a.md, worktree\n")]
+
+    assert_equal versions.map { sha(it) }.sort, copies(id)
     refute_path_exists File.join(entry_dir(id), "metadata.json.tmp")
     assert_equal [id], Dir.children(conflicts_dir)
   end

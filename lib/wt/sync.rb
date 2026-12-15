@@ -45,7 +45,9 @@ module Wt
 
     # Runs the block under the lock with the repository and the configuration, both read again under
     # it. The same lock for `wt sync` and `wt status`: neither reads the state while the other writes it.
-    # First it removes the copies that a killed simulation left: every command under the lock does.
+    # First it removes the copies that a killed simulation left, and the runs of the merge helper that
+    # a killed wt left, once their helpers are gone: a helper that outlived Unison may still write
+    # NEW in the hub (decision of the user of 2026-12-15). Every command under the lock does.
     def self.locked
       # Dir.pwd raises when the current directory was removed: it is read here, where the error is reported.
       dir = Dir.pwd
@@ -54,7 +56,9 @@ module Wt
       Lock.hold(repository.lock_path, timeout: config.lock_timeout_seconds) do
         repository = Repository.discover(dir, runner: repository.runner)
         config = load_config(repository)
-        Pairs.new(repository).remove_copies
+        pairs = Pairs.new(repository)
+        pairs.remove_copies
+        MergeRun.settle(pairs.pairs_dir, timeout: config.lock_timeout_seconds)
         yield repository, config
       end
     end
@@ -379,14 +383,20 @@ module Wt
       report
     end
 
+    # A run with the merge helper keeps the copies of its records until the registry has them.
     def run_pair(pair, registered)
-      result = @pairs.synchronize(pair, paths:, simulate: @dry_run)
-      result = @pairs.synchronize(pair, paths:, simulate: @dry_run, confirmbigdel: false) if emptied_files_only?(pair, result)
+      runs = []
+      result, records = unison(pair, runs)
+      # After a clean merge Unison leaves the permissions that changed on one side as they were until
+      # the next run (section 14, E44): one more run propagates them, or finds them in conflict.
+      result, records = unison(pair, runs) if records.each_value.any? { !it.conflict? }
       conflicts = []
       errors = []
       pending = []
       result.skipped.each do |path, reason|
-        if CONFLICT_REASONS.include?(reason)
+        if merge_pending?(pair, path, reason)
+          pending << [path, "merge"]
+        elsif CONFLICT_REASONS.include?(reason)
           conflicts << [path, reason]
         elsif @dry_run && reason.to_s.start_with?("would ")
           pending << [path, change(pair, path, reason)]
@@ -394,24 +404,58 @@ module Wt
           errors << [path, reason || "skipped by Unison"]
         end
       end
-      result.failed.each { |path, reason| errors << [path, reason || "failed"] }
+      # Unison exits with 2 for a conflict of the helper and for an error of transfer alike: only a
+      # record of the helper in the same run makes a failed path a conflict (section 3).
+      result.failed.each do |path, reason|
+        record = records[path.b]
+        if record&.conflict? then conflicts << [path, record.kind]
+        else errors << [path, reason || "failed"]
+        end
+      end
       problem = run_problem(result, errors)
       errors << [nil, problem] if problem
-      ids = conflict_ids(pair, result, conflicts, errors)
+      # Skipped and failed paths come in two lists: the report keeps the order of the paths.
+      conflicts.sort_by! { it.first.b }
+      ids = conflict_ids(pair, result, conflicts, errors, records)
       conflicts = conflicts.zip(ids).map { |(path, reason), id| [path, reason, id] }
       PairReport.new(worktree: pair.worktree, id: pair.id, registered:, would_register: false, conflicts:, errors:, pending:)
+    ensure
+      runs&.each { it.close(timeout: @config.lock_timeout_seconds) }
+    end
+
+    # One run of Unison for +pair+, run again without confirmbigdel when it stopped only on shared
+    # files that one side deleted. Returns the result and the records of the merge helper by path.
+    # The merge runs only when wt writes and auto_merge_text is true; a pair whose directory is gone
+    # gets no run: Pairs#synchronize reports the recovery.
+    def unison(pair, runs)
+      run = MergeRun.open(pair.dir).tap { runs << it } if !@dry_run && @config.auto_merge_text && File.directory?(pair.dir)
+      merge = run&.dir
+      result = @pairs.synchronize(pair, paths:, simulate: @dry_run, merge:)
+      if emptied_files_only?(pair, result)
+        result = @pairs.synchronize(pair, paths:, simulate: @dry_run, confirmbigdel: false, merge:)
+      end
+      [result, run ? run.records : {}]
+    end
+
+    # A simulation runs without the merge helper: a regular file changed on both sides is a merge
+    # that wt sync will try, not a pending conflict (decision of the user of 2026-12-15).
+    def merge_pending?(pair, path, reason)
+      return false unless @dry_run && @config.auto_merge_text && reason == "contents changed on both sides"
+
+      [main, pair.worktree].all? { entry(it, path)&.file? }
     end
 
     # The id in the registry of every conflict (WT_PLAN.md, section 5). Only a run that wt trusts to
     # name every path it skipped or failed writes the registry: it opens, updates and closes entries
-    # (decisions of the user of 2026-12-14). A simulation, or a run that stopped or that wt cannot
+    # (decisions of the user of 2026-12-14), with the copies of the base and of the candidate that
+    # the merge helper left in +records+. A simulation, or a run that stopped or that wt cannot
     # read, shows the ids of the open entries and writes nothing. A failed write is an error of the pair.
-    def conflict_ids(pair, result, conflicts, errors)
+    def conflict_ids(pair, result, conflicts, errors, records)
       registry = (@registry ||= ConflictRegistry.new(@repository))
       trusted = !@dry_run && [0, 1, 2].include?(result.status) && errors.none? { |path, _| path.nil? }
       return registry.open_ids(pair.id, conflicts) unless trusted
 
-      ids, failures = registry.update(pair, conflicts:, errors:, paths:)
+      ids, failures = registry.update(pair, conflicts:, errors:, paths:, records:)
       errors.concat(failures)
       ids
     rescue Error, SystemCallError => e
@@ -443,8 +487,8 @@ module Wt
       nil
     end
 
-    # What went wrong with the run as a whole, or nil. A run is fine only with status 0, or with
-    # status 1 and the skipped paths that explain it.
+    # What went wrong with the run as a whole, or nil. A run is fine only with status 0, with status
+    # 1 and the skipped paths that explain it, or with status 2 and the failed paths that explain it.
     def run_problem(result, errors)
       detail = result.diagnostic.empty? ? "" : ": #{result.diagnostic}"
       if result.status.nil?
@@ -455,8 +499,19 @@ module Wt
         "Unison aborted#{detail}"
       elsif result.indeterminate
         "the output of Unison does not say which paths were synchronized#{detail}"
-      elsif errors.empty? && !(result.complete && (result.status == 0 || (result.status == 1 && result.skipped.any?)))
+      elsif errors.empty? && !explained?(result)
         "Unison exited with #{result.status}#{detail}"
+      end
+    end
+
+    # A run of Unison whose exit status the lines of its output explain. With the merge helper a run
+    # whose only failures are conflicts of the helper exits with 2 and "Synchronization incomplete".
+    def explained?(result)
+      case result.status
+      when 0 then result.complete
+      when 1 then result.complete && result.skipped.any?
+      when 2 then result.failed.any?
+      else false
       end
     end
 

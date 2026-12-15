@@ -1,0 +1,175 @@
+# frozen_string_literal: true
+
+require "digest"
+require "fileutils"
+require "json"
+require "securerandom"
+require "yaml"
+
+module Wt
+  # `wt merge-helper PATH`: the three-way merge that Unison runs for a file changed on both sides
+  # (WT_PLAN.md, section 5). An internal command: `wt help` does not list it.
+  #
+  # The template of the merge preference holds PATH alone: Unison replaces its keywords also inside
+  # the values it already put in, so CURRENT1, NEW and the base would arrive broken for a name such
+  # as NEWS.md, and a name such as "a NEW;touch x;.md" would run a command (section 14, E44; decision
+  # of the user of 2026-12-15). The helper finds the files of Unison next to the file in the hub, the
+  # first root: the two versions, the base when Unison has one, and NEW.
+  #
+  # It never writes to the replicas: only NEW, after a clean merge, which Unison then publishes.
+  # Every other outcome leaves a record in the run of wt (MergeRun) and exits with a status other
+  # than 0, so that Unison leaves both replicas as they are. Nothing of the content of a file reaches
+  # stdout or stderr: Unison copies them into its output and its log (section 7).
+  class MergeHelper
+    KINDS = {conflict: "merge conflict", no_base: "no common base", binary: "not a text file",
+             json: "invalid JSON after merge", yaml: "invalid YAML after merge"}.freeze
+
+    OUTSIDE = "wt merge-helper runs only inside wt sync"
+
+    # The files of Unison next to the file in the first root (section 14, E42 and E44).
+    HUB = ".unison.merge1-"
+    WORKTREE = ".unison.merge2-"
+    BASE = ".unison.mergearch-"
+    NEW = ".unison.mergenew1-"
+
+    # The syntax check after a clean merge (D6), by the extension of the file.
+    SYNTAX = {".json" => :json, ".yml" => :yaml, ".yaml" => :yaml}.freeze
+
+    def initialize(output:, env: ENV, runner: Runner.new)
+      @output = output
+      @env = env
+      @runner = runner
+    end
+
+    # Returns the exit status: 0 for a clean merge with NEW written, 10 for a conflict recorded in
+    # the run, 20 for an error, 64 for a wrong command line.
+    def run(args)
+      raise UsageError, "usage: wt merge-helper <path>" unless args.size == 1
+
+      run_dir, hub = context
+      # The shared flock tells wt that this helper still runs: wt removes the run only after it.
+      File.open(File.join(run_dir, MergeRun::LOCK), File::RDONLY) do |lock|
+        raise Error, OUTSIDE unless lock.flock(File::LOCK_SH | File::LOCK_NB)
+
+        merge(run_dir, hub, args.first.b)
+      end
+    rescue Errno::ENOENT, Errno::ENOTDIR
+      report(Error.new(OUTSIDE))
+    rescue Error => e
+      report(e)
+    rescue SystemCallError => e
+      report(Error.new("cannot merge #{text(args.first)}: #{text(e.message)}"))
+    end
+
+    private
+
+    def report(error)
+      @output.error(error.message)
+      error.exit_code
+    end
+
+    # The run and the hub that wt passes in the environment of Unison.
+    def context
+      run_dir, hub = @env.values_at("WT_MERGE_DIR", "WT_HUB")
+      raise Error, OUTSIDE unless [run_dir, hub].all? { it.is_a?(String) && it.start_with?("/") }
+
+      [run_dir, hub]
+    end
+
+    def merge(run_dir, hub, path)
+      dir = File.join(hub.b, File.dirname(path))
+      name = File.basename(path)
+      versions = {hub: read(File.join(dir, HUB + name)), worktree: read(File.join(dir, WORKTREE + name))}
+      base = read(File.join(dir, BASE + name), optional: true)
+      record = ->(kind, candidate = nil) { record(run_dir, path, kind, versions, base, candidate) }
+
+      return record.call(KINDS[:no_base]) unless base
+      return record.call(KINDS[:binary]) unless [versions[:hub], base, versions[:worktree]].all? { text?(it) }
+
+      result = three_way(run_dir, versions[:hub], base, versions[:worktree])
+      status = result.status
+      return record.call(KINDS[:conflict], result.stdout) if status&.between?(1, 127)
+      raise Error, "git merge-file failed on #{text(path)}" unless status == 0
+
+      kind = SYNTAX[File.extname(name)]
+      if kind && [versions[:hub], base, versions[:worktree]].all? { valid?(kind, it) } && !valid?(kind, result.stdout)
+        return record.call(KINDS[kind], result.stdout)
+      end
+
+      publish(File.join(dir, NEW + name), result.stdout)
+      record(run_dir, path, MergeRun::MERGED, versions, nil, nil)
+      EXIT_OK
+    end
+
+    # The content of a file of Unison, without following a link. A missing base is no base.
+    def read(file, optional: false)
+      File.open(file, File::RDONLY | File::NOFOLLOW | File::NONBLOCK) do |io|
+        raise Error, "#{text(file)} is not a regular file" unless io.stat.file?
+
+        io.read.b
+      end
+    rescue Errno::ENOENT
+      raise Error, "Unison left no copy at #{text(file)}" unless optional
+    end
+
+    # Text for the merge: valid UTF-8 without NUL bytes (choice 1 of section 16).
+    def text?(content) = !content.include?("\0") && content.dup.force_encoding(Encoding::UTF_8).valid_encoding?
+
+    # git merge-file on copies in a folder of the run, never on the files of Unison in the replica.
+    # The labels name the sides in the markers of the candidate, instead of the temporary files.
+    def three_way(run_dir, hub, base, worktree)
+      work = File.join(run_dir, ".work-#{SecureRandom.hex(8)}")
+      Dir.mkdir(work, 0o700)
+      files = {hub:, base:, worktree:}.map do |side, content|
+        File.join(work, side.to_s).tap { File.open(it, File::WRONLY | File::CREAT | File::EXCL, 0o600) { |io| io.write(content) } }
+      end
+      # In the directory of the pair, like Unison; Runner removes the local variables of Git (E15).
+      @runner.run("git", "merge-file", "-p", "--diff3", "-L", "hub", "-L", "base", "-L", "worktree", *files,
+        chdir: File.dirname(run_dir))
+    ensure
+      FileUtils.rm_rf(work) if work
+    end
+
+    # Whether +content+ passes the syntax check: JSON without a repeated key, YAML whose every
+    # document parses (decisions of the user of 2026-12-15). An empty JSON file does not pass.
+    def valid?(kind, content)
+      utf8 = content.dup.force_encoding(Encoding::UTF_8)
+      if kind == :json
+        JSON.parse(utf8, allow_duplicate_key: false)
+      else
+        Psych.parse_stream(utf8)
+      end
+      true
+    rescue JSON::ParserError, Psych::SyntaxError
+      false
+    end
+
+    # NEW is a new name: O_EXCL never writes over a file that is there already.
+    def publish(file, content)
+      File.open(file, File::WRONLY | File::CREAT | File::EXCL | File::NOFOLLOW, 0o600) do |io|
+        io.write(content)
+        io.fsync
+      end
+    end
+
+    # A record appears whole: built in .new-<name>, then renamed. Returns the status of a conflict.
+    def record(run_dir, path, kind, versions, base, candidate)
+      name = SecureRandom.hex(8)
+      building = File.join(run_dir, ".new-#{name}")
+      Dir.mkdir(building, 0o700)
+      {"base" => base, "candidate" => candidate}.each do |file, content|
+        next unless content
+
+        File.open(File.join(building, file), File::WRONLY | File::CREAT | File::EXCL, 0o600) { it.write(content) }
+      end
+      data = {"version" => 1, "path" => Pairs.encode(path), "kind" => kind,
+              "hub" => Digest::SHA256.hexdigest(versions[:hub]), "worktree" => Digest::SHA256.hexdigest(versions[:worktree]),
+              "base" => !base.nil?, "candidate" => !candidate.nil?}
+      File.write(File.join(building, MergeRun::RECORD), JSON.generate(data), perm: 0o600)
+      File.rename(building, File.join(run_dir, name))
+      EXIT_CONFLICT
+    end
+
+    def text(value) = value.to_s.dup.force_encoding(Encoding::UTF_8).scrub
+  end
+end

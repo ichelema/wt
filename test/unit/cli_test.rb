@@ -85,7 +85,8 @@ class CLITest < Minitest::Test
 
   def test_unknown_command_is_a_usage_error
     assert_usage_error %w[bogus], "unknown command 'bogus'"
-    assert_usage_error %w[merge-helper], "unknown command 'merge-helper'"
+    # merge-helper is an internal command: without its path it prints only its own usage.
+    assert_equal [64, "", "wt: usage: wt merge-helper <path>\n"], wt("merge-helper")
   end
 
   def test_unknown_option_is_a_usage_error

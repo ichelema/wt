@@ -451,7 +451,7 @@ class SyncAllTest < Minitest::Test
     assert_equal [10, "wt: unresolved conflict: the conflicting paths were left as they are; " \
                       "other worktrees may still have different versions\n"], [code, err]
     assert_equal "[OK] #{first}: synchronization complete\n" \
-                 "[CONFLICT] #{second}: memory/a.md (contents changed on both sides)\n" \
+                 "[CONFLICT] #{second}: memory/a.md (merge conflict)\n" \
                  "  id: #{conflict_id("memory/a.md")}\n" \
                  "[PARTIAL] #{second}: other non-conflicting paths synchronized\n", out
     assert_equal({"memory" => :directory, "memory/a.md" => "hub\n", "memory/b.md" => "b\n"}, files(first))
@@ -559,15 +559,17 @@ class SyncAllTest < Minitest::Test
   def test_dry_run_all_with_a_pending_conflict_exits_with_10
     first, second = trees("first", "second")
     synchronized(first, second)
-    write_file(@main, "memory/a.md", "hub\n")
-    write_file(first, "memory/a.md", "first\n")
+    # Permissions changed in two ways stay a conflict for the simulation, where a change of
+    # contents on both sides is a merge (auto_merge_text).
+    File.chmod(0o600, File.join(@main, "memory/a.md"))
+    File.chmod(0o640, File.join(first, "memory/a.md"))
     before = shared(@main, first, second)
 
     code, out, err = wt("sync", "--all", "--dry-run", dir: @main)
 
     assert_equal 10, code
     assert_equal "wt: unresolved conflict: the conflicting paths were left as they are\n", err
-    assert_includes out, "[CONFLICT] #{first}: memory/a.md (contents changed on both sides)\n"
+    assert_includes out, "[CONFLICT] #{first}: memory/a.md (properties changed on both sides)\n"
     refute_includes out, "[PARTIAL]"
     assert_equal before, shared(@main, first, second)
   end

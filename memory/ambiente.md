@@ -123,6 +123,16 @@ controllale di nuovo prima di usarle in una decisione.
   lette. `Psych.parse_stream` mostra chiavi e documenti come sono scritti. `File.read` in modo
   testo con `BOM|UTF-8` solleva `ArgumentError` su un file UTF-16 («ASCII incompatible encoding
   needs binmode»): serve il modo `rb:BOM|UTF-8`.
+- YAML e JSON per il controllo della sintassi dopo un merge (provato il 2026-12-15, Ruby 4.0.7):
+  - `YAML.safe_load` su più documenti legge solo il primo: un secondo documento rotto passa.
+    `Psych.safe_load_stream` esiste anche nella psych di default 5.3.1 e solleva
+    `Psych::SyntaxError` su un documento rotto, ma anche `Psych::DisallowedClass` per una data o un
+    simbolo e `AliasesNotEnabled` per un'ancora, che sono YAML validi. `Psych.parse_stream`
+    controlla solo la sintassi, senza creare oggetti: `wt merge-helper` usa questo.
+  - Senza Bundler RubyGems carica psych 5.5.0 e json 3.2.0 installati da altre gem, non le default
+    (5.3.1 e 2.18.0): `ruby --disable-gems` carica le default. `JSON.parse` di una chiave ripetuta:
+    json 2.18.0 la accetta (tiene l'ultimo valore), json 3.2.0 solleva `JSON::ParserError`. Con
+    `allow_duplicate_key: false` tutte e due sollevano. `JSON.parse("")` solleva.
 - Altri comportamenti di Ruby 4.0.7 provati il 2026-12-12:
   - `File#flock(File::LOCK_EX | File::LOCK_NB)` restituisce `false` quando il lock è già preso,
     anche fra due descrittori dello stesso processo. Un processo figlio non eredita il descrittore.
