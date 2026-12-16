@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
-# Loaded through RUBYOPT into the merge helpers of a wt started with merge_pause.rb. The helper of
+# The program of the merge helpers of a wt started with merge_pause.rb: it patches the helper, then
+# runs exe/wt with the same arguments. The helper of
 # the file WT_TEST_PAUSE_PATH stops at WT_TEST_PAUSE_AT: "start", before it opens the lock of its
 # run, or "merge", once it holds the shared flock of the run, before it reads the versions. There it
 # creates <WT_TEST_PAUSE_DIR>/paused and waits for <WT_TEST_PAUSE_DIR>/release: the test
@@ -37,3 +38,5 @@ Wt::MergeHelper.prepend(Module.new do
     super
   end
 end)
+
+load File.expand_path("../../exe/wt", __dir__)
