@@ -45,12 +45,14 @@ All notable changes to wt are listed here. The format follows
 
 - A shared symbolic link whose target changed in a different way on each side (or that both sides
   added with different targets) is a conflict: `wt sync` exits with 10 and records the entry, with
-  the SHA-256 digest of the target of each side, instead of exiting with 20 without an entry. `wt sync --dry-run` and
-  `wt status` show it too (ICH-744).
+  the SHA-256 digest of the target of each side, instead of exiting with 20 without an entry.
+  `wt sync --dry-run` and `wt status` show it too (ICH-744).
 - When Unison is killed while a merge helper runs, after a clean merge of another file, `wt sync`
   no longer runs Unison again: it exits with 20 ("Unison was killed by a signal") and leaves the
-  leftovers of the interrupted merge in place until the helper ends; the next command moves them
-  (ICH-754).
+  leftovers of the interrupted merge in place until the helper ends. The next `wt sync`,
+  `wt sync --all`, `wt attach` or `wt remove` moves them; `wt status` and `wt sync --dry-run` only
+  list them (ICH-754).
 - When that helper is still running after `lock_timeout_seconds`, `wt sync --all` runs no other
   pair: it no longer moves the leftovers of the hub or runs Unison on it while the helper may still
-  write there. Each pair that did not run reports the same error and exits with 20 (ICH-754).
+  write there. Each pair that did not run reports the same error, and the command exits with 20
+  (ICH-754).
