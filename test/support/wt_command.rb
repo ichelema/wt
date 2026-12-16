@@ -46,6 +46,18 @@ module WtCommand
     run_clean("/bin/sh", "-c", 'cd "$1" && rmdir "$1" && shift && exec "$@"', "sh", dir, *command, dir: sandbox, env:)
   end
 
+  # Whether the process +pid+ has the file +path+ open: wt opens the lock file, then waits for it.
+  def open_by?(pid, path)
+    Dir.children("/proc/#{pid}/fd").any? do
+      File.readlink("/proc/#{pid}/fd/#{it}") == path
+    rescue Errno::ENOENT
+      false
+    end
+  rescue Errno::ENOENT, Errno::EACCES
+    # A process in the middle of its execve does not let its fd directory be read (memory/ambiente.md).
+    false
+  end
+
   # A PATH that contains only the given programs, to simulate a missing dependency.
   def path_with_only(dir, *programs)
     programs.each { File.symlink(find_program(it), File.join(dir, it)) }

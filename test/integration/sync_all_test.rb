@@ -343,7 +343,7 @@ class SyncAllTest < Minitest::Test
         unsetenv_others: true)
       @processes << process
       stdin.close
-      wait_until { lock_open?(process.pid, lock) }
+      wait_until { open_by?(process.pid, lock) }
       sleep 0.5
 
       assert process.alive?, "wt did not wait for the lock"
@@ -639,17 +639,5 @@ class SyncAllTest < Minitest::Test
       flunk "timed out" if Process.clock_gettime(Process::CLOCK_MONOTONIC) > deadline
       sleep 0.01
     end
-  end
-
-  # Whether the process +pid+ has the file +path+ open: wt opens the lock file, then waits for it.
-  def lock_open?(pid, path)
-    Dir.children("/proc/#{pid}/fd").any? do
-      File.readlink("/proc/#{pid}/fd/#{it}") == path
-    rescue Errno::ENOENT
-      false
-    end
-  rescue Errno::ENOENT, Errno::EACCES
-    # A process in the middle of its execve does not let its fd directory be read (memory/ambiente.md).
-    false
   end
 end

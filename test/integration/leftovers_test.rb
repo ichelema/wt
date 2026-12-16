@@ -139,18 +139,6 @@ class MergeLeftoversTest < Minitest::Test
     end.map { File.basename(it).to_i }
   end
 
-  # Whether process +pid+ has +path+ open.
-  def open_by?(pid, path)
-    Dir.children("/proc/#{pid}/fd").any? do
-      File.readlink("/proc/#{pid}/fd/#{it}") == path
-    rescue Errno::ENOENT
-      false
-    end
-  rescue Errno::ENOENT, Errno::EACCES
-    # A process in the middle of its execve does not let its fd directory be read (memory/ambiente.md).
-    false
-  end
-
   def monotonic = Process.clock_gettime(Process::CLOCK_MONOTONIC)
 
   # Waits up to +seconds+ for the block to be true.
