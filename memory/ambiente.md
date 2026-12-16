@@ -233,6 +233,12 @@ controllale di nuovo prima di usarle in una decisione.
     helper dei test che legge i file aperti di un processo appena avviato tratta `EACCES` ed
     `ENOENT` di `Dir.children` come «non ancora aperto» (lotto 5c). La cartella di un processo
     zombie resta leggibile.
+  - `Process.spawn(..., out: file, err: file)` con lo stesso percorso apre il file due volte: lo
+    stderr scrive dall'inizio e copre lo stdout (prova del lotto 5c, Ruby 4.0.7). Per un solo
+    file usa `out: file, err: [:child, :out]`.
+  - Ruby divide `RUBYOPT` sugli spazi: `-r<percorso con spazio>` dà `invalid switch in RUBYOPT`
+    (prova del lotto 5c). Per caricare una patch di test nell'helper di merge, i test cambiano
+    `WT_EXE`, che Unison passa alla shell tra virgolette (`test/support/merge_pause.rb`).
   - L'ordine dei worktree secondari in `git worktree list` non è quello di creazione: in un test
     che dà un nome a ogni worktree creali uno alla volta.
 
