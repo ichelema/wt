@@ -139,24 +139,7 @@ class MergeLeftoversTest < Minitest::Test
     end.map { File.basename(it).to_i }
   end
 
-  # The pid of the helper that holds the shared flock of a run of the pair in +dir+, or nil
-  # (/proc/locks: "1: FLOCK  ADVISORY  READ <pid> <major>:<minor>:<inode> 0 EOF").
-  def lock_holder(dir)
-    inodes = Dir.glob(File.join(dir, "merge-*", "lock")).filter_map do
-      File.stat(it).ino
-    rescue Errno::ENOENT
-      nil
-    end
-    line = File.readlines("/proc/locks").find do
-      fields = it.split
-      fields[1] == "FLOCK" && fields[3] == "READ" && inodes.include?(fields[5].split(":").last.to_i)
-    end
-    line&.split&.[](4)&.to_i
-  end
-
   def monotonic = Process.clock_gettime(Process::CLOCK_MONOTONIC)
-
-  def merge_files = Dir.glob("memory/.unison.merge1-*", File::FNM_DOTMATCH, base: @main)
 
   # Waits up to +seconds+ for the block to be true.
   def wait_until(seconds, message)
@@ -167,61 +150,65 @@ class MergeLeftoversTest < Minitest::Test
     end
   end
 
-  # The pairs of first and second share 24 files that the hub and first changed on distinct lines:
-  # Unison runs the helper, a Ruby process, once for each of them.
-  def interrupted_setup
+  # The pairs of first and second share two files that the hub and first changed on distinct lines:
+  # Unison runs the helper, a Ruby process, for each of them. The wt of first starts with
+  # merge_pause.rb: the helper of +path+ stops +at+ "start" or "merge" (merge_pause_helper.rb) until
+  # #release, so the test acts at a known point of a real merge. +args+ go to `wt sync`.
+  def interrupted_setup(at, path, *args)
     @first = tree("first")
     @second = tree("second")
-    @names = (1..24).map { format("memory/f%02d.md", it) }
+    @names = %w[memory/f01.md memory/f02.md]
     synchronized(@names.to_h { [it, lines] })
     @first_dir = pair_dir(@first)
     @names.each do |name|
       write_file(@main, name, lines(0 => "hub\n"))
       write_file(@first, name, lines(8 => "worktree\n"))
     end
+    @pause = File.join(sandbox, "pause")
+    Dir.mkdir(@pause)
     @out_file = File.join(sandbox, "sync.out")
-    @wt = Process.spawn(clean_env, *wt_command("sync"), chdir: @first, unsetenv_others: true, out: @out_file, err: @out_file)
+    env = clean_env.merge("WT_TEST_PAUSE_DIR" => @pause, "WT_TEST_PAUSE_AT" => at, "WT_TEST_PAUSE_PATH" => path)
+    @wt = Process.spawn(env, *paused_wt_command("sync", *args), chdir: @first, unsetenv_others: true, out: @out_file, err: [:child, :out])
   end
 
-  # Stops the Unison that wt runs when the block says so, with the files of a merge in the hub, and
-  # returns its pid with the block value. A file of Unison seen before the stop may be gone after it:
-  # Unison goes on, and the next merge is tried.
-  def stop_unison
-    deadline = monotonic + 60
-    loop do
-      flunk "wt ended before a merge was caught: #{File.read(@out_file)}" if Process.wait(@wt, Process::WNOHANG)
-      flunk "no merge caught in 60 seconds" if monotonic > deadline
-      unison = children(@wt).find { command_name(it) == "unison" }
-      value = unison && merge_files.any? && yield
-      if value
-        Process.kill("STOP", unison)
-        return [unison, value] if merge_files.any?
+  # The command of WtCommand#wt_command with the patch that pauses a merge helper, after the
+  # measurement of the coverage.
+  def paused_wt_command(*args)
+    [RbConfig.ruby, *WtCommand::COVERAGE_OPTIONS, "-I", File.join(WtCommand::ROOT, "lib"),
+      "-r", File.join(WtCommand::ROOT, "test", "support", "merge_pause.rb"), File.join(WtCommand::ROOT, "exe", "wt"), *args]
+  end
 
-        Process.kill("CONT", unison)
-      end
-      sleep 0.002
+  # Waits for the helper to stop at its point and returns the pid of the Unison that runs it.
+  def paused_unison
+    paused = File.join(@pause, "paused")
+    wait_until(60, "no helper paused in 60 seconds") do
+      flunk "wt ended before the helper paused: #{File.read(@out_file)}" if Process.wait(@wt, Process::WNOHANG)
+      File.exist?(paused)
+    end
+    unison = children(@wt).find { command_name(it) == "unison" }
+
+    assert unison, "no Unison runs the paused helper"
+    unison
+  end
+
+  def release = File.write(File.join(@pause, "release"), "")
+
+  # Whether a helper recorded a clean merge of +path+ in a run of the pair of first. A record is a
+  # folder renamed into place once complete (MergeRun).
+  def merged?(path)
+    Dir.glob(File.join(@first_dir, "merge-*", "*", "record.json")).any? do
+      data = JSON.parse(File.read(it))
+      data["kind"] == "merged" && data["path"].unpack1("m0") == path
     end
   end
 
-  # Stops Unison, then the helper that holds the flock of its run before it wrote its record: wt
-  # reads the records as soon as Unison ends, and a clean merge would make it run Unison again.
-  def stop_unison_and_helper
-    loop do
-      unison, helper = stop_unison { lock_holder(@first_dir) }
-      begin
-        Process.kill("STOP", helper)
-      rescue Errno::ESRCH
-        helper = nil
-      end
-      return [unison, helper] if helper && lock_holder(@first_dir) == helper && records.empty?
-
-      Process.kill("CONT", helper) if helper
-      Process.kill("CONT", unison)
+  # Waits for wt to open the lock of its run of the pair of first: wt read the records of the
+  # helpers, and waits for the helpers that still hold the lock (MergeRun#locked).
+  def wait_for_the_run_lock
+    wait_until(60, "wt did not open the lock of its run") do
+      Dir.glob(File.join(@first_dir, "merge-*", "lock")).any? { open_by?(@wt, it) }
     end
   end
-
-  # The records that the helpers completed in the runs of the pair of first.
-  def records = Dir.glob(File.join(@first_dir, "merge-*", "*")).select { File.basename(it).match?(/\A\h{16}\z/) }
 
   # A test that failed halfway leaves no process behind: wt, its Unison and the helpers, maybe stopped.
   def stop_processes
@@ -273,18 +260,18 @@ class MergeLeftoversTest < Minitest::Test
   end
 
   # T26: Unison killed with kill -9 while the helper merges, after the helper took the shared flock of
-  # its run. The test stops the helper too, so that wt finds it alive after the death of Unison.
+  # its run. The helper of the first file stops there; the test lets it go after the death of Unison,
+  # once wt read the records of the run and waits for the helper: it writes NEW after it (E44).
   def test_t26_a_unison_killed_while_the_helper_merges_leaves_the_originals_and_no_leftover_reaches_a_worktree
-    interrupted_setup
-    unison, helper = stop_unison_and_helper
-    caught = merge_files.first.sub(".unison.merge1-", "")
-    Process.kill("KILL", unison)
+    caught = "memory/f01.md"
+    interrupted_setup("merge", caught)
+    Process.kill("KILL", paused_unison)
     first_log = log_size(@first)
-    sleep 0.3
+    wait_for_the_run_lock
 
     # wt waits for the helper that Unison left: it ends only after it.
     assert_nil Process.wait(@wt, Process::WNOHANG), "wt ended while the helper was still running"
-    Process.kill("CONT", helper)
+    release
     code, output = wt_result
 
     assert_equal 20, code, output
@@ -331,18 +318,19 @@ class MergeLeftoversTest < Minitest::Test
   # T26, the other moment: Unison killed after it wrote the files of a merge and started the helper,
   # before the helper takes the shared flock of its run (the start of Ruby). wt cannot wait for a
   # helper that holds no lock yet, so it may still be alive when wt ends: it finds the run gone, or
-  # its lock no longer at its path, and writes nothing (MergeRun#locked).
+  # its lock no longer at its path, and writes nothing (MergeRun#locked). The helper of the first file
+  # stops before it opens the lock, and the test lets it go after the end of wt.
   def test_t26_a_unison_killed_before_the_helper_takes_its_lock_leaves_a_helper_that_writes_nothing
-    interrupted_setup
-    unison, = stop_unison { lock_holder(@first_dir).nil? }
-    caught = merge_files.first.sub(".unison.merge1-", "")
-    Process.kill("KILL", unison)
+    caught = "memory/f01.md"
+    interrupted_setup("start", caught)
+    Process.kill("KILL", paused_unison)
     code, output = wt_result
     found = unison_files(@main)
 
     assert_equal 20, code, output
     assert_includes output, "Unison was killed by a signal"
     assert_empty merge_runs
+    release
     wait_until(5, "the helper did not end") { helpers.empty? }
     assert_equal found, unison_files(@main), "a helper wrote in the hub after the end of wt"
     assert_originals(caught)
@@ -351,6 +339,66 @@ class MergeLeftoversTest < Minitest::Test
     assert(found.all? { it.start_with?("memory/.unison.merge") }, found.inspect)
     refute_includes found, caught.sub("memory/", "memory/.unison.mergenew1-")
     assert_second_moves(found)
+  end
+
+  # T26 after a clean merge: Unison killed while the helper of the second file merges. A clean merge
+  # makes wt run Unison again (E44), but not after a Unison that was killed: the run again would move
+  # the leftovers while the helper still writes (decision of the user of 2026-12-16). wt waits for the
+  # helper, leaves the leftovers where they are, and the next command moves them.
+  def test_t26_a_unison_killed_after_a_clean_merge_is_not_run_again
+    caught = "memory/f02.md"
+    interrupted_setup("merge", caught)
+    unison = paused_unison
+    # The clean merge that would make wt run Unison again is recorded before the kill.
+    wait_until(5, "no clean merge of memory/f01.md recorded before the kill") { merged?("memory/f01.md") }
+    Process.kill("KILL", unison)
+    wait_for_the_run_lock
+    leftovers = %w[merge1 merge2 mergearch].map { caught.sub("memory/", "memory/.unison.#{it}-") }
+
+    assert_empty(leftovers - unison_files(@main), "the leftovers left the hub while the helper still runs")
+    assert_empty folders
+    release
+    code, output = wt_result
+
+    assert_equal 20, code, output
+    assert_includes output, "Unison was killed by a signal"
+    assert_empty leftover_lines(output)
+    assert_empty merge_runs
+    wait_until(5, "the helper did not end") { helpers.empty? }
+    assert_originals(caught)
+    found = unison_files(@main)
+
+    assert_equal [*leftovers, caught.sub("memory/", "memory/.unison.mergenew1-")].sort, found
+    assert_second_moves(found)
+  end
+
+  # T26 with --all: Unison of the pair of first killed while a helper merges, and lock_timeout_seconds
+  # runs out before the helper ends. The helper may still write in the hub (section 7), so no other
+  # pair of the command runs: none moves the leftovers of the hub or runs Unison on it, and each one
+  # has the error of the helper as its last result. The next command moves the leftovers.
+  def test_t26_sync_all_runs_no_other_pair_while_a_helper_of_an_interrupted_run_still_runs
+    config = File.join(@state, "config.yml")
+    File.write(config, File.read(config).sub(/^lock_timeout_seconds: .*$/, "lock_timeout_seconds: 0"))
+    caught = "memory/f02.md"
+    interrupted_setup("merge", caught, "--all")
+    second = @names.to_h { [it, read(@second, it)] }
+    Process.kill("KILL", paused_unison)
+    code, output = wt_result
+    leftovers = %w[merge1 merge2 mergearch].map { caught.sub("memory/", "memory/.unison.#{it}-") }
+
+    assert_equal 20, code, output
+    [@first, @second, @tree].each do |tree|
+      assert_match(/^\[ERROR\] #{Regexp.escape(tree)}: a merge helper of an interrupted run is still running in /, output)
+    end
+    assert_empty leftover_lines(output)
+    assert_empty(leftovers - unison_files(@main), "the leftovers left the hub while the helper still runs")
+    assert_equal second, @names.to_h { [it, read(@second, it)] }
+    [@second, @tree].each do |tree|
+      assert_equal "error", JSON.parse(File.read(File.join(@state, "state", "results.json")))["pairs"][pair_id(tree)]["outcome"]
+    end
+    release
+    wait_until(5, "the helper did not end") { helpers.empty? }
+    assert_second_moves(unison_files(@main))
   end
 
   # A pair in recovery comes back with `wt attach`, which moves the leftovers of both replicas

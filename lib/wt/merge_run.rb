@@ -18,6 +18,9 @@ module Wt
     LOCK = "lock"
     RECORD = "record.json"
 
+    # A helper of the run still holds its lock after the timeout: it may still write in the hub.
+    HelperRunning = Class.new(Error)
+
     # A record of the helper. +kind+ is one of MergeHelper::KINDS, or MERGED for a clean merge.
     # +hub+ and +worktree+ are the SHA-256 of the versions the helper read; +base+ and +candidate+
     # the paths of their copies in the run, or nil.
@@ -109,7 +112,7 @@ module Wt
       end
       begin
         unless Lock.exclusive(lock, timeout)
-          raise Error, "a merge helper of an interrupted run is still running in #{dir} (waited #{timeout} seconds); " \
+          raise HelperRunning, "a merge helper of an interrupted run is still running in #{dir} (waited #{timeout} seconds); " \
                        "nothing was synchronized"
         end
 

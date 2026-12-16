@@ -17,6 +17,9 @@ module Wt
       def initialize(emptied: [], **) = super
 
       def success? = status == 0 && complete && !indeterminate && skipped.empty? && failed.empty?
+
+      # Unison ran to the end: not killed by a signal, not stopped with 3 or a fatal error.
+      def finished? = [0, 1, 2].include?(status)
     end
 
     # The preferences of section 4. Never prefer, force, ignorearchives or ignorelocks; confirmbigdel

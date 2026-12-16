@@ -635,7 +635,7 @@ class StalePairsTest < Minitest::Test
         unsetenv_others: true)
       @processes << process
       stdin.close
-      wait_until { lock_open?(process.pid, lock) }
+      wait_until { open_by?(process.pid, lock) }
       # Another process adds and registers a worktree while wt waits: this one, which holds the lock.
       add_worktree(@main, late, "--detach")
       pairs = Wt::Pairs.new(Wt::Repository.discover(@main))
@@ -738,15 +738,6 @@ class StalePairsTest < Minitest::Test
     until yield
       flunk "timed out" if Process.clock_gettime(Process::CLOCK_MONOTONIC) > deadline
       sleep 0.01
-    end
-  end
-
-  # Whether the process +pid+ has the file +path+ open: wt opens the lock file, then waits for it.
-  def lock_open?(pid, path)
-    Dir.children("/proc/#{pid}/fd").any? do
-      File.readlink("/proc/#{pid}/fd/#{it}") == path
-    rescue Errno::ENOENT
-      false
     end
   end
 end

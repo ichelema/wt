@@ -23,6 +23,7 @@ class ConflictsTest < Minitest::Test
   NO_BASE = "no common base"
   UPDATES = "conflicting updates"
   PROPERTIES = "properties changed on both sides"
+  LINKS = "symbolic links changed on both sides"
   USAGE = "Usage: wt conflicts [--all] [--worktree <path>] [--json]"
   NOT_INITIALIZED = "wt: wt is not initialized in this repository: run 'wt init'\n"
   CONFLICT_MESSAGE = "wt: unresolved conflict: the conflicting paths were left as they are\n"
@@ -274,6 +275,97 @@ class ConflictsTest < Minitest::Test
     assert_equal({"type" => "symlink", "mode" => mode(@tree, "memory/l.md"), "sha256" => sha("keep.md")},
       data["snapshots"].first["worktree"])
     assert_equal [sha("l, hub\n")], copies(data["id"])
+  end
+
+  # Points +relative+ of +dir+ to +target+, in place of what was there.
+  def link(dir, relative, target)
+    full = File.join(dir, relative)
+    File.delete(full) if File.symlink?(full)
+    File.symlink(target, full)
+  end
+
+  def target(dir, relative) = File.readlink(File.join(dir, relative)).b
+
+  # The state that the registry gives to a symbolic link: the SHA-256 of its target, no copy.
+  def link_state(dir, relative) = {"type" => "symlink", "mode" => mode(dir, relative), "sha256" => sha(target(dir, relative))}
+
+  # ICH-744: a link with a different target on each side is a conflict (section 14, E46), also in
+  # the simulation, also for names and targets that are not ASCII or not UTF-8. The merge helper
+  # never runs for a link. The entry closes when the two links are the same again.
+  def test_symbolic_links_changed_on_both_sides_are_a_conflict
+    names = ["memory/l", "memory/café ñ", "memory/caf\xE9"]
+    synchronized("memory/keep.md" => "keep\n")
+    names.each { link(@main, it, "base") }
+
+    assert_equal 0, sync.first
+    names.each do |name|
+      link(@main, name, "hub")
+      link(@tree, name, "caf\xE9 worktree")
+    end
+
+    code, out, = sync
+
+    assert_equal 10, code, out
+    ids = names.to_h { [it, conflict_id(it)] }
+    lines = names.map { "[CONFLICT] #{@tree}: #{it} (#{LINKS})\n  id: #{ids[it]}\n".b }
+    lines.each { assert_includes out.b, it }
+    names.each do |name|
+      data = entry(name)
+
+      assert_equal LINKS, data["kind"]
+      assert_equal [{"hub" => link_state(@main, name), "worktree" => link_state(@tree, name)}],
+        data["snapshots"].map { it.slice("hub", "worktree") }
+      assert_equal LINKS, data["snapshots"].first["reason"]
+      assert_empty copies(ids[name])
+      assert_equal ["hub".b, "caf\xE9 worktree".b], [target(@main, name), target(@tree, name)]
+    end
+    before = snapshot(conflicts_dir)
+
+    code, out, = sync("--dry-run")
+
+    assert_equal 10, code, out
+    lines.each { assert_includes out.b, it }
+    code, out, = wt("status", dir: @main)
+
+    assert_equal 10, code, out
+    lines.each { assert_includes out.b, it }
+    assert_equal before, snapshot(conflicts_dir)
+
+    names.each { link(@tree, it, "hub") }
+
+    assert_equal [0, "[OK] #{@tree}: synchronization complete\n", ""], sync
+    names.each { assert_equal "resolved", conflict_entries.fetch(ids[it])["status"] }
+    assert_equal [0, "No open conflicts\n", ""], conflicts
+  end
+
+  # E46: a link added on both sides with different targets has the same reason as a changed one.
+  def test_symbolic_links_added_on_both_sides_are_a_conflict
+    synchronized("memory/keep.md" => "keep\n")
+    link(@main, "memory/n", "hub")
+    link(@tree, "memory/n", "worktree")
+
+    code, out, = sync
+
+    assert_equal 10, code, out
+    id = conflict_id("memory/n")
+
+    assert_includes out, "[CONFLICT] #{@tree}: memory/n (#{LINKS})\n  id: #{id}\n"
+    assert_equal({"hub" => link_state(@main, "memory/n"), "worktree" => link_state(@tree, "memory/n")},
+      entry("memory/n")["snapshots"].first.slice("hub", "worktree"))
+  end
+
+  # A reason that is not in the list stays an error, with no entry (section 3): Unison skips a FIFO
+  # with "has unknown file type", and wt does not stop it before Unison.
+  def test_an_unknown_reason_of_unison_is_an_error_and_no_conflict
+    synchronized("memory/a.md" => "a\n")
+    File.mkfifo(File.join(@tree, "memory/pipe"))
+
+    code, out, err = sync
+
+    assert_equal [20, "wt: synchronization failed\n"], [code, err], out
+    assert_match(%r{^\[ERROR\] #{Regexp.escape(@tree)}: memory/pipe: .*has unknown file type$}, out)
+    refute_includes out, "[CONFLICT]"
+    assert_equal [0, "No open conflicts\n", ""], conflicts
   end
 
   # D10: one entry per pair and path while the conflict is open, also for the names that are not

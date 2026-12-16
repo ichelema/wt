@@ -228,6 +228,11 @@ controllale di nuovo prima di usarle in una decisione.
     più `-e`, per un testo letterale `-F`.
   - La shell del tool Bash è zsh: `${PIPESTATUS[0]}` è vuoto. Salva l'output del comando in un
     log e leggi `$?` subito dopo.
+  - `/proc/<pid>/fd` di un processo che sta eseguendo `execve` dà `Errno::EACCES` per un istante
+    (prova del 2026-12-16, Linux 7.3.8: 36 volte su 200 avvii, letto subito dopo lo spawn). Un
+    helper dei test che legge i file aperti di un processo appena avviato tratta `EACCES` ed
+    `ENOENT` di `Dir.children` come «non ancora aperto» (lotto 5c). La cartella di un processo
+    zombie resta leggibile.
   - L'ordine dei worktree secondari in `git worktree list` non è quello di creazione: in un test
     che dà un nome a ogni worktree creali uno alla volta.
 
