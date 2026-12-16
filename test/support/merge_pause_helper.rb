@@ -25,9 +25,15 @@ module MergePause
 end
 
 Wt::MergeHelper.prepend(Module.new do
-  def run(args) = MergePause.wait("start", args.first).then { super }
+  def run(args)
+    MergePause.wait("start", args.first)
+    super
+  end
 
   private
 
-  def merge(run_dir, hub, path) = MergePause.wait("merge", path).then { super }
+  def merge(run_dir, hub, path)
+    MergePause.wait("merge", path)
+    super
+  end
 end)
