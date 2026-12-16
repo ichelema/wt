@@ -445,7 +445,7 @@ module Wt
       # the next run (section 14, E44): one more run propagates them, or finds them in conflict. Only
       # after a run that ended with an exit status: a Unison killed during a merge leaves a helper that
       # may still write, and the run again would move its leftovers (decision of the user of 2026-12-16).
-      result, records = unison(pair, runs) if [0, 1, 2].include?(result.status) && records.each_value.any? { !it.conflict? }
+      result, records = unison(pair, runs) if result.finished? && records.each_value.any? { !it.conflict? }
       conflicts = []
       errors = []
       pending = []
@@ -513,7 +513,7 @@ module Wt
     # read, shows the ids of the open entries and writes nothing. A failed write is an error of the pair.
     def conflict_ids(pair, result, conflicts, errors, records)
       registry = (@registry ||= ConflictRegistry.new(@repository))
-      trusted = !@dry_run && [0, 1, 2].include?(result.status) && errors.none? { |path, _| path.nil? }
+      trusted = !@dry_run && result.finished? && errors.none? { |path, _| path.nil? }
       return registry.open_ids(pair.id, conflicts) unless trusted
 
       ids, failures = registry.update(pair, conflicts:, errors:, paths:, records:)
