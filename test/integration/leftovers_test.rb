@@ -341,6 +341,34 @@ class MergeLeftoversTest < Minitest::Test
     assert_second_moves(found)
   end
 
+  # T26 after a clean merge: Unison killed while the helper of the second file merges. A clean merge
+  # makes wt run Unison again (E44), but not after a Unison that was killed: the run again would move
+  # the leftovers while the helper still writes (decision of the user of 2026-12-16). wt waits for the
+  # helper, leaves the leftovers where they are, and the next command moves them.
+  def test_t26_a_unison_killed_after_a_clean_merge_is_not_run_again
+    caught = "memory/f02.md"
+    interrupted_setup("merge", caught)
+    Process.kill("KILL", paused_unison)
+    wait_for_the_run_lock
+    leftovers = %w[merge1 merge2 mergearch].map { caught.sub("memory/", "memory/.unison.#{it}-") }
+
+    assert_empty(leftovers - unison_files(@main), "the leftovers left the hub while the helper still runs")
+    assert_empty folders
+    release
+    code, output = wt_result
+
+    assert_equal 20, code, output
+    assert_includes output, "Unison was killed by a signal"
+    assert_empty leftover_lines(output)
+    assert_empty merge_runs
+    wait_until(5, "the helper did not end") { helpers.empty? }
+    assert_originals(caught)
+    found = unison_files(@main)
+
+    assert_equal [*leftovers, caught.sub("memory/", "memory/.unison.mergenew1-")].sort, found
+    assert_second_moves(found)
+  end
+
   # A pair in recovery comes back with `wt attach`, which moves the leftovers of both replicas
   # before the union.
   def test_wt_attach_of_a_pair_in_recovery_moves_the_leftovers_before_the_union
