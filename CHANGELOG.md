@@ -45,7 +45,7 @@ All notable changes to wt are listed here. The format follows
 
 - A shared symbolic link whose target changed in a different way on each side (or that both sides
   added with different targets) is a conflict: `wt sync` exits with 10 and records the entry, with
-  the target of each side, instead of exiting with 20 without an entry. `wt sync --dry-run` and
+  the SHA-256 digest of the target of each side, instead of exiting with 20 without an entry. `wt sync --dry-run` and
   `wt status` show it too (ICH-744).
 - When Unison is killed while a merge helper runs, after a clean merge of another file, `wt sync`
   no longer runs Unison again: it exits with 20 ("Unison was killed by a signal") and leaves the
