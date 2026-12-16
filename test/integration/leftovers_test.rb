@@ -153,8 +153,8 @@ class MergeLeftoversTest < Minitest::Test
   # The pairs of first and second share two files that the hub and first changed on distinct lines:
   # Unison runs the helper, a Ruby process, for each of them. The wt of first starts with
   # merge_pause.rb: the helper of +path+ stops +at+ "start" or "merge" (merge_pause_helper.rb) until
-  # #release, so the test acts at a known point of a real merge.
-  def interrupted_setup(at, path)
+  # #release, so the test acts at a known point of a real merge. +args+ go to `wt sync`.
+  def interrupted_setup(at, path, *args)
     @first = tree("first")
     @second = tree("second")
     @names = %w[memory/f01.md memory/f02.md]
@@ -168,7 +168,7 @@ class MergeLeftoversTest < Minitest::Test
     Dir.mkdir(@pause)
     @out_file = File.join(sandbox, "sync.out")
     env = clean_env.merge("WT_TEST_PAUSE_DIR" => @pause, "WT_TEST_PAUSE_AT" => at, "WT_TEST_PAUSE_PATH" => path)
-    @wt = Process.spawn(env, *paused_wt_command("sync"), chdir: @first, unsetenv_others: true, out: @out_file, err: @out_file)
+    @wt = Process.spawn(env, *paused_wt_command("sync", *args), chdir: @first, unsetenv_others: true, out: @out_file, err: [:child, :out])
   end
 
   # The command of WtCommand#wt_command with the patch that pauses a merge helper, after the
@@ -358,6 +358,35 @@ class MergeLeftoversTest < Minitest::Test
 
     assert_equal [*leftovers, caught.sub("memory/", "memory/.unison.mergenew1-")].sort, found
     assert_second_moves(found)
+  end
+
+  # T26 with --all: Unison of the pair of first killed while a helper merges, and lock_timeout_seconds
+  # runs out before the helper ends. The helper may still write in the hub (section 7), so no other
+  # pair of the command runs: none moves the leftovers of the hub or runs Unison on it, and each one
+  # has the error of the helper as its last result. The next command moves the leftovers.
+  def test_t26_sync_all_runs_no_other_pair_while_a_helper_of_an_interrupted_run_still_runs
+    config = File.join(@state, "config.yml")
+    File.write(config, File.read(config).sub(/^lock_timeout_seconds: .*$/, "lock_timeout_seconds: 0"))
+    caught = "memory/f02.md"
+    interrupted_setup("merge", caught, "--all")
+    second = @names.to_h { [it, read(@second, it)] }
+    Process.kill("KILL", paused_unison)
+    code, output = wt_result
+    leftovers = %w[merge1 merge2 mergearch].map { caught.sub("memory/", "memory/.unison.#{it}-") }
+
+    assert_equal 20, code, output
+    [@first, @second, @tree].each do |tree|
+      assert_match(/^\[ERROR\] #{Regexp.escape(tree)}: a merge helper of an interrupted run is still running in /, output)
+    end
+    assert_empty leftover_lines(output)
+    assert_empty(leftovers - unison_files(@main), "the leftovers left the hub while the helper still runs")
+    assert_equal second, @names.to_h { [it, read(@second, it)] }
+    [@second, @tree].each do |tree|
+      assert_equal "error", JSON.parse(File.read(File.join(@state, "state", "results.json")))["pairs"][pair_id(tree)]["outcome"]
+    end
+    release
+    wait_until(5, "the helper did not end") { helpers.empty? }
+    assert_second_moves(unison_files(@main))
   end
 
   # A pair in recovery comes back with `wt attach`, which moves the leftovers of both replicas

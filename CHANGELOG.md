@@ -51,3 +51,6 @@ All notable changes to wt are listed here. The format follows
   no longer runs Unison again: it exits with 20 ("Unison was killed by a signal") and leaves the
   leftovers of the interrupted merge in place until the helper ends; the next command moves them
   (ICH-754).
+- When that helper is still running after `lock_timeout_seconds`, `wt sync --all` runs no other
+  pair: it no longer moves the leftovers of the hub or runs Unison on it while the helper may still
+  write there. Each pair that did not run reports the same error and exits with 20 (ICH-754).

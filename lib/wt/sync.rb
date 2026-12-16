@@ -423,11 +423,17 @@ module Wt
     end
 
     # Runs Unison for +pair+ and records the result for `wt status`; a simulation records nothing.
-    # An error of wt about the pair (archives to recover, for one) is an error of that pair only.
+    # An error of wt about the pair (archives to recover, for one) is an error of that pair only. A
+    # merge helper that outlived the wait for its run is not: it may still write in the hub (section
+    # 7), so no later pair of the command runs, and each one has the same error as its last result,
+    # as for a refusal (decision of the user of 2026-12-13).
     def sync_pair(pair, registered)
       report = begin
+        raise @helper_running if @helper_running
+
         run_pair(pair, registered)
       rescue Error => e
+        @helper_running = e if e.is_a?(MergeRun::HelperRunning)
         PairReport.new(worktree: pair.worktree, id: pair.id, registered:, would_register: false, conflicts: [],
           pending: [], errors: [[nil, e.message]])
       end
