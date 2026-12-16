@@ -40,3 +40,10 @@ All notable changes to wt are listed here. The format follows
   worktree Git no longer lists, of the generations that a new registration replaced, and the state
   directories that no pair names, with a `[DELETED]` line. `wt status` and `wt sync --dry-run` show
   such a pair as `[MISSING]` with "the next wt sync deletes it" (ICH-729).
+
+### Fixed
+
+- A shared symbolic link whose target changed in a different way on each side (or that both sides
+  added with different targets) is a conflict: `wt sync` exits with 10 and records the entry, with
+  the target of each side, instead of exiting with 20 without an entry. `wt sync --dry-run` and
+  `wt status` show it too (ICH-744).

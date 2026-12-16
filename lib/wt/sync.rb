@@ -8,10 +8,11 @@ module Wt
   # configuration and the pairs. The functions below assume the lock.
   class Sync
     # The reasons of a skipped path that mean a conflict, as Unison 2.54.0 prints them (section 14,
-    # E3, E30 and E32): changes on both sides, delete/modify and a change of type, permissions
-    # changed on both sides. Any other reason is an error: an unknown reason is never taken as a
-    # conflict or as a success (section 3).
-    CONFLICT_REASONS = ["contents changed on both sides", "conflicting updates", "properties changed on both sides"].freeze
+    # E3, E30, E32 and E46): changes on both sides, delete/modify and a change of type, permissions
+    # changed on both sides, a symbolic link with a different target on each side. Any other reason
+    # is an error: an unknown reason is never taken as a conflict or as a success (section 3).
+    CONFLICT_REASONS = ["contents changed on both sides", "conflicting updates", "properties changed on both sides",
+      "symbolic links changed on both sides"].freeze
 
     # Every command that reads the state of wt says the same when there is none (also `wt list`).
     NOT_INITIALIZED = "wt is not initialized in this repository: run 'wt init'"
