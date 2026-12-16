@@ -193,6 +193,15 @@ class MergeLeftoversTest < Minitest::Test
 
   def release = File.write(File.join(@pause, "release"), "")
 
+  # Whether a helper recorded a clean merge of +path+ in a run of the pair of first. A record is a
+  # folder renamed into place once complete (MergeRun).
+  def merged?(path)
+    Dir.glob(File.join(@first_dir, "merge-*", "*", "record.json")).any? do
+      data = JSON.parse(File.read(it))
+      data["kind"] == "merged" && data["path"].unpack1("m0") == path
+    end
+  end
+
   # Waits for wt to open the lock of its run of the pair of first: wt read the records of the
   # helpers, and waits for the helpers that still hold the lock (MergeRun#locked).
   def wait_for_the_run_lock
@@ -339,7 +348,10 @@ class MergeLeftoversTest < Minitest::Test
   def test_t26_a_unison_killed_after_a_clean_merge_is_not_run_again
     caught = "memory/f02.md"
     interrupted_setup("merge", caught)
-    Process.kill("KILL", paused_unison)
+    unison = paused_unison
+    # The clean merge that would make wt run Unison again is recorded before the kill.
+    wait_until(5, "no clean merge of memory/f01.md recorded before the kill") { merged?("memory/f01.md") }
+    Process.kill("KILL", unison)
     wait_for_the_run_lock
     leftovers = %w[merge1 merge2 mergearch].map { caught.sub("memory/", "memory/.unison.#{it}-") }
 
