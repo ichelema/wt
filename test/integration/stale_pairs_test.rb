@@ -748,5 +748,8 @@ class StalePairsTest < Minitest::Test
     rescue Errno::ENOENT
       false
     end
+  rescue Errno::ENOENT, Errno::EACCES
+    # A process in the middle of its execve does not let its fd directory be read (memory/ambiente.md).
+    false
   end
 end

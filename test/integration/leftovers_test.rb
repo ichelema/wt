@@ -146,6 +146,9 @@ class MergeLeftoversTest < Minitest::Test
     rescue Errno::ENOENT
       false
     end
+  rescue Errno::ENOENT, Errno::EACCES
+    # A process in the middle of its execve does not let its fd directory be read (memory/ambiente.md).
+    false
   end
 
   def monotonic = Process.clock_gettime(Process::CLOCK_MONOTONIC)
