@@ -143,24 +143,30 @@ module Wt
       raise Error, "cannot find the directory of the session" unless dir
 
       require_relative "../wt"
-      return unless initialized?(dir)
+      common = common_dir(dir)
+      return unless common
 
+      # Without a report the root is the main worktree that holds the Git directory as .git, not the
+      # directory of the session.
+      root = File.dirname(common)
       report = begin
         Sync.new(all: true, dir:).run
       rescue Error => e
-        return Outcome.new(code: e.exit_code, root: dir, lines: [e.message])
+        return Outcome.new(code: e.exit_code, root:, lines: [e.message])
       rescue Interrupt
-        return Outcome.new(code: EXIT_INTERRUPTED, root: dir, lines: ["interrupted"])
+        return Outcome.new(code: EXIT_INTERRUPTED, root:, lines: ["interrupted"])
       end
       lines = SyncReport.lines(report, quiet: true)
       lines << report.message if report.message
       Outcome.new(code: report.code, root: report.main, lines: limit(lines))
     end
 
-    # The same answer as Sync.locked: a Git repository with config.yml. A git that cannot run raises.
-    def self.initialized?(dir)
+    # The common Git directory of +dir+ when wt is initialized there, the same answer as Sync.locked
+    # (a Git repository with config.yml); otherwise nil. A git that cannot run raises.
+    def self.common_dir(dir)
       result = Runner.new.run("git", "rev-parse", "--path-format=absolute", "--git-common-dir", chdir: dir)
-      result.success? && File.file?(File.join(result.stdout.delete_suffix("\n"), "unison", "config.yml"))
+      common = result.stdout.delete_suffix("\n")
+      common if result.success? && File.file?(File.join(common, "unison", "config.yml"))
     end
 
     def self.limit(lines)
@@ -180,7 +186,7 @@ module Wt
       nil
     end
 
-    private_class_method :read, :pre_tool_use, :session_start, :fields, :session_dir, :synchronize, :initialized?,
+    private_class_method :read, :pre_tool_use, :session_start, :fields, :session_dir, :synchronize, :common_dir,
       :limit, :next_step, :write
   end
 end

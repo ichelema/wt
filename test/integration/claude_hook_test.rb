@@ -143,6 +143,18 @@ class ClaudeHookTest < Minitest::Test
       assert_includes lines[1], "another wt command holds the lock"
       assert_match(/\Aanother wt process holds the lock .*sync\.lock/, lines[3])
       assert_equal 4, lines.size, err
+
+      # From a subdirectory the error comes before any report: the line still names the root of
+      # the repository, for both events (finding #2 of the review of PR #13).
+      sub = File.join(@main, "lib")
+      FileUtils.mkdir_p(sub)
+      code, out, err = pre_tool_use("git worktree remove w", cwd: sub, dir: sub)
+
+      assert_equal [2, "", blocked(11, @main)], [code, out, err.lines(chomp: true).first]
+      code, out, err = wt_hook("session-start", session_input(cwd: sub), dir: sub)
+
+      assert_equal [0, "", "wt: 'wt sync --all' exited with 11 in #{@main} at the start of the session."],
+        [code, err, out.lines(chomp: true).first]
     end
   end
 
