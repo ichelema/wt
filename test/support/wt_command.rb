@@ -26,6 +26,16 @@ module WtCommand
     [status.exitstatus, stdout, stderr]
   end
 
+  # Runs `wt hook <event>` with +input+ on stdin, like Claude Code runs a hook. Returns [exit status, stdout, stderr].
+  def wt_hook(event, input, dir:, env: {}) = run_clean_with_input(input, *wt_command("hook", event), dir:, env:)
+
+  # run_clean with +input+ on the stdin of +command+.
+  def run_clean_with_input(input, *command, dir:, env: {})
+    stdout, stderr, status = Open3.capture3(clean_env.merge(env), *command, stdin_data: input, chdir: dir,
+      unsetenv_others: true)
+    [status.exitstatus, stdout, stderr]
+  end
+
   def clean_env
     GitSandbox::GIT_ENV.merge(
       "LC_ALL" => "C",

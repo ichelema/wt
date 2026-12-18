@@ -1,0 +1,513 @@
+# frozen_string_literal: true
+
+require "test_helper"
+require "json"
+require "shellwords"
+require "yaml"
+require_relative "../support/git_sandbox"
+require_relative "../support/wt_command"
+require_relative "../support/conflict_entries"
+require_relative "../support/hostile_paths"
+
+# `wt hook session-start` and `wt hook pre-tool-use` as Claude Code runs them: the JSON of the hook
+# on stdin, the real exe/wt, Git and Unison (WT_PLAN.md, sections 9 and 14, E40; ICH-778).
+class ClaudeHookTest < Minitest::Test
+  include GitSandbox
+  include WtCommand
+  include ConflictEntries
+  include HostilePaths
+
+  EVENTS = %w[pre-tool-use session-start].freeze
+  DO_NOT = "Do not remove the worktree in another way (rm, git worktree prune, --force); ask the user if you cannot fix it."
+  CONFLICT_MESSAGE = "unresolved conflict: the conflicting paths were left as they are"
+
+  # Decisions of the user of 2026-12-18: <root> is the main worktree, <w> the worktree to remove.
+  RECOGNIZED = [
+    "git worktree remove w",
+    'git -C "<root>" worktree remove "<w>"',
+    "git -c a=b worktree remove w",
+    "git --git-dir=<root>/.git worktree remove w",
+    "ls && git worktree remove w",
+    "false || git worktree remove w",
+    "ls; git worktree remove w",
+    "true | git worktree remove w",
+    "bash -c 'git worktree remove w'",
+    'for w in a b; do git worktree remove "$w"; done',
+    "git worktree \\\nremove w",
+    %(git "worktree" 'remove' w),
+    "/usr/bin/git worktree remove w",
+    "git status\nls\ngit worktree remove w",
+    # False positives that the user accepted: they start the synchronization too.
+    'echo "git worktree remove"',
+    'git commit -m "explain why worktree remove needs wt"'
+  ].freeze
+  # Git refuses the last two.
+  NOT_RECOGNIZED = ["git worktree list", "git worktree add x", "ls", "", "git worktree rem w", "git worktree -- remove w"].freeze
+
+  def setup
+    @main = create_repo("repo")
+    assert_equal 0, wt("init", dir: @main).first
+    @state = File.join(@main, ".git", "unison")
+  end
+
+  def teardown
+    assert_empty Dir.children(home), "a command wrote in HOME"
+  ensure
+    super
+  end
+
+  # T28: Claude Code runs the hook, then the command: the change of the worktree is in the hub
+  # before Git deletes the ignored shared files.
+  def test_t28_a_removal_synchronizes_the_worktree_before_git_removes_it
+    tree = tree("w")
+    registered(@main)
+    write_file(tree, "CLAUDE.md", "from the worktree\n")
+    write_file(tree, "memory/x.md", "x\n")
+
+    assert_equal [0, "", ""], pre_tool_use(%(git -C "#{@main}" worktree remove "#{tree}"))
+    git(sandbox, "-C", @main, "worktree", "remove", tree)
+
+    refute_path_exists tree
+    assert_equal ["from the worktree\n", "x\n"], %w[CLAUDE.md memory/x.md].map { File.read(File.join(@main, it)) }
+  end
+
+  # T28 and T23: a conflict blocks the removal, and the model reads it on stderr.
+  def test_t28_a_conflict_blocks_the_removal_and_reaches_the_model
+    tree = tree("w")
+    conflict(tree)
+
+    code, out, err = pre_tool_use(%(git -C "#{@main}" worktree remove "#{tree}"))
+
+    assert_equal [2, ""], [code, out]
+    name = tree.delete_prefix("#{@main}/")
+    assert_equal [blocked(10, @main), "Next: #{Wt::ClaudeHook::NEXT.fetch(10)}", DO_NOT,
+      "[CONFLICT] #{name}: memory/a.md (merge conflict)", "  id: #{conflict_id("memory/a.md")}",
+      "  action: wt resolve memory/a.md --worktree #{Shellwords.escape(tree)} --manual",
+      "[PARTIAL] #{name}: other non-conflicting paths synchronized"], err.lines(chomp: true).first(7)
+    assert err.lines(chomp: true).last.start_with?(CONFLICT_MESSAGE), err
+    assert_includes err, "'wt conflicts' lists the open conflicts"
+    assert_equal "worktree\n", File.read(File.join(tree, "memory/a.md"))
+  end
+
+  # T23: SessionStart never blocks; with a conflict the report is on stdout, which the model reads.
+  def test_t23_session_start_puts_a_conflict_in_the_context_of_the_model
+    tree = tree("w")
+    conflict(tree)
+
+    code, out, err = session_start
+
+    assert_equal [0, ""], [code, err]
+    lines = out.lines(chomp: true)
+
+    assert_equal ["wt: 'wt sync --all' exited with 10 in #{@main} at the start of the session.",
+      "Next: #{Wt::ClaudeHook::NEXT.fetch(10)}"], lines.first(2)
+    assert_includes lines, "  action: wt resolve memory/a.md --worktree #{Shellwords.escape(tree)} --manual"
+    assert lines.last.start_with?(CONFLICT_MESSAGE), out
+  end
+
+  def test_session_start_with_a_successful_synchronization_says_nothing
+    tree = tree("w")
+    registered(@main)
+    write_file(tree, "memory/x.md", "x\n")
+
+    assert_equal [0, "", ""], session_start
+    assert_equal "x\n", File.read(File.join(@main, "memory/x.md"))
+  end
+
+  # D9: a conflict of another worktree blocks the removal too: `wt sync --all` exits with 10.
+  def test_d9_an_open_conflict_in_another_worktree_blocks_the_removal
+    first = tree("a")
+    second = tree("b")
+    conflict(second)
+
+    code, out, err = pre_tool_use(%(git -C "#{@main}" worktree remove "#{first}"))
+
+    assert_equal [2, ""], [code, out]
+    assert_equal blocked(10, @main), err.lines(chomp: true).first
+    assert_includes err, "[CONFLICT] #{second.delete_prefix("#{@main}/")}: memory/a.md (merge conflict)\n"
+    assert_path_exists first
+  end
+
+  def test_a_held_lock_blocks_the_removal_with_its_next_step
+    registered(@main)
+    configure(lock_timeout_seconds: 0)
+
+    File.open(File.join(@state, "sync.lock"), File::RDWR | File::CREAT, 0o600) do |lock|
+      assert lock.flock(File::LOCK_EX | File::LOCK_NB)
+      code, out, err = pre_tool_use("git worktree remove w")
+
+      assert_equal [2, ""], [code, out]
+      lines = err.lines(chomp: true)
+
+      assert_equal [blocked(11, @main), "Next: #{Wt::ClaudeHook::NEXT.fetch(11)}", DO_NOT], lines.first(3)
+      assert_includes lines[1], "another wt command holds the lock"
+      assert_match(/\Aanother wt process holds the lock .*sync\.lock/, lines[3])
+      assert_equal 4, lines.size, err
+    end
+  end
+
+  # Archives of a pair that changed: the pair needs `wt attach`, and the message names it.
+  def test_a_pair_in_recovery_blocks_the_removal_and_names_wt_attach
+    tree = tree("w")
+    registered(@main)
+    pair = File.join(@state, "pairs", File.read(File.join(git(tree, "rev-parse", "--absolute-git-dir").chomp, "wt-pair-id")).chomp)
+    Dir.children(pair).grep(/\Aar\h{32}\z/).each { File.delete(File.join(pair, it)) }
+
+    code, out, err = pre_tool_use("git worktree remove w")
+
+    assert_equal [2, ""], [code, out]
+    assert_equal [blocked(20, @main), "Next: #{Wt::ClaudeHook::NEXT.fetch(20)}", DO_NOT], err.lines(chomp: true).first(3)
+    assert_includes err, "recovery needed"
+    assert_includes err, "'wt attach #{Shellwords.escape(tree)}'"
+  end
+
+  # A branch that tracks a shared path stops `wt sync --all` before any write, whichever worktree is
+  # removed: the message names the worktree.
+  def test_a_branch_that_tracks_a_shared_path_blocks_the_removal
+    registered(@main)
+    branch = add_worktree(@main, File.join(sandbox, "branch"), "-b", "feature")
+    write_file(branch, "CLAUDE.md", "rules\n")
+    git(branch, "add", "-f", "--", "CLAUDE.md")
+    git(branch, "commit", "-q", "-m", "track a shared path")
+
+    code, out, err = pre_tool_use(%(git worktree remove "#{branch}"))
+
+    assert_equal [2, ""], [code, out]
+    lines = err.lines(chomp: true)
+
+    assert_equal [blocked(20, @main), "Next: #{Wt::ClaudeHook::NEXT.fetch(20)}", DO_NOT], lines.first(3)
+    assert_includes lines[1], "remove it from the index of that worktree"
+    assert_includes err, "CLAUDE.md: is tracked by Git in #{branch}"
+  end
+
+  def test_the_forms_of_a_removal_are_recognized
+    tree = tree("w")
+    conflict(tree)
+
+    RECOGNIZED.each do |form|
+      command = form.gsub("<root>", @main).gsub("<w>", tree)
+      code, out, err = pre_tool_use(command)
+
+      assert_equal [2, ""], [code, out], command
+      assert_equal blocked(10, @main), err.lines(chomp: true).first, command
+    end
+  end
+
+  def test_other_commands_are_not_a_removal
+    tree = tree("w")
+    conflict(tree)
+    before = snapshot
+
+    NOT_RECOGNIZED.each { assert_equal [0, "", ""], pre_tool_use(it), it }
+    assert_equal before, snapshot
+  end
+
+  # PreToolUse runs for every Bash command: one that is not a removal does not load the rest of wt.
+  def test_a_command_that_is_not_a_removal_does_not_load_the_synchronization
+    script = "at_exit { puts $LOADED_FEATURES }; load ARGV.shift"
+    command = [RbConfig.ruby, "-I", File.join(ROOT, "lib"), "-e", script, File.join(ROOT, "exe", "wt"), "hook", "pre-tool-use"]
+
+    code, out, err = run_clean_with_input(bash_input("git worktree list"), *command, dir: @main)
+
+    assert_equal [0, ""], [code, err]
+    assert(out.lines(chomp: true).any? { it.end_with?("/wt/claude_hook.rb") }, out)
+    refute(out.lines(chomp: true).any? { it.end_with?("/wt/sync.rb") }, out)
+    # A removal loads it: the check above can fail.
+    code, out, = run_clean_with_input(bash_input("git worktree remove w"), *command, dir: @main)
+
+    assert_equal 0, code
+    assert(out.lines(chomp: true).any? { it.end_with?("/wt/sync.rb") }, out)
+  end
+
+  # Text that is not JSON: the recognition runs on the whole text, with the escapes of JSON decoded.
+  def test_stdin_that_is_not_json_is_searched_as_text
+    tree = tree("w")
+    conflict(tree)
+    truncated = bash_input(%(ls &&\tgit "worktree" \\\nremove w)).delete_suffix("}")
+    refute_includes truncated, "\n", "the escapes stay escaped in the text"
+
+    [truncated, "not json: git worktree remove w", %({"command":"git worktree remove w"]})].each do |input|
+      code, out, err = wt_hook("pre-tool-use", input, dir: @main)
+
+      assert_equal [2, ""], [code, out], input
+      assert_equal blocked(10, @main), err.lines(chomp: true).first, input
+    end
+    ["not json: git worktree list", "", "\xFF\xFE git worktree add"].each do |input|
+      assert_equal [0, "", ""], wt_hook("pre-tool-use", input, dir: @main), input.inspect
+    end
+  end
+
+  # A valid JSON without tool_input.command is another tool: no synchronization, even with a
+  # removal in its text.
+  def test_valid_json_without_a_command_is_not_a_removal
+    tree = tree("w")
+    conflict(tree)
+    inputs = [{"tool_name" => "Write", "tool_input" => {"file_path" => "x", "content" => "git worktree remove w"}},
+      {"tool_name" => "Bash", "tool_input" => "git worktree remove w"},
+      {"tool_name" => "Bash", "tool_input" => {"command" => ["git worktree remove w"]}},
+      ["git worktree remove w"], "git worktree remove w", nil]
+
+    inputs.each { assert_equal [0, "", ""], wt_hook("pre-tool-use", JSON.generate(it), dir: @main), it.inspect }
+  end
+
+  # The cwd of the JSON, then CLAUDE_PROJECT_DIR, then the directory of the process.
+  def test_the_repository_is_the_one_of_the_session
+    tree = tree("w")
+    registered(@main)
+    outside = FileUtils.mkdir_p(File.join(sandbox, "outside")).first
+    file = write_file(sandbox, "file")
+    gone = File.join(sandbox, "gone")
+    cases = [
+      [{cwd: tree}, outside, {}],
+      [{cwd: gone}, outside, {"CLAUDE_PROJECT_DIR" => @main}],
+      [{cwd: ""}, outside, {"CLAUDE_PROJECT_DIR" => tree}],
+      [{cwd: file}, outside, {"CLAUDE_PROJECT_DIR" => @main}],
+      [{cwd: nil}, tree, {}],
+      [{cwd: gone}, @main, {"CLAUDE_PROJECT_DIR" => gone}]
+    ]
+
+    cases.each do |input, dir, env|
+      EVENTS.each do |event|
+        assert_synchronizes(event, @main, tree, hook_input(event, **input), dir:, env:)
+      end
+    end
+    # The cwd wins over CLAUDE_PROJECT_DIR and the directory of the process.
+    assert_synchronizes("pre-tool-use", @main, tree, bash_input("git worktree remove w", cwd: tree), dir: outside,
+      env: {"CLAUDE_PROJECT_DIR" => outside})
+  end
+
+  # Without a repository, or without wt init, there is nothing to protect: no output, no write.
+  def test_outside_git_and_without_wt_init_the_hooks_do_nothing
+    outside = FileUtils.mkdir_p(File.join(sandbox, "outside")).first
+    plain = create_repo("plain")
+    plain_tree = add_worktree(plain, File.join(sandbox, "plain-tree"), "--detach")
+    write_file(plain_tree, "memory/x.md", "x\n")
+    before = snapshot
+
+    [outside, plain, plain_tree].each do |dir|
+      assert_equal [0, "", ""], wt_hook("pre-tool-use", bash_input("git worktree remove w", cwd: dir), dir:), dir
+      assert_equal [0, "", ""], wt_hook("session-start", session_input(cwd: dir), dir:), dir
+      assert_equal [0, "", ""], wt_hook("pre-tool-use", "not json: git worktree remove w", dir:), dir
+    end
+    assert_equal before, snapshot
+  end
+
+  # Fail-closed: after a removal is recognized, a wt that cannot synchronize blocks it.
+  def test_a_removal_that_wt_cannot_synchronize_is_blocked
+    no_git = FileUtils.mkdir_p(File.join(sandbox, "bin")).first
+
+    code, out, err = pre_tool_use("git worktree remove w", env: {"PATH" => no_git})
+
+    assert_equal [2, ""], [code, out]
+    assert_match(/\Awt: blocked this command: wt could not synchronize the shared files before 'git worktree remove': .*git/, err)
+    assert_equal "Next: run 'wt sync --all' and read its output; ask the user if you cannot fix it.\n", err.lines.last
+    assert_equal 2, err.lines.size
+    assert_equal [0, "", ""], pre_tool_use("git worktree list", env: {"PATH" => no_git})
+  end
+
+  # No cwd, no CLAUDE_PROJECT_DIR and a directory of the process that is gone: no repository to
+  # look at, and the removal is blocked; SessionStart only reports it.
+  def test_without_any_directory_of_the_session_the_removal_is_blocked
+    gone = File.join(sandbox, "gone")
+
+    code, out, err = hook_in_a_removed_directory(gone, "pre-tool-use", bash_input("git worktree remove w", cwd: nil))
+
+    assert_equal [2, ""], [code, out]
+    assert_equal "wt: blocked this command: wt could not synchronize the shared files before 'git worktree remove': " \
+                 "cannot find the directory of the session\n", err.lines.first
+    code, out, err = hook_in_a_removed_directory(gone, "session-start", session_input(cwd: nil))
+
+    assert_equal [0, ""], [code, err]
+    assert_equal ["wt: the session-start hook could not synchronize the shared files: cannot find the directory of the session",
+      "Next: run 'wt sync --all' and read its output."], out.lines(chomp: true)
+  end
+
+  def test_session_start_reports_an_error_on_stdout_and_exits_with_0
+    no_git = FileUtils.mkdir_p(File.join(sandbox, "bin")).first
+
+    code, out, err = session_start(env: {"PATH" => no_git})
+
+    assert_equal [0, ""], [code, err]
+    lines = out.lines(chomp: true)
+
+    assert_match(/\Awt: the session-start hook could not synchronize the shared files: .*git/, lines.first)
+    assert_equal ["Next: run 'wt sync --all' and read its output."], lines.drop(1)
+  end
+
+  # A text that is not JSON carries no cwd: SessionStart synchronizes the directory of the process.
+  def test_session_start_with_stdin_that_is_not_json_uses_the_directory_of_the_process
+    tree = tree("w")
+    registered(@main)
+
+    assert_synchronizes("session-start", @main, tree, "not json", dir: tree)
+    assert_synchronizes("session-start", @main, tree, "", dir: @main)
+  end
+
+  def test_an_unknown_or_missing_event_is_a_usage_error
+    usage = "Usage: wt hook <session-start|pre-tool-use>\n"
+
+    assert_equal [64, "", "wt: unknown hook event 'stop'\n#{usage}"], wt("hook", "stop", dir: @main)
+    assert_equal [64, "", "wt: missing hook event\n#{usage}"], wt("hook", dir: @main)
+    code, out, err = wt("hook", "pre-tool-use", "extra", dir: @main)
+
+    assert_equal [64, ""], [code, out]
+    assert err.end_with?(usage), err
+  end
+
+  # Hostile environment: paths that are not ASCII and with spaces travel in the JSON.
+  %i[non_ascii space].each do |name|
+    define_method(:"test_the_hooks_in_the_#{name}_case") do
+      hostile = hostile_case(name)
+      assert_equal 0, wt("init", dir: hostile.main).first
+      registered(hostile.main)
+
+      assert_synchronizes("pre-tool-use", hostile.main, hostile.dir,
+        bash_input(%(git worktree remove "#{hostile.dir}"), cwd: hostile.dir), dir: sandbox)
+      assert_synchronizes("session-start", hostile.main, hostile.dir, session_input(cwd: hostile.main), dir: sandbox)
+      conflict(hostile.dir, hostile.main)
+      code, out, err = pre_tool_use("git worktree remove w", cwd: hostile.dir, dir: sandbox)
+
+      assert_equal [2, ""], [code, out]
+      assert_equal blocked(10, hostile.main), err.lines(chomp: true).first
+      assert_includes err, "--worktree #{Shellwords.escape(hostile.dir)} --manual\n"
+    end
+  end
+
+  # A name that is not UTF-8 cannot travel in the JSON: the hooks run there without a cwd.
+  def test_the_hooks_in_a_directory_whose_name_is_not_utf8
+    hostile = hostile_case(:not_utf8)
+    assert_equal 0, wt("init", dir: hostile.main).first
+    registered(hostile.main)
+
+    assert_synchronizes("pre-tool-use", hostile.main, hostile.dir, bash_input("git worktree remove w", cwd: nil),
+      dir: hostile.dir)
+    assert_synchronizes("session-start", hostile.main, hostile.dir, session_input(cwd: nil), dir: hostile.dir)
+    conflict(hostile.dir, hostile.main)
+    code, out, err = wt_hook("pre-tool-use", bash_input("git worktree remove w", cwd: nil), dir: hostile.dir)
+
+    assert_equal [2, ""], [code, out]
+    assert_equal blocked(10, hostile.main).b, err.b.lines(chomp: true).first
+    code, out, err = wt_hook("session-start", session_input(cwd: nil), dir: hostile.dir)
+
+    assert_equal [0, ""], [code, err]
+    assert_includes out.b, "[CONFLICT] #{hostile.dir.b}: memory/a.md".b
+  end
+
+  # The directory of the process is gone; the cwd of the JSON still names the repository.
+  def test_the_hooks_in_a_removed_directory_use_the_cwd_of_the_json
+    tree = tree("w")
+    registered(@main)
+    gone = File.join(tree, "gone")
+
+    EVENTS.each_with_index do |event, index|
+      write_file(tree, "memory/gone.md", "#{index}\n")
+
+      assert_equal [0, "", ""], hook_in_a_removed_directory(gone, event, hook_input(event, cwd: tree)), event
+      assert_equal "#{index}\n", File.read(File.join(@main, "memory/gone.md")), event
+    end
+  end
+
+  # Git sets GIT_DIR for a hook or an alias: the hook still synchronizes the repository of its cwd.
+  def test_inherited_git_variables_do_not_change_the_repository
+    tree = tree("w")
+    registered(@main)
+    other = File.join(sandbox, "other")
+    git(sandbox, "init", "-q", "-b", "main", other)
+    env = {"GIT_DIR" => File.join(other, ".git"), "GIT_WORK_TREE" => other}
+    before = snapshot(other)
+
+    EVENTS.each do |event|
+      assert_synchronizes(event, @main, tree, hook_input(event, cwd: tree), dir: other, env:)
+    end
+    assert_equal before, snapshot(other)
+  end
+
+  def test_the_hooks_in_a_worktree_nested_in_another_worktree
+    hostile = hostile_case(:nested_worktree)
+    assert_equal 0, wt("init", dir: hostile.main).first
+    registered(hostile.main)
+
+    EVENTS.each do |event|
+      assert_synchronizes(event, hostile.main, hostile.dir, hook_input(event, cwd: hostile.dir), dir: hostile.dir)
+    end
+  end
+
+  # The superproject has wt, its submodule does not: in the submodule there is nothing to protect.
+  def test_the_hooks_in_a_submodule_without_wt_init_do_nothing
+    hostile = hostile_case(:submodule)
+    assert_equal 0, wt("init", dir: hostile.main).first
+    before = snapshot
+
+    EVENTS.each do |event|
+      assert_equal [0, "", ""], wt_hook(event, hook_input(event, cwd: hostile.dir), dir: hostile.dir), event
+    end
+    assert_equal before, snapshot
+  end
+
+  private
+
+  # A linked worktree in the folder of the worktrees of Claude Code, without a pair.
+  def tree(name) = add_worktree(@main, File.join(@main, ".claude", "worktrees", name), "--detach")
+
+  # Every worktree of +main+ registered, with memory/a.md.
+  def registered(main)
+    write_file(main, "memory/a.md", "a\n")
+    code, out, err = wt("sync", "--all", dir: main)
+
+    assert_equal [0, ""], [code, err], out
+  end
+
+  # An open conflict on memory/a.md between the hub of +main+ and +tree+.
+  def conflict(tree, main = @main)
+    registered(main) unless File.exist?(File.join(main, "memory/a.md"))
+    write_file(main, "memory/a.md", "hub\n")
+    write_file(tree, "memory/a.md", "worktree\n")
+
+    assert_equal 10, wt("sync", "--all", dir: main).first
+  end
+
+  def configure(**settings)
+    config = {"version" => 1, "paths" => Wt::Config::DEFAULT_PATHS}.merge(settings.transform_keys(&:to_s))
+    File.write(File.join(@state, "config.yml"), YAML.dump(config))
+  end
+
+  def blocked(code, root)
+    "wt: blocked this command: 'wt sync --all' exited with #{code} in #{root}, and 'git worktree remove' would " \
+      "delete the shared files that are not synchronized."
+  end
+
+  # The JSON of a PreToolUse hook on Bash; nil leaves the cwd out.
+  def bash_input(command, cwd: @main)
+    input = {"session_id" => "s", "hook_event_name" => "PreToolUse", "tool_name" => "Bash",
+             "tool_input" => {"command" => command, "description" => "a command"}, "cwd" => cwd}
+    JSON.generate(input.compact)
+  end
+
+  def session_input(cwd: @main)
+    JSON.generate({"session_id" => "s", "hook_event_name" => "SessionStart", "source" => "startup", "cwd" => cwd}.compact)
+  end
+
+  def hook_input(event, cwd:)
+    (event == "pre-tool-use") ? bash_input("git worktree remove w", cwd:) : session_input(cwd:)
+  end
+
+  def pre_tool_use(command, cwd: @main, dir: @main, env: {}) = wt_hook("pre-tool-use", bash_input(command, cwd:), dir:, env:)
+
+  def session_start(dir: @main, env: {}) = wt_hook("session-start", session_input, dir:, env:)
+
+  # A change in +tree+ that the hook brings to the hub of +main+, with exit 0 and no output.
+  def assert_synchronizes(event, main, tree, input, dir:, env: {})
+    @changes = (@changes || 0) + 1
+    write_file(tree, "memory/session.md", "#{@changes}\n")
+
+    assert_equal [0, "", ""], wt_hook(event, input, dir:, env:), "#{event} #{input}"
+    assert_equal "#{@changes}\n", File.read(File.join(main, "memory/session.md")), "#{event} #{input}"
+  end
+
+  # The shell enters +dir+, removes it, then becomes `wt hook <event>` with +input+ on stdin.
+  def hook_in_a_removed_directory(dir, event, input)
+    FileUtils.mkdir_p(dir)
+    run_clean_with_input(input, "/bin/sh", "-c", 'cd "$1" && rmdir "$1" && shift && exec "$@"', "sh", dir,
+      *wt_command("hook", event), dir: sandbox)
+  end
+end
