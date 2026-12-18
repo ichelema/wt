@@ -355,6 +355,20 @@ class DoctorTest < Minitest::Test
     end
   end
 
+  # An empty entry of the PATH is the current directory, for the shell and for the hooks that it runs
+  # (finding #4 of the review of PR #13): the first, a middle and the last entry.
+  def test_an_empty_entry_of_the_path_is_the_current_directory
+    dir = path_with(unison: Wt::Dependencies::TESTED_UNISON)
+    File.write(File.join(@main, "wt"), "#!/bin/sh\nexec #{Shellwords.join(wt_command)} \"$@\"\n", perm: 0o755)
+
+    [":#{dir}", "#{dir}::/nonexistent", "#{dir}:"].each do |path|
+      code, out, = wt("doctor", dir: @main, env: {"PATH" => path})
+
+      assert_equal 20, code, "the state is missing, so the command fails"
+      assert_equal "#{"ok".ljust(8)} wt: ./wt, version #{Wt::VERSION}\n", out.lines.last, path
+    end
+  end
+
   def test_wt_in_the_path_that_cannot_start_is_a_warning
     env = {"PATH" => path_with(unison: Wt::Dependencies::TESTED_UNISON)}
     File.write(File.join(env["PATH"], "wt"), "#!/nonexistent/interpreter\n", perm: 0o755)

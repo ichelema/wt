@@ -114,7 +114,9 @@ module Wt
     # The hooks run the first wt of the PATH: another program with that name, such as worktrunk, exits
     # with 2 on a usage error, which would block every Bash command. The PATH of Claude Code may differ.
     def check_wt
-      path = ENV.fetch("PATH", "").split(File::PATH_SEPARATOR).map { File.join(it, "wt") }.find { File.file?(it) && File.executable?(it) }
+      # An empty entry is the current directory, as for the shell.
+      path = ENV.fetch("PATH", "").split(File::PATH_SEPARATOR, -1).map { File.join(it.empty? ? "." : it, "wt") }
+        .find { File.file?(it) && File.executable?(it) }
       unless path
         return add("wt", "warning", "wt is not in the PATH: the hooks of Claude Code cannot run it; install it with 'gem install wt-sync'")
       end
