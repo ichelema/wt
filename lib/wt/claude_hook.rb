@@ -68,7 +68,7 @@ module Wt
     end
 
     def self.pre_tool_use(input, stderr, env)
-      command, cwd = tool_command(input)
+      command, cwd = fields(input)
       return EXIT_OK unless command && removal?(command)
 
       lines = begin
@@ -93,7 +93,7 @@ module Wt
     # SessionStart never blocks: the model reads stdout, and only a failure writes there (decision of
     # the user of 2026-12-18).
     def self.session_start(input, stdout, env)
-      outcome = synchronize(session_cwd(input), env)
+      outcome = synchronize(fields(input).last, env)
       return EXIT_OK if outcome.nil? || outcome.code == EXIT_OK
 
       write(stdout, ["wt: 'wt sync --all' exited with #{outcome.code} in #{outcome.root} at the start of the session.",
@@ -105,28 +105,20 @@ module Wt
       EXIT_OK
     end
 
-    # [command, cwd] of a PreToolUse input. A valid JSON without tool_input.command is another tool:
-    # nil. Text that is not JSON gets the recognition as a whole, with the escapes of JSON decoded
-    # (decision of the user of 2026-12-18).
-    def self.tool_command(input)
+    # [command, cwd] of the input of a hook, nil when missing. A valid JSON without tool_input.command
+    # is another tool. Text that is not JSON gets the recognition as a whole, with the escapes of JSON
+    # decoded, and no cwd (decision of the user of 2026-12-18).
+    def self.fields(input)
       data = JSON.parse(input)
       return [nil, nil] unless data.is_a?(Hash)
 
       tool_input = data["tool_input"]
       command = tool_input["command"] if tool_input.is_a?(Hash)
-      [(command if command.is_a?(String)), string(data["cwd"])]
+      cwd = data["cwd"]
+      [(command if command.is_a?(String)), (cwd if cwd.is_a?(String))]
     rescue JSON::ParserError
       [input.scrub.gsub(/\\(["\\\/nrt])/) { JSON_ESCAPES.fetch(Regexp.last_match(1)) }, nil]
     end
-
-    def self.session_cwd(input)
-      data = JSON.parse(input)
-      string(data["cwd"]) if data.is_a?(Hash)
-    rescue JSON::ParserError
-      nil
-    end
-
-    def self.string(value) = (value if value.is_a?(String))
 
     # Quotes and line continuations do not stop the shell from running the command: they go first.
     def self.removal?(text) = REMOVAL.match?(text.scrub.gsub(/\\\r?\n/, "").delete(%("')))
@@ -188,7 +180,7 @@ module Wt
       nil
     end
 
-    private_class_method :read, :pre_tool_use, :session_start, :tool_command, :session_cwd, :string, :session_dir,
-      :synchronize, :initialized?, :limit, :next_step, :write
+    private_class_method :read, :pre_tool_use, :session_start, :fields, :session_dir, :synchronize, :initialized?,
+      :limit, :next_step, :write
   end
 end
