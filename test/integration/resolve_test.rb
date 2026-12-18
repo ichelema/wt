@@ -356,6 +356,28 @@ class ResolveTest < Minitest::Test
   end
 
   # T14: an action needs --manual first, also when the replicas did not change.
+  # Finding #2 of the review of PR #12: a --manual that fails does not mark its snapshot as analyzed.
+  def test_t14_a_manual_that_fails_does_not_allow_an_action
+    synchronized("memory/a.md" => "a\n")
+    id = conflicting("memory/a.md")
+    manual("memory/a.md")
+    write_file(@tree, "memory/a.md", "worktree, again\n")
+
+    assert_equal 10, sync.first
+    File.chmod(0o500, manual_dir(id))
+    code, = resolve("memory/a.md", "--manual")
+
+    assert_equal 20, code
+    assert_equal 0, entry_data(id)["analyzed"]
+    code, _, err = resolve("memory/a.md", "--root")
+
+    assert_equal 10, code
+    assert_includes err, "showed last"
+    assert_equal ["memory/a.md, hub\n", "worktree, again\n"], [read(@main, "memory/a.md"), read(@tree, "memory/a.md")]
+  ensure
+    File.chmod(0o700, manual_dir(id)) if id
+  end
+
   def test_t14_an_action_without_manual_writes_nothing
     synchronized("memory/a.md" => "a\n")
     id = conflicting("memory/a.md")

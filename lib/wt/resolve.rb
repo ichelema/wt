@@ -186,8 +186,6 @@ module Wt
         notes << "a replica changed after the last synchronization: wt added a snapshot of the replicas as they are, " \
                  "without the base and the candidate of the merge; run 'wt sync' to merge them again"
       end
-      @registry.mark_analyzed(entry)
-      entry = reread(entry)
       snapshot = entry.snapshots.last
       files = {}
       links = {}
@@ -198,7 +196,10 @@ module Wt
         end
       end
       %w[base candidate].each { files[it] = kept!(entry, it, snapshot[it]) if snapshot[it] }
-      report(entry, copies: @registry.write_manual(entry.id, entry.path, files), links:, notes:)
+      copies = @registry.write_manual(entry.id, entry.path, files)
+      # Marked only once the agent has the copies: a --manual that fails allows no action.
+      @registry.mark_analyzed(entry)
+      report(reread(entry), copies:, links:, notes:)
     rescue Changed
       raise Error, "#{text(entry.path)} changed while wt copied it: run the command again"
     end
