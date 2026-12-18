@@ -39,7 +39,8 @@ section "A. CLI comune"
 check "version" 0 "wt 0.1.0" "$V/cwd" version
 check "version --json" 0 '{"version":"0.1.0"}' "$V/cwd" version --json
 check "help elenca init e doctor" 0 "doctor [--json]" "$V/cwd" help
-expect "help non elenca i comandi interni" bash -c "! grep -qE 'merge-helper|hook' '$V/out'"
+# `hooks install` is public (batch 6a); the internal commands are `merge-helper` and `hook`.
+expect "help non elenca i comandi interni" bash -c "! grep -qE 'merge-helper|^  hook ' '$V/out'"
 check "help init" 0 "Usage: wt init" "$V/cwd" help init
 check "doctor --help" 0 "Print the checks as JSON" "$V/cwd" doctor --help
 check "nessun comando" 64 "wt: missing command" "$V/cwd"
@@ -75,7 +76,8 @@ expect "exclude: /notes.md aggiunta una volta" test "$(grep -c '^/notes.md$' "$X
 check "doctor dal main" 0 "ok       exclude: $REAL/repo/.git/info/exclude" "$R" doctor
 check "doctor dal worktree" 0 "ok       repository: main worktree $REAL/repo, Git directory $REAL/repo/.git" "$F" doctor
 ( cd "$R" && wtenv wt doctor --json ) > "$V/doctor.json" 2>/dev/null
-expect "doctor --json letto da un parser" "$RB/ruby" -rjson -e 'd = JSON.parse(File.read(ARGV[0])); exit(d["ok"] == true && d["checks"].map { |c| c["name"] } == %w[ruby git unison repository state config exclude hook] && d["checks"].all? { |c| c["status"] == "ok" } ? 0 : 1)' "$V/doctor.json"
+# Batch 6a adds "claude hooks", a warning in a HOME without the hooks of Claude Code, and "wt".
+expect "doctor --json letto da un parser" "$RB/ruby" -rjson -e 'd = JSON.parse(File.read(ARGV[0])); s = d["checks"].to_h { |c| [c["name"], c["status"]] }; exit(d["ok"] == true && s.keys == ["ruby", "git", "unison", "repository", "state", "config", "exclude", "hook", "claude hooks", "wt"] && s.reject { |k, _| k == "claude hooks" }.values.uniq == ["ok"] && s["claude hooks"] == "warning" ? 0 : 1)' "$V/doctor.json"
 check "doctor --json due volte" 0 '"ok":true' "$R" doctor --json --json
 
 section "C. errori"

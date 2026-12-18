@@ -1,8 +1,6 @@
 #!/usr/bin/env ruby
 # frozen_string_literal: true
 
-require "wt"
-
 # File names and the output of Git and Unison are UTF-8 bytes whatever the locale is. Without this,
 # under LC_ALL=C or an empty environment Ruby tags them with different encodings and cannot compare them.
 # Ruby warns about this assignment in verbose mode: the warning would reach stderr on every run.
@@ -10,5 +8,14 @@ verbose = $VERBOSE
 $VERBOSE = nil
 Encoding.default_external = Encoding::UTF_8
 $VERBOSE = verbose
+
+# The hook PreToolUse runs for every Bash command: `wt hook` loads the rest of wt only when it needs
+# it (decision of the user of 2026-12-18).
+if ARGV.first == "hook"
+  require "wt/claude_hook"
+  exit Wt::ClaudeHook.main(ARGV.drop(1))
+end
+
+require "wt"
 
 exit Wt::CLI.run(ARGV)

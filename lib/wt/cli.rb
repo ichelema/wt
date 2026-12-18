@@ -22,6 +22,7 @@ module Wt
       Command.new("conflicts", "[--all] [--worktree <path>] [--json]", "List the open conflicts with their id, worktree and file"),
       Command.new("resolve", "<file> [--worktree <path>] [--manual | --apply <merged-file> | --root | --local] [--json]",
         "Show a conflict, prepare its versions or write one version in both replicas"),
+      Command.new("hooks", "install [--local]", "Write the hooks of Claude Code that run wt"),
       Command.new("help", "[command]", "Show help for wt or for a command"),
       Command.new("version", "[--json]", "Show the version of wt")
     ].to_h { [it.name, it] }.freeze
@@ -71,6 +72,21 @@ module Wt
       "copy the version of one side, and delete the file when that side has none. Every replaced version",
       "stays in .git/unison/conflicts/<id>. Then wt synchronizes every pair and exits with the worst code.",
       "A resolution that stopped after one write stops every synchronization until the same command runs again."].freeze
+
+    # The hooks of Claude Code (WT_PLAN.md, section 9; decisions of the user of 2026-12-18).
+    HOOKS_NOTE = ["wt hooks install writes three hooks, which run 'wt hook <event>' from the PATH: SessionStart",
+      "synchronizes every pair when a session starts, PreToolUse on Bash synchronizes before 'git worktree",
+      "remove' and blocks it when the synchronization fails, Stop synchronizes at the end of a turn. It",
+      "writes $CLAUDE_CONFIG_DIR/settings.json, or ~/.claude/settings.json without it; with --local",
+      ".claude/settings.local.json of the main worktree, which it adds to .git/info/exclude. It keeps",
+      "every other setting and hook, and leaves the settings file as it is when the hooks are already",
+      "there; with --local it still adds the line of .git/info/exclude when it is missing.",
+      "",
+      "Known limits: a session started in a linked worktree may not read the file of --local; nothing",
+      "removes the hooks but an edit by hand; a hook that fails, for example without wt in the PATH,",
+      "does not block the command, so 'git worktree remove' runs without a synchronization; Claude",
+      "Code may write the same file at the same time, and one of the two changes is lost; until wt has",
+      "'wt hook stop', the Stop hook reports a failure at the end of every turn."].freeze
 
     MAIN_USAGE = "wt <command> [options]"
 
@@ -200,6 +216,21 @@ module Wt
       print_report(ListReport, options) { List.new.run }
     end
 
+    def run_hooks(args, options)
+      raise UsageError, "missing subcommand 'install'" if args.empty?
+      raise UsageError, "unknown subcommand '#{args.first}'" unless args.first == "install"
+      raise UsageError, "unexpected argument '#{args[1]}'" if args.size > 1
+
+      result = ClaudeSettings.install(local: options.fetch(:local, false))
+      @output.text(result.written ? "Wrote #{result.file}" : "#{result.file} already runs the hooks of wt: nothing to write")
+      result.hooks.each { |event, state| @output.text("  #{event}: #{(state == :added) ? "added" : "already present"}") }
+      case result.exclude
+      when :added then @output.text("Added #{ClaudeSettings::LOCAL_PATTERN} to #{result.exclude_file}: git status does not show it")
+      when :tracked then @output.text("Git tracks #{result.file}: git status shows its changes")
+      end
+      EXIT_OK
+    end
+
     # Prints the report that the block returns with +format+ (SyncReport, StatusReport), as lines or
     # as JSON, and returns its exit code. The block may print its report earlier with the function that
     # it receives (wt resolve --manual); an error after that goes to stderr alone: stdout holds one document.
@@ -270,6 +301,7 @@ module Wt
         if %w[sync status remove].include?(command&.name)
           p.on("--quiet", "Show only conflicts and errors") { options[:quiet] = true }
         end
+        p.on("--local", "Write .claude/settings.local.json of the main worktree") { options[:local] = true } if command&.name == "hooks"
         p.on("--json", JSON_HELP[command.name]) { options[:json] = true } if JSON_HELP.key?(command&.name)
         p.on("-h", "--help", "Show this help") { options[:help] = true }
         if %w[sync status].include?(command&.name)
@@ -295,6 +327,10 @@ module Wt
         if command&.name == "resolve"
           p.separator ""
           RESOLVE_NOTE.each { p.separator(it) }
+        end
+        if command&.name == "hooks"
+          p.separator ""
+          HOOKS_NOTE.each { p.separator(it) }
         end
         # OptionParser adds its own --help, --version and completion switches, which call exit.
         p.base.long.clear

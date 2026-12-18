@@ -50,10 +50,11 @@ module Wt
     # it. The same lock for `wt sync` and `wt status`: neither reads the state while the other writes it.
     # First it removes the copies that a killed simulation left, and the runs of the merge helper that
     # a killed wt left, once their helpers are gone: a helper that outlived Unison may still write
-    # NEW in the hub (decision of the user of 2026-12-15). Every command under the lock does.
-    def self.locked
+    # NEW in the hub (decision of the user of 2026-12-15). Every command under the lock does. +dir+
+    # names the repository; without it, the current directory (a hook of Claude Code passes its own).
+    def self.locked(dir = nil)
       # Dir.pwd raises when the current directory was removed: it is read here, where the error is reported.
-      dir = Dir.pwd
+      dir ||= Dir.pwd
       repository = Repository.discover(dir)
       config = load_config(repository)
       Lock.hold(repository.lock_path, timeout: config.lock_timeout_seconds) do
@@ -79,19 +80,20 @@ module Wt
     # +worktree+ names the one pair to run, whatever the current directory is (`wt status --worktree`).
     # +attach+ runs `wt attach` for +worktree+, or for the worktree of the current directory.
     # +pairs+ is the Pairs of a caller that already deleted the stale pairs (`wt remove`): the report
-    # holds its deletions.
-    def initialize(all: false, dry_run: false, worktree: nil, attach: false, pairs: nil)
+    # holds its deletions. +dir+ names the repository, as for Sync.locked.
+    def initialize(all: false, dry_run: false, worktree: nil, attach: false, pairs: nil, dir: nil)
       @all = all
       @dry_run = dry_run
       @worktree = worktree
       @attach = attach
       @given_pairs = pairs
+      @dir = dir
     end
 
     def run
       return main_report if @attach && attach_to_main?
 
-      Sync.locked { |repository, config| run_locked(repository, config) }
+      Sync.locked(@dir) { |repository, config| run_locked(repository, config) }
     rescue SystemCallError => e
       raise Error, "cannot synchronize: #{e.message}"
     end

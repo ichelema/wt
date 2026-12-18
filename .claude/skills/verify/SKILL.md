@@ -254,6 +254,50 @@ successivo esce con 10. Dal gruppo L, con il merge attivo, un file cambiato sull
 due lati è `merge conflict`, un add/add è `no common base`, e la simulazione mostra un cambio sui
 due lati come `[PENDING] … merge` con 0 (`fase3.sh` e `fase4.sh` lo sanno già).
 
+## 9. Prove della fase 6: lo script `fase6.sh` e Claude Code reale
+
+`fase6.sh` prova gli hook di Claude Code (`wt hook session-start`, `wt hook pre-tool-use`),
+`wt hooks install [--local]` e i controlli nuovi di `wt doctor` (lotto 6a, ICH-778 e ICH-781) sulla
+gem installata. Lo stdin di un hook è il JSON che scrive Claude Code (`bash_json`, `start_json`).
+La `HOME` dei comandi è `$V/f6/home`, mai quella dell'utente. Si esegue sulla stessa installazione,
+in una cartella `$V` senza `f6/`:
+
+```bash
+bash .claude/skills/verify/fase6.sh "$V" "$RB" > "$V/fase6.log" 2>&1
+ugrep -a -v '^ok  ' "$V/fase6.log"   # atteso: i titoli dei gruppi, la riga info dei tempi e TOTALE senza problemi
+```
+
+| Gruppo | Che cosa prova |
+|---|---|
+| A | CLI: `wt help` elenca `hooks install [--local]` e non `hook`; errori d'uso con 64 di `wt hooks` e di `wt hook` (`stop` resta sconosciuto fino al lotto 6b) |
+| B | T36 nel file globale: file e cartella nuovi, i tre hook, permessi, ripetizione con file identico, file dell'utente conservato, `CLAUDE_CONFIG_DIR`, `HOME` relativa, file non validi (anche chiave ripetuta, BOM, `1E400`) con 20 e byte identici, link, link pendente, sola lettura |
+| C | `--local`: dal main e da un worktree, riga in `info/exclude` e `git status` invariato, fuori da Git, file tracciato, file già ignorato, directory corrente cancellata |
+| D | `wt doctor`: hook mancanti, globali, solo locali con la nota; `wt` nel `PATH`, un altro `wt` che esce con 2, nessun `wt`; file non valido; nessuna scrittura; `--json` |
+| E | `pre-tool-use`: comandi che non sono una rimozione, T28 con la rimozione vera, D9, le forme riconosciute, stdin non JSON, tool `Write`, `git` fuori dal `PATH` (2), fuori da Git e senza `wt init` (0), `CLAUDE_PROJECT_DIR` |
+| F | `session-start`: conflitto su stdout con 0, sync riuscita senza output, stdin non JSON, errore su stdout |
+| G | Senza locale: repository non ASCII, nome non UTF-8 senza `cwd` nel JSON, directory del processo cancellata, `GIT_DIR` ereditata, submodule senza `wt init` |
+| H | Mediana di 7 esecuzioni: l'hook senza rimozione costa meno di `wt version` (circa 65 contro 105 ms il 2026-12-18) |
+| Z | `~/.unison` e `~/.claude/settings.json` dell'utente invariati |
+
+**Claude Code reale.** I test e `fase6.sh` avviano `wt hook` con un JSON scritto a mano; quello che
+arriva al modello si prova solo con una sessione vera (prova E48 della sezione 14 di `WT_PLAN.md`).
+Ricetta del 2026-12-18 (Claude Code 2.1.352):
+
+1. In `$V/cc/repo`: `wt init`, tre worktree con `-c core.hooksPath=/dev/null`, `wt sync --all`, un
+   conflitto, poi `wt hooks install --local`. Mai `wt hooks install` senza `--local`: scriverebbe
+   nelle impostazioni dell'utente.
+2. Un `wt` di appoggio in `$V/cc/logbin`, primo nel `PATH`: registra argomenti, directory e JSON di
+   ogni hook in `$V/cc/hook.log`, poi passa lo stdin a `$V/bin/wt`.
+3. Dalla cartella del repository:
+   `PATH="$V/cc/logbin:$V/bin:$RB:$PATH" GEM_HOME="$V/gh" GEM_PATH="$V/gh" claude -p --setting-sources project,local --output-format json --max-turns 8 --allowedTools "Bash(cd:*)" "Bash(pwd)" "Bash(git -C:*)" < prompt.txt`.
+   `--setting-sources project,local` tiene fuori gli hook dell'utente, come Blast Radius.
+4. Il prompt chiede passi fissi: citare le righe di `SessionStart`, eseguire il comando, citare il
+   messaggio del blocco. `.result` contiene solo l'ultimo messaggio: il resto è nella trascrizione
+   `~/.claude/projects/<cartella>/<session_id>.jsonl` (`session_id` e `transcript_path` sono nel
+   JSON degli hook).
+5. Per creare un file dentro la sessione usa il tool `Write` (`--allowedTools "Write"`): una
+   redirezione di Bash chiede l'approvazione e con `-p` non parte.
+
 ## Trappole
 
 - Un worktree dentro l'hub (`.claude/worktrees/`) compare in `git status` dell'hub come `?? .claude/`

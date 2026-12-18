@@ -21,13 +21,18 @@ class CurrentDirectoryTest < Minitest::Test
     code, out, err = wt_in_a_removed_directory(File.join(sandbox, "removed"), "doctor")
 
     assert_equal [20, ""], [code, err]
-    assert_match(/^failed   repository: No such file or directory/, out.lines.last)
+    # No check that needs the repository runs after it: only the two that do not depend on it.
+    lines = out.lines.drop_while { !it.start_with?("failed   repository") }
+    assert_match(/\Afailed   repository: No such file or directory/, lines.first)
+    assert_equal ["claude hooks", "wt"], lines.drop(1).map { it.split(" ", 2)[1].split(":").first }
 
     code, out, err = wt_in_a_removed_directory(File.join(sandbox, "removed"), "doctor", "--json")
     report = JSON.parse(out)
 
     assert_equal [20, ""], [code, err]
     refute report["ok"]
-    assert_equal %w[repository failed], report["checks"].last.values_at("name", "status")
+    names = report["checks"].map { it["name"] }
+    assert_equal ["repository", "claude hooks", "wt"], names.drop(names.index("repository"))
+    assert_equal "failed", report["checks"].find { it["name"] == "repository" }["status"]
   end
 end

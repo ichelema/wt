@@ -93,6 +93,29 @@ class CLITest < Minitest::Test
     assert_includes wt("help", "resolve")[1], "#{usage}\n"
   end
 
+  # ICH-781: the usage errors come before wt reads or writes a settings file.
+  def test_hooks_takes_the_subcommand_install_and_shows_its_limits
+    assert_match(/^  hooks install \[--local\] +Write the hooks of Claude Code that run wt$/, wt("help")[1])
+    assert_usage_error %w[hooks], "missing subcommand 'install'"
+    assert_usage_error %w[hooks --local], "missing subcommand 'install'"
+    assert_usage_error %w[hooks foo], "unknown subcommand 'foo'"
+    assert_usage_error %w[hooks install extra], "unexpected argument 'extra'"
+    assert_usage_error %w[hooks install --json], "invalid option: --json"
+    assert_includes wt("hooks").last, "Usage: wt hooks install [--local]"
+
+    code, out, err = wt("help", "hooks")
+
+    assert_equal [0, ""], [code, err]
+    assert_includes out, "Usage: wt hooks install [--local]\n"
+    assert_includes out, "--local"
+    # The settings file stays as it is, but --local may still add its line of info/exclude.
+    assert_includes out, "every other setting and hook, and leaves the settings file as it is when the hooks are already\n"
+    assert_includes out, "there; with --local it still adds the line of .git/info/exclude when it is missing.\n"
+    assert_includes out, "Known limits: a session started in a linked worktree may not read the file of --local; nothing\n"
+    assert_includes out, "'wt hook stop', the Stop hook reports a failure at the end of every turn.\n"
+    assert_equal [0, out, ""], wt("hooks", "--help")
+  end
+
   def test_missing_command_prints_the_usage_on_stderr
     assert_usage_error [], "missing command"
     assert_includes wt.last, "Usage: wt <command> [options]"

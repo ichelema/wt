@@ -20,11 +20,15 @@ module WtCommand
 
   # Runs +command+ with the variables of clean_env and +env+ alone, like a hook or a cron job that
   # starts wt: nothing of the test process (locale, HOME, PATH, Bundler) reaches it. A nil value in
-  # +env+ removes the variable. Returns [exit status, stdout, stderr].
-  def run_clean(*command, dir:, env: {})
-    stdout, stderr, status = Open3.capture3(clean_env.merge(env), *command, chdir: dir, unsetenv_others: true)
+  # +env+ removes the variable. +input+ goes to stdin. Returns [exit status, stdout, stderr].
+  def run_clean(*command, dir:, env: {}, input: "")
+    stdout, stderr, status = Open3.capture3(clean_env.merge(env), *command, stdin_data: input, chdir: dir,
+      unsetenv_others: true)
     [status.exitstatus, stdout, stderr]
   end
+
+  # Runs `wt hook <event>` with +input+ on stdin, like Claude Code runs a hook. Returns [exit status, stdout, stderr].
+  def wt_hook(event, input, dir:, env: {}) = run_clean(*wt_command("hook", event), dir:, env:, input:)
 
   def clean_env
     GitSandbox::GIT_ENV.merge(
@@ -40,10 +44,11 @@ module WtCommand
   # The shell enters +dir+, removes it, then becomes wt.
   def wt_in_a_removed_directory(dir, *args, env: {}) = in_a_removed_directory(dir, *wt_command(*args), env:)
 
-  # The shell enters +dir+, removes it, then becomes +command+.
-  def in_a_removed_directory(dir, *command, env: {})
+  # The shell enters +dir+, removes it, then becomes +command+, with +input+ on stdin.
+  def in_a_removed_directory(dir, *command, env: {}, input: "")
     FileUtils.mkdir_p(dir)
-    run_clean("/bin/sh", "-c", 'cd "$1" && rmdir "$1" && shift && exec "$@"', "sh", dir, *command, dir: sandbox, env:)
+    run_clean("/bin/sh", "-c", 'cd "$1" && rmdir "$1" && shift && exec "$@"', "sh", dir, *command, dir: sandbox, env:,
+      input:)
   end
 
   # Whether the process +pid+ has the file +path+ open: wt opens the lock file, then waits for it.
