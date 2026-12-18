@@ -414,6 +414,34 @@ class ResolveTest < Minitest::Test
     File.chmod(0o700, manual_dir(id)) if id
   end
 
+  # Finding #2 of the targeted review of PR #12: a --manual whose output never reaches the agent
+  # marks nothing, on the first snapshot and on a new one, in text and in JSON.
+  def test_t14_a_manual_that_cannot_print_does_not_allow_an_action
+    synchronized("memory/a.md" => "a\n")
+    id = conflicting("memory/a.md")
+    full = ->(*args) { run_clean("/bin/sh", "-c", 'exec "$@" > /dev/full', "sh", *wt_command("resolve", "memory/a.md", *args), dir: @tree) }
+
+    [[], ["--json"]].each do |json|
+      code, _, err = full.call("--manual", *json)
+
+      assert_equal 20, code, json.inspect
+      assert_includes err, "cannot write to stdout"
+      assert_nil entry_data(id)["analyzed"], json.inspect
+    end
+    manual("memory/a.md")
+    write_file(@tree, "memory/a.md", "worktree, again\n")
+    assert_equal 10, sync.first
+    [[], ["--json"]].each do |json|
+      assert_equal 20, full.call("--manual", *json).first, json.inspect
+      assert_equal 0, entry_data(id)["analyzed"], json.inspect
+    end
+    code, _, err = resolve("memory/a.md", "--root")
+
+    assert_equal 10, code
+    assert_includes err, "showed last"
+    assert_equal ["memory/a.md, hub\n", "worktree, again\n"], [read(@main, "memory/a.md"), read(@tree, "memory/a.md")]
+  end
+
   def test_t14_an_action_without_manual_writes_nothing
     synchronized("memory/a.md" => "a\n")
     id = conflicting("memory/a.md")

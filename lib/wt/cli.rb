@@ -190,8 +190,8 @@ module Wt
       actions = options.fetch(:actions, [])
       raise UsageError, "#{actions.map { "--#{it}" }.join(" and ")} cannot be used together" if actions.size > 1
 
-      print_report(ResolveReport, options) do
-        Resolve.new(args.first, worktree: options[:worktree], action: actions.first, merged: options[:merged]).run
+      print_report(ResolveReport, options) do |deliver|
+        Resolve.new(args.first, worktree: options[:worktree], action: actions.first, merged: options[:merged], deliver:).run
       end
     end
 
@@ -201,24 +201,33 @@ module Wt
     end
 
     # Prints the report that the block returns with +format+ (SyncReport, StatusReport), as lines or
-    # as JSON, and returns its exit code.
+    # as JSON, and returns its exit code. The block may print its report earlier with the function that
+    # it receives (wt resolve --manual); an error after that goes to stderr alone: stdout holds one document.
     def print_report(format, options)
+      delivered = nil
       report = begin
-        yield
+        yield(lambda do |it|
+          emit(format, it, options)
+          delivered = it
+        end)
       rescue Error => e
-        raise unless options[:json]
+        raise unless options[:json] && !delivered
 
         # A hook that asked for JSON reads stdout: an error before the report is a document too.
         @output.json(ok: false, code: e.exit_code, message: e.message)
         return e.exit_code
       end
+      emit(format, report, options) unless report.equal?(delivered)
+      report.code
+    end
+
+    def emit(format, report, options)
       if options[:json]
         @output.json(format.json(report))
       else
         format.lines(report, quiet: options[:quiet]).each { @output.text(it) }
         @output.error(report.message) if report.message
       end
-      report.code
     end
 
     def run_version(args, options)

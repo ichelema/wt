@@ -59,12 +59,14 @@ module Wt
     def self.text(value) = value.to_s.dup.force_encoding(Encoding::UTF_8)
 
     # +file+ is the path as `wt sync` prints it, relative to the root of the replicas (decision of the
-    # user of 2026-12-18); +merged+ the file of --apply.
-    def initialize(file, worktree: nil, action: nil, merged: nil)
+    # user of 2026-12-18); +merged+ the file of --apply. +deliver+ prints the report of --manual
+    # under the lock, before the snapshot is marked as analyzed.
+    def initialize(file, worktree: nil, action: nil, merged: nil, deliver: nil)
       @file = file
       @worktree = worktree
       @action = action
       @merged = merged
+      @deliver = deliver
     end
 
     def run
@@ -197,9 +199,13 @@ module Wt
       end
       %w[base candidate].each { files[it] = kept!(entry, it, snapshot[it]) if snapshot[it] }
       copies = @registry.write_manual(entry.id, entry.path, files)
-      # Marked only once the agent has the copies: a --manual that fails allows no action.
-      @registry.mark_analyzed(entry)
-      report(reread(entry), copies:, links:, notes:)
+      fresh = reread(entry)
+      shown = report(fresh.with(analyzed: fresh.snapshots.size - 1), copies:, links:, notes:)
+      # Marked only once the agent has the copies and the output that names them: a --manual that
+      # fails, also when it cannot print, allows no action.
+      @deliver&.call(shown)
+      @registry.mark_analyzed(fresh)
+      shown
     rescue Changed
       raise Error, "#{text(entry.path)} changed while wt copied it: run the command again"
     end
