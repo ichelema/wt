@@ -1,5 +1,7 @@
 # frozen_string_literal: true
 
+require "json"
+
 module Wt
   # `wt doctor`: read-only checks of the dependencies, the repository, the state and the configuration.
   # It takes no lock, because taking the lock creates sync.lock. A check that depends on a failed
@@ -22,6 +24,9 @@ module Wt
       guard("exclude") { check_excludes(repository, config) } if config
       # The hook depends on the repository and the state, not on the configuration.
       guard("hook") { check_hook(repository) } if state
+      # Claude Code runs the hooks in every directory: without a repository the global file still counts.
+      guard("claude hooks") { check_claude_hooks(repository) }
+      guard("wt") { check_wt }
       @checks
     end
 
@@ -91,6 +96,42 @@ module Wt
     def check_hook(repository)
       problem = Hook.problem(repository)
       problem ? add("hook", "warning", problem) : add("hook", "ok", Hook.hook_file(repository))
+    end
+
+    # A warning: wt works without the hooks of Claude Code, which are installed once for every project.
+    def check_claude_hooks(repository)
+      found, problems = ClaudeSettings.lookup(repository)
+      missing = found.select { it.files.empty? }.map { it.hook.event }
+      problems << "missing #{missing.join(", ")}: run 'wt hooks install'" if missing.any?
+      return add("claude hooks", "warning", problems.join("; ")) if problems.any?
+
+      where = found.group_by(&:files).map { |files, hooks| "#{hooks.map { it.hook.event }.join(", ")} in #{files.join(" and ")}" }
+      local = ClaudeSettings.local_file(repository) if repository
+      where << "a session started in a linked worktree may not read #{local}" if found.any? { it.files == [local] }
+      add("claude hooks", "ok", where.join("; "))
+    end
+
+    # The hooks run the first wt of the PATH: another program with that name, such as worktrunk, exits
+    # with 2 on a usage error, which would block every Bash command. The PATH of Claude Code may differ.
+    def check_wt
+      path = ENV.fetch("PATH", "").split(File::PATH_SEPARATOR).map { File.join(it, "wt") }.find { File.file?(it) && File.executable?(it) }
+      unless path
+        return add("wt", "warning", "wt is not in the PATH: the hooks of Claude Code cannot run it; install it with 'gem install wt-sync'")
+      end
+
+      result = @runner.run(path, "version", "--json")
+      return add("wt", "ok", "#{path}, version #{VERSION}") if result.success? && version_json?(result.stdout)
+
+      why = result.success? ? "printed something else" : "exited with #{result.status || "a signal"}"
+      add("wt", "warning", "#{path} is not wt #{VERSION}: 'version --json' #{why}, and the hooks of Claude Code run it")
+    rescue Error => e
+      add("wt", "warning", "#{path} is not wt #{VERSION}: #{e.message}")
+    end
+
+    def version_json?(text)
+      JSON.parse(text) == {"version" => VERSION}
+    rescue JSON::ParserError
+      false
     end
   end
 end

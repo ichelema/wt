@@ -2,12 +2,16 @@
 
 require "test_helper"
 require "json"
+require "shellwords"
 require_relative "../support/git_sandbox"
 require_relative "../support/wt_command"
 
 class DoctorTest < Minitest::Test
   include GitSandbox
   include WtCommand
+
+  MISSING_HOOKS = "missing SessionStart, PreToolUse, Stop: run 'wt hooks install'"
+  NO_WT = "wt is not in the PATH: the hooks of Claude Code cannot run it; install it with 'gem install wt-sync'"
 
   def setup
     @main = create_repo
@@ -17,6 +21,8 @@ class DoctorTest < Minitest::Test
     @exclude = File.join(@git_dir, "info", "exclude")
     @hook = File.join(@git_dir, "hooks", "post-checkout")
     @git_version = git(@main, "--version")[/\d+(\.\d+)+/]
+    @settings = File.join(home, ".claude", "settings.json")
+    @local = File.join(@main, ".claude", "settings.local.json")
     # A fake unison keeps the version check independent of the installed Unison.
     @env = {"PATH" => path_with(unison: Wt::Dependencies::TESTED_UNISON)}
   end
@@ -24,9 +30,11 @@ class DoctorTest < Minitest::Test
   def test_all_checks_pass_after_init_from_the_main_and_a_linked_worktree
     linked = add_worktree(@main, File.join(sandbox, "linked"), "--detach")
     wt("init", dir: @main, env: @env)
+    wt("hooks", "install", dir: @main)
+    env = {"PATH" => path_with(unison: Wt::Dependencies::TESTED_UNISON, wt: true)}
 
     [@main, linked].each do |dir|
-      assert_equal [0, <<~TEXT, ""], wt("doctor", dir:, env: @env)
+      assert_equal [0, <<~TEXT, ""], wt("doctor", dir:, env:)
         ok       ruby: #{RUBY_VERSION}
         ok       git: #{@git_version}
         ok       unison: 2.54.0
@@ -35,6 +43,8 @@ class DoctorTest < Minitest::Test
         ok       config: shared paths: CLAUDE.md, handoff.md, memory
         ok       exclude: #{@exclude}
         ok       hook: #{@hook}
+        ok       claude hooks: SessionStart, PreToolUse, Stop in #{@settings}
+        ok       wt: #{env["PATH"]}/wt, version #{Wt::VERSION}
       TEXT
     end
   end
@@ -54,7 +64,9 @@ class DoctorTest < Minitest::Test
       {"name" => "state", "status" => "ok", "message" => @state},
       {"name" => "config", "status" => "ok", "message" => "shared paths: CLAUDE.md, handoff.md, memory"},
       {"name" => "exclude", "status" => "ok", "message" => @exclude},
-      {"name" => "hook", "status" => "ok", "message" => @hook}
+      {"name" => "hook", "status" => "ok", "message" => @hook},
+      {"name" => "claude hooks", "status" => "warning", "message" => MISSING_HOOKS},
+      {"name" => "wt", "status" => "warning", "message" => NO_WT}
     ]}, JSON.parse(out))
 
     File.write(@exclude, "")
@@ -116,8 +128,8 @@ class DoctorTest < Minitest::Test
     code, out, err = wt("doctor", dir: @main, env: @env)
 
     assert_equal [20, ""], [code, err]
-    assert_equal "failed   state: #{@state} does not exist: run 'wt init'\n", out.lines.last
-    assert_equal %w[ruby git unison repository state], check_names(out)
+    assert_includes out, "failed   state: #{@state} does not exist: run 'wt init'\n"
+    assert_equal ["ruby", "git", "unison", "repository", "state", "claude hooks", "wt"], check_names(out)
     refute_path_exists @state
   end
 
@@ -146,7 +158,7 @@ class DoctorTest < Minitest::Test
       assert_equal 20, code, yaml
       assert_includes out, "failed   config: #{message}"
       # The hook does not depend on the configuration: its check still runs.
-      assert_equal %w[ruby git unison repository state config hook], check_names(out), yaml
+      assert_equal ["ruby", "git", "unison", "repository", "state", "config", "hook", "claude hooks", "wt"], check_names(out), yaml
       assert_includes out, "ok       hook: #{@hook}\n", yaml
     end
   end
@@ -188,8 +200,10 @@ class DoctorTest < Minitest::Test
     code, out, err = wt("doctor", dir: @main, env: {"PATH" => empty})
 
     assert_equal [20, ""], [code, err]
+    # Without a repository the hooks of Claude Code are looked for in the global file.
     assert_equal ["ok       ruby: #{RUBY_VERSION}\n", "failed   git: git: command not found\n",
-      "failed   unison: unison: command not found\n"], out.lines
+      "failed   unison: unison: command not found\n", "warning  claude hooks: #{MISSING_HOOKS}\n",
+      "warning  wt: #{NO_WT}\n"], out.lines
   end
 
   def test_untested_unison_version_is_a_warning_and_exits_with_0
@@ -215,7 +229,8 @@ class DoctorTest < Minitest::Test
       code, out, = wt("doctor", dir:, env: @env)
 
       assert_equal 20, code
-      assert_operator out.lines.last, :start_with?, "failed   repository: #{message}"
+      assert_operator out.lines[3], :start_with?, "failed   repository: #{message}"
+      assert_equal ["ruby", "git", "unison", "repository", "claude hooks", "wt"], check_names(out)
     end
   end
 
@@ -246,18 +261,125 @@ class DoctorTest < Minitest::Test
     assert_empty Dir.children(home)
   end
 
+  def test_hooks_of_claude_code_missing_are_a_warning_and_exit_with_0
+    wt("init", dir: @main, env: @env)
+
+    code, out, err = wt("doctor", dir: @main, env: @env)
+
+    assert_equal [0, ""], [code, err]
+    assert_includes out, "warning  claude hooks: #{MISSING_HOOKS}\n"
+
+    # One hook missing in both files.
+    write_file(home, ".claude/settings.json", JSON.generate("hooks" => {"Stop" => [{"hooks" => [{"type" => "command", "command" => "wt hook stop"}]}]}))
+
+    assert_includes wt("doctor", dir: @main, env: @env)[1], "warning  claude hooks: missing SessionStart, PreToolUse: run 'wt hooks install'\n"
+  end
+
+  def test_hooks_of_claude_code_in_the_global_file_are_ok_also_outside_a_repository
+    wt("hooks", "install", dir: sandbox)
+
+    [@main, sandbox].each do |dir|
+      assert_includes wt("doctor", dir:, env: @env)[1], "ok       claude hooks: SessionStart, PreToolUse, Stop in #{@settings}\n"
+    end
+  end
+
+  # Known limit (WT_PLAN.md, section 9): a session started in a linked worktree may not read the local file.
+  def test_hooks_of_claude_code_only_in_the_local_file_are_ok_with_a_note
+    linked = add_worktree(@main, File.join(sandbox, "linked"), "--detach")
+    wt("hooks", "install", "--local", dir: @main)
+
+    [@main, linked].each do |dir|
+      assert_includes wt("doctor", dir:, env: @env)[1], "ok       claude hooks: SessionStart, PreToolUse, Stop in #{@local}; " \
+                                                         "a session started in a linked worktree may not read #{@local}\n"
+    end
+
+    write_file(home, ".claude/settings.json",
+      JSON.generate("hooks" => {"SessionStart" => [{"hooks" => [{"type" => "command", "command" => "wt hook session-start"}]}]}))
+
+    assert_includes wt("doctor", dir: @main, env: @env)[1], "ok       claude hooks: SessionStart in #{@settings} and #{@local}; " \
+                                                            "PreToolUse, Stop in #{@local}; a session started in a linked worktree may not read #{@local}\n"
+  end
+
+  def test_settings_that_wt_cannot_read_are_a_warning
+    wt("init", dir: @main, env: @env)
+    wt("hooks", "install", "--local", dir: @main)
+    write_file(home, ".claude/settings.json", "[]")
+
+    code, out, = wt("doctor", dir: @main, env: @env)
+
+    assert_equal 0, code
+    assert_includes out, "warning  claude hooks: #{@settings}: the settings are not a JSON object\n"
+
+    File.write(@local, "{")
+    code, out, = wt("doctor", dir: @main, env: @env)
+
+    assert_equal 0, code
+    assert_match(/^warning  claude hooks: #{Regexp.escape(@settings)}: the settings are not a JSON object; #{Regexp.escape(@local)} is not valid JSON: .*; #{Regexp.escape(MISSING_HOOKS)}\n/, out)
+
+    code, out, = wt("doctor", dir: @main, env: @env.merge("HOME" => "home"))
+
+    assert_equal 0, code
+    assert_includes out, "warning  claude hooks: HOME is not an absolute path: home; #{@local} is not valid JSON: "
+  end
+
+  def test_doctor_reads_the_settings_of_claude_code_without_writing
+    linked = add_worktree(@main, File.join(sandbox, "linked"), "--detach")
+    wt("init", dir: @main, env: @env)
+    wt("hooks", "install", dir: @main)
+    wt("hooks", "install", "--local", dir: @main)
+    File.write(@settings, File.read(@settings).sub("wt hook stop", "wt hook stop || true"))
+    before = snapshot
+
+    [@main, linked].each do |dir|
+      wt("doctor", dir:, env: @env)
+      wt("doctor", "--json", dir:, env: @env)
+    end
+
+    assert_equal before, snapshot
+  end
+
+  def test_wt_in_the_path_is_run_with_version_json
+    {"exec #{Shellwords.join(wt_command)} \"$@\"" => ["ok", ", version #{Wt::VERSION}"],
+     "echo 'wt: unknown command' >&2; exit 2" => ["warning", " is not wt #{Wt::VERSION}: 'version --json' exited with 2, " \
+                                                             "and the hooks of Claude Code run it"],
+     "echo '{\"version\": \"0.0.0\"}'" => ["warning", " is not wt #{Wt::VERSION}: 'version --json' printed something else, " \
+                                                     "and the hooks of Claude Code run it"],
+     "echo 'worktrunk 1.0'" => ["warning", " is not wt #{Wt::VERSION}: 'version --json' printed something else, " \
+                                          "and the hooks of Claude Code run it"]}.each do |body, (status, message)|
+      env = {"PATH" => path_with(unison: Wt::Dependencies::TESTED_UNISON, wt: body)}
+
+      code, out, err = wt("doctor", dir: @main, env:)
+
+      assert_equal [20, ""], [code, err], "the state is missing, so the command fails"
+      assert_equal "#{status.ljust(8)} wt: #{env["PATH"]}/wt#{message}\n", out.lines.last, body
+    end
+  end
+
+  def test_wt_in_the_path_that_cannot_start_is_a_warning
+    env = {"PATH" => path_with(unison: Wt::Dependencies::TESTED_UNISON)}
+    File.write(File.join(env["PATH"], "wt"), "#!/nonexistent/interpreter\n", perm: 0o755)
+
+    code, out, = wt("doctor", dir: @main, env:)
+
+    assert_equal 20, code
+    assert_equal "warning  wt: #{env["PATH"]}/wt is not wt #{Wt::VERSION}: #{env["PATH"]}/wt: command not found\n", out.lines.last
+  end
+
   private
 
   def check_names(out)
-    out.lines.map { it.split[1].delete_suffix(":") }
+    out.lines.map { it[/\A\S+ +([^:]+):/, 1] }
   end
 
-  # A PATH with git and, when a version is given, a fake unison that prints it.
-  def path_with(unison: nil)
+  # A PATH with git and, when a version is given, a fake unison that prints it. +wt+ adds a wt that
+  # runs exe/wt of this checkout (true) or the given shell code.
+  def path_with(unison: nil, wt: nil)
     dir = path_with_only(Dir.mktmpdir("bin", sandbox), "git")
     if unison
       File.write(File.join(dir, "unison"), "#!/bin/sh\necho 'unison version #{unison} (ocaml 5.4.1)'\n", perm: 0o755)
     end
+    wt = "exec #{Shellwords.join(wt_command)} \"$@\"" if wt == true
+    File.write(File.join(dir, "wt"), "#!/bin/sh\n#{wt}\n", perm: 0o755) if wt
     dir
   end
 end

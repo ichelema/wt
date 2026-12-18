@@ -16,6 +16,13 @@ All notable changes to wt are listed here. The format follows
   the report when the synchronization does not exit with 0, or when the hook itself fails. Any
   other command passes at once, without loading the rest of wt. Outside a repository where
   `wt init` ran the hooks do nothing (ICH-778).
+- `wt hooks install [--local]` writes the three hooks of Claude Code (`SessionStart`,
+  `PreToolUse` on `Bash`, `Stop`) into `~/.claude/settings.json`, or
+  `$CLAUDE_CONFIG_DIR/settings.json`, or with `--local` into `.claude/settings.local.json` of the
+  main worktree, which it adds to `.git/info/exclude`. It keeps every other setting and hook,
+  writes nothing when the hooks are there, refuses a file that is not valid JSON, and writes
+  through a symbolic link with the permissions of the file. `wt doctor` warns when the hooks are
+  missing and when the `wt` in the `PATH` is not this version of wt (ICH-781).
 - `wt resolve <file>` closes an open conflict. Without an action it shows the conflict and writes
   nothing; `--manual` writes working copies of the hub, worktree, base and candidate versions in
   `.git/unison/conflicts/<id>/manual/`; `--apply <merged-file>`, `--root` and `--local` write one

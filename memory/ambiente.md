@@ -133,6 +133,11 @@ controllale di nuovo prima di usarle in una decisione.
     (5.3.1 e 2.18.0): `ruby --disable-gems` carica le default. `JSON.parse` di una chiave ripetuta:
     json 2.18.0 la accetta (tiene l'ultimo valore), json 3.2.0 solleva `JSON::ParserError`. Con
     `allow_duplicate_key: false` tutte e due sollevano. `JSON.parse("")` solleva.
+  - Riprovato il 2026-12-18 per i settings di Claude Code (`Wt::ClaudeSettings`, che passa
+    `allow_duplicate_key: false`), con json 2.18.0 e 3.2.0: un BOM, un surrogato isolato (`\ud800`) e
+    più di 100 livelli (`JSON::NestingError`, sottoclasse di `ParserError`) sollevano
+    `JSON::ParserError`. `JSON.parse` accetta `1E400` (diventa `Infinity`) e byte non UTF-8 dentro
+    una stringa, ma `JSON.pretty_generate` poi solleva `JSON::GeneratorError`; `1e2` torna come `100.0`.
 - Altri comportamenti di Ruby 4.0.7 provati il 2026-12-12:
   - `File#flock(File::LOCK_EX | File::LOCK_NB)` restituisce `false` quando il lock è già preso,
     anche fra due descrittori dello stesso processo. Un processo figlio non eredita il descrittore.
