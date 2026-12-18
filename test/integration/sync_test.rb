@@ -54,6 +54,9 @@ class SyncTest < Minitest::Test
 
   def read(dir, relative) = File.read(File.join(dir, relative))
 
+  # The command that `wt sync` prints under a conflict with an entry (ICH-742).
+  def manual(path) = "wt resolve #{Shellwords.escape(path)} --worktree #{Shellwords.escape(@tree)} --manual"
+
   def registry_path = File.join(@state, "state", "pairs.json")
 
   def results_path = File.join(@state, "state", "results.json")
@@ -151,7 +154,7 @@ class SyncTest < Minitest::Test
 
     assert_equal 10, status
     assert_equal ["[CONFLICT] #{@tree}: memory/a.md (merge conflict)", "  id: #{conflict_id("memory/a.md")}",
-      "[PARTIAL] #{@tree}: other non-conflicting paths synchronized"], stdout.lines(chomp: true)
+      "  action: #{manual("memory/a.md")}", "[PARTIAL] #{@tree}: other non-conflicting paths synchronized"], stdout.lines(chomp: true)
     assert_equal CONFLICT_MESSAGE, stderr
     assert_equal "a, hub version\n", read(@main, "memory/a.md")
     assert_equal "a, worktree version\n", read(@tree, "memory/a.md")
@@ -608,7 +611,8 @@ class SyncTest < Minitest::Test
 
     assert_equal [false, 10, "unresolved conflict: the conflicting paths were left as they are"],
       document.values_at("ok", "code", "message")
-    assert_equal ["conflict", [{"path" => "memory/a.md", "reason" => "merge conflict", "id" => conflict_id("memory/a.md")}]],
+    assert_equal ["conflict", [{"path" => "memory/a.md", "reason" => "merge conflict", "id" => conflict_id("memory/a.md"),
+                                "action" => manual("memory/a.md")}]],
       document["pairs"].first.values_at("outcome", "conflicts")
   end
 
@@ -624,7 +628,7 @@ class SyncTest < Minitest::Test
 
     assert_equal 10, status
     assert_equal ["[CONFLICT] #{@tree}: memory/a.md (merge conflict)", "  id: #{conflict_id("memory/a.md")}",
-      "[PARTIAL] #{@tree}: other non-conflicting paths synchronized"], stdout.lines(chomp: true)
+      "  action: #{manual("memory/a.md")}", "[PARTIAL] #{@tree}: other non-conflicting paths synchronized"], stdout.lines(chomp: true)
     assert_equal CONFLICT_MESSAGE, stderr
   end
 

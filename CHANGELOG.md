@@ -8,6 +8,18 @@ All notable changes to wt are listed here. The format follows
 
 ### Added
 
+- `wt resolve <file>` closes an open conflict. Without an action it shows the conflict and writes
+  nothing; `--manual` writes working copies of the hub, worktree, base and candidate versions in
+  `.git/unison/conflicts/<id>/manual/`; `--apply <merged-file>`, `--root` and `--local` write one
+  version in both replicas, only while they are still the versions that `--manual` showed (exit
+  code 10 otherwise), and keep every replaced version in the conflict entry. `--apply` refuses new
+  conflict markers and invalid JSON or YAML. The command then synchronizes every pair and exits
+  with the worst code. A resolution interrupted after its first write stops every synchronization
+  until the same command completes it. `--worktree` names the pair, `--json` prints a document
+  (ICH-742).
+- Under every conflict with an id, `wt sync`, `wt attach`, `wt status` and `wt remove` print
+  `action: wt resolve <file> --worktree <path> --manual`, and the JSON output has the same command
+  in `action` (ICH-742).
 - Three-way merge of the shared text files: when a file changed on both sides, `wt sync`,
   `wt sync --all`, `wt attach` and `wt remove` merge the two versions with their common base
   (`git merge-file`). A clean merge reaches both replicas; changes on the same lines, a missing

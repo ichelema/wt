@@ -217,8 +217,8 @@ ugrep -a -v '^ok  ' "$V/fase4.log"   # atteso: i titoli dei gruppi e la riga TOT
 ## 8. Prove della fase 5: lo script `fase5.sh`
 
 `fase5.sh` prova il registro dei conflitti e `wt conflicts` (lotto 5a, ICH-739, gruppi A–K) e
-l'helper di merge e i residui di un merge interrotto (lotto 5b, ICH-740 e ICH-741, gruppi L–O) sulla
-gem installata. Si esegue sulla stessa installazione, in una cartella `$V` senza `f5/`:
+l'helper di merge e i residui di un merge interrotto (lotto 5b, ICH-740 e ICH-741, gruppi L–O) e
+`wt resolve` (lotto 5d, ICH-742, gruppi P–T) sulla gem installata. Si esegue sulla stessa installazione, in una cartella `$V` senza `f5/`:
 
 ```bash
 bash .claude/skills/verify/fase5.sh "$V" "$RB" > "$V/fase5.log" 2>&1
@@ -242,6 +242,11 @@ ugrep -a -v '^ok  ' "$V/fase5.log"   # atteso: i titoli dei gruppi e la riga TOT
 | M | Residui (ICH-741): elencati da `wt status` e `--dry-run` senza `create`, spostati da `wt sync --all` con cartella, metadati e permessi, fratello di `CLAUDE.md` spostato e nome non esatto lasciato, residuo del worktree, `--json`, `--quiet`, residuo non spostabile (20, Unison non avviato), `wt remove` |
 | N | T26 sulla gem installata: Unison fermato con `SIGSTOP` quando i file del merge sono nell'hub, poi `kill -9`; residui solo nell'hub, spostati dalla sync di un'altra coppia; coppia in recovery; `wt attach` |
 | O | Senza locale: merge di un nome non UTF-8 con `GIT_DIR` ereditata, residuo non UTF-8 (byte nel testo, U+FFFD nel JSON), directory corrente cancellata |
+| P | CLI di `wt resolve` (lotto 5d, ICH-742, repository `f5/resolve`): senza `wt init`, help, errori d'uso con 64, nessun conflitto (anche `--json`) |
+| Q | Riga `action:` con il percorso assoluto in `wt sync` e nel JSON, nessuna riga per un `[LAST CONFLICT]` senza id; 64 nell'hub; forma senza opzioni con registro identico; `--worktree` relativo; il comando della riga `action:` eseguito da `sh` scrive le copie di `manual/` (0600); T14 con contenuto e con permessi cambiati dopo `--manual`, anche ripetendo il comando; `--apply` con marcatori nuovi, cartella o file mancante (20), poi riuscito con i permessi dell'hub in tre repliche; voce già chiusa (20); criterio 11 (conflitto nuovo in un altro worktree, 10); `--json` |
+| R | Delete/modify con `--root` (cancellato ovunque, versione in `files/`) e con `--local`; conflitto di permessi con `--local`; lato cartella rifiutato con 20 e registro identico, poi chiuso da `wt sync` dopo la copia a mano |
+| S | File di 100 MB: `kill -9` mentre `wt resolve --local` scrive il file temporaneo dell'hub, poi `wt sync`, `--all` e `wt status` a 20 con il comando, `[INTERRUPTED]`, lo stesso comando completa; Ctrl-C in tmux mentre `--root` scrive il temporaneo del worktree: 130, repliche intatte, nessun journal né temporaneo |
+| T | Senza locale: nome non UTF-8 (comando della riga `action:` eseguito da `sh`, U+FFFD nel JSON), `GIT_DIR` ereditata, directory corrente cancellata |
 | Z | `HOME` di prova vuota e `~/.unison` invariato |
 
 Dopo il gruppo G il worktree `feat` ha un conflitto aperto su `memory/d`: ogni `wt sync --all`

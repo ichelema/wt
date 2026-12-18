@@ -31,7 +31,7 @@ module Wt
           {
             worktree: pair.worktree, id: pair.id, registered: pair.registered, would_register: pair.would_register,
             outcome: pair.outcome,
-            conflicts: pair.conflicts.map { |path, reason, id| {path:, reason:, id:} },
+            conflicts: pair.conflicts.map { |path, reason, id| conflict_json(pair, path, reason, id) },
             errors: pair.errors.map { |path, reason| {path:, reason:} },
             pending: pair.pending.map { |path, change| {path:, change:} }
           }
@@ -58,6 +58,12 @@ module Wt
         "[LEFTOVER] #{short_name(report, leftover.root)}: #{leftover.path}#{where}"
       end
     end
+
+    # A conflict of the registry gets the command that shows it to the agent (WT_PLAN.md, section 5);
+    # one without an id has no entry that `wt resolve` could find. `wt status` uses it too.
+    def self.conflict_json(pair, path, reason, id) = {path:, reason:, id:, action: (resolve_action(pair, path) if id)}
+
+    def self.resolve_action(pair, path) = Output.resolve_command(path, pair.worktree, "--manual")
 
     def self.leftovers_json(leftovers) = leftovers.map { {root: it.root, path: it.path, moved_to: it.moved_to} }
 
@@ -86,7 +92,9 @@ module Wt
       pair.errors.each { |path, reason| lines << "[ERROR] #{name}: #{"#{path}: " if path}#{reason}" }
       pair.conflicts.each do |path, reason, id|
         lines << "[CONFLICT] #{name}: #{path} (#{reason})"
-        lines << "  id: #{id}" if id
+        next unless id
+
+        lines << "  id: #{id}" << "  action: #{resolve_action(pair, path)}"
       end
       lines << "[PARTIAL] #{name}: other non-conflicting paths synchronized" if pair.conflicts.any? && !report.dry_run
       return lines if quiet

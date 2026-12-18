@@ -289,6 +289,7 @@ class RemoveTest < Minitest::Test
 
     assert_blocked(code, out, err, 10, CONFLICT, id)
     assert_equal ["[CONFLICT] #{@tree}: memory/a.md (merge conflict)", "  id: #{conflict_id("memory/a.md")}",
+      "  action: wt resolve memory/a.md --worktree #{Shellwords.escape(@tree)} --manual",
       "[PARTIAL] #{@tree}: other non-conflicting paths synchronized"], out.lines(chomp: true)
     assert_equal ["a, hub\n", "a, tree\n"], [read(@main, "memory/a.md"), read(@tree, "memory/a.md")]
     assert_equal "conflict", results.fetch(id)["outcome"]
@@ -607,6 +608,7 @@ class RemoveTest < Minitest::Test
 
     assert_equal [10, "[CONFLICT] #{other}: memory/a.md (merge conflict)\n" \
                       "  id: #{conflict_id("memory/a.md")}\n" \
+                      "  action: wt resolve memory/a.md --worktree #{Shellwords.escape(other)} --manual\n" \
                       "[PARTIAL] #{other}: other non-conflicting paths synchronized\n"], [code, out]
     assert_pair_kept(other_id, other)
   end

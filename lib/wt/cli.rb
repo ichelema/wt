@@ -20,12 +20,14 @@ module Wt
       Command.new("remove", "<path> [--json] [--quiet]", "Synchronize a linked worktree, then remove it with Git"),
       Command.new("list", "", "List the worktrees, whether they are registered and their last results"),
       Command.new("conflicts", "[--all] [--worktree <path>] [--json]", "List the open conflicts with their id, worktree and file"),
+      Command.new("resolve", "<file> [--worktree <path>] [--manual | --apply <merged-file> | --root | --local] [--json]",
+        "Show a conflict, prepare its versions or write one version in both replicas"),
       Command.new("help", "[command]", "Show help for wt or for a command"),
       Command.new("version", "[--json]", "Show the version of wt")
     ].to_h { [it.name, it] }.freeze
 
     JSON_HELP = {"doctor" => "Print the checks as JSON", "sync" => "Print the result as JSON",
-                 "status" => "Print the status as JSON", "remove" => "Print the result as JSON", "conflicts" => "Print the conflicts as JSON",
+                 "status" => "Print the status as JSON", "remove" => "Print the result as JSON", "conflicts" => "Print the conflicts as JSON", "resolve" => "Print the result as JSON",
                  "version" => "Print the version as JSON"}.freeze
 
     # The simulation compares every linked worktree with the main worktree, one pair at a time
@@ -58,6 +60,17 @@ module Wt
       "or with --all, the open conflicts of every pair. A conflict whose pair has no usable worktree is",
       "[MISSING]. It reads the registry in .git/unison/conflicts and takes no lock. It exits with 0 also",
       "when conflicts are open: 'wt sync' and 'wt status' exit with 10."].freeze
+
+    # `wt resolve` (WT_PLAN.md, section 5; decisions of the user of 2026-12-14 and 2026-12-18).
+    RESOLVE_NOTE = ["<file> is the path that 'wt sync' and 'wt conflicts' print, relative to the root of the",
+      "worktree; in the main worktree --worktree names the pair. Without an action wt resolve shows the",
+      "conflict and writes nothing. --manual writes working copies of the versions in",
+      ".git/unison/conflicts/<id>/manual and marks them as analyzed. --apply, --root and --local write both",
+      "replicas only while they are still those versions; otherwise they exit with 10 and write nothing.",
+      "--apply refuses a conflict marker that no version had, and invalid JSON or YAML. --root and --local",
+      "copy the version of one side, and delete the file when that side has none. Every replaced version",
+      "stays in .git/unison/conflicts/<id>. Then wt synchronizes every pair and exits with the worst code.",
+      "A resolution that stopped after one write stops every synchronization until the same command runs again."].freeze
 
     MAIN_USAGE = "wt <command> [options]"
 
@@ -169,30 +182,52 @@ module Wt
       print_report(ConflictsReport, options) { Conflicts.new(all: options.fetch(:all, false), worktree: options[:worktree]).run }
     end
 
+    # The actions exclude each other: wt resolve is never interactive (criterion 13).
+    def run_resolve(args, options)
+      raise UsageError, "missing <file>" if args.empty?
+      raise UsageError, "unexpected argument '#{args[1]}'" if args.size > 1
+
+      actions = options.fetch(:actions, [])
+      raise UsageError, "#{actions.map { "--#{it}" }.join(" and ")} cannot be used together" if actions.size > 1
+
+      print_report(ResolveReport, options) do |deliver|
+        Resolve.new(args.first, worktree: options[:worktree], action: actions.first, merged: options[:merged], deliver:).run
+      end
+    end
+
     def run_list(args, options)
       no_arguments!(args)
       print_report(ListReport, options) { List.new.run }
     end
 
     # Prints the report that the block returns with +format+ (SyncReport, StatusReport), as lines or
-    # as JSON, and returns its exit code.
+    # as JSON, and returns its exit code. The block may print its report earlier with the function that
+    # it receives (wt resolve --manual); an error after that goes to stderr alone: stdout holds one document.
     def print_report(format, options)
+      delivered = nil
       report = begin
-        yield
+        yield(lambda do |early|
+          emit(format, early, options)
+          delivered = early
+        end)
       rescue Error => e
-        raise unless options[:json]
+        raise unless options[:json] && !delivered
 
         # A hook that asked for JSON reads stdout: an error before the report is a document too.
         @output.json(ok: false, code: e.exit_code, message: e.message)
         return e.exit_code
       end
+      emit(format, report, options) unless report.equal?(delivered)
+      report.code
+    end
+
+    def emit(format, report, options)
       if options[:json]
         @output.json(format.json(report))
       else
         format.lines(report, quiet: options[:quiet]).each { @output.text(it) }
         @output.error(report.message) if report.message
       end
-      report.code
     end
 
     def run_version(args, options)
@@ -221,6 +256,17 @@ module Wt
         end
         p.on("--all", "List the conflicts of every pair") { options[:all] = true } if command&.name == "conflicts"
         p.on("--worktree PATH", "Show only the pair of this linked worktree") { options[:worktree] = it } if %w[status conflicts].include?(command&.name)
+        if command&.name == "resolve"
+          p.on("--worktree PATH", "Resolve the conflict of the pair of this linked worktree") { options[:worktree] = it }
+          action = ->(name) { (options[:actions] ||= []) << name }
+          p.on("--manual", "Write working copies of the versions and mark them as analyzed") { action.call(:manual) }
+          p.on("--apply MERGED_FILE", "Write the merged file in both replicas") do
+            action.call(:apply)
+            options[:merged] = it
+          end
+          p.on("--root", "Write the version of the main worktree in both replicas") { action.call(:root) }
+          p.on("--local", "Write the version of the linked worktree in both replicas") { action.call(:local) }
+        end
         if %w[sync status remove].include?(command&.name)
           p.on("--quiet", "Show only conflicts and errors") { options[:quiet] = true }
         end
@@ -245,6 +291,10 @@ module Wt
         if command&.name == "conflicts"
           p.separator ""
           CONFLICTS_NOTE.each { p.separator(it) }
+        end
+        if command&.name == "resolve"
+          p.separator ""
+          RESOLVE_NOTE.each { p.separator(it) }
         end
         # OptionParser adds its own --help, --version and completion switches, which call exit.
         p.base.long.clear

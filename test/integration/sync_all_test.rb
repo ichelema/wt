@@ -453,6 +453,7 @@ class SyncAllTest < Minitest::Test
     assert_equal "[OK] #{first}: synchronization complete\n" \
                  "[CONFLICT] #{second}: memory/a.md (merge conflict)\n" \
                  "  id: #{conflict_id("memory/a.md")}\n" \
+                 "  action: wt resolve memory/a.md --worktree #{Shellwords.escape(second)} --manual\n" \
                  "[PARTIAL] #{second}: other non-conflicting paths synchronized\n", out
     assert_equal({"memory" => :directory, "memory/a.md" => "hub\n", "memory/b.md" => "b\n"}, files(first))
     assert_equal({"memory" => :directory, "memory/a.md" => "hub\n", "memory/b.md" => "b\n", "memory/c.md" => "c\n"},

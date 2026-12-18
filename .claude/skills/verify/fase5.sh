@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Verify of the phase 5 batches on the installed gem. Batch 5a (ICH-739): the registry of the
 # conflicts in .git/unison/conflicts/ and wt conflicts. Batch 5b (ICH-740, ICH-741): the three-way
-# merge helper and the leftovers of an interrupted merge (groups L to O).
+# merge helper and the leftovers of an interrupted merge (groups L to O). Batch 5d (ICH-742): wt resolve
+# (groups P to T).
 # Usage: fase5.sh <temporary dir with bin/ and gh/> <dir of the ruby binary>
 # One line per proof; the full capture only on a mismatch. See section 8 of SKILL.md.
 V=$1
@@ -11,6 +12,8 @@ REAL=$(realpath "$V")
 mkdir -p "$V/home" "$V/cwd"
 export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1   # only for the git commands of the scenarios
 N=0; OKN=0
+# A tmux server of its own: two verify at the same time never share one.
+TM="wtverify-$$"
 UNISON_BEFORE=$(stat -c %Y "$HOME/.unison" 2>/dev/null || echo none)
 
 wtenv() { env -i HOME="$V/home" PATH="${WTPATH:-$DEF}" GEM_HOME="$V/gh" GEM_PATH="$V/gh" GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1 "$@"; }
@@ -272,9 +275,9 @@ for i in $(seq -w 1 40); do printf 'H\n2\n3\n4\n5\n' > "$M/memory/q$i.md"; print
 cat > "$V/f5/ctrlc.sh" <<EOF
 cd "$MW/w" && env -i HOME="$V/home" PATH="$DEF" GEM_HOME="$V/gh" GEM_PATH="$V/gh" wt sync >/dev/null 2>"$V/f5/ctrlc.err"; echo "exit=\$?" > "$V/f5/ctrlc.code"
 EOF
-tmux -L wtverify new-session -d -s s -x 200 -y 30 "bash '$V/f5/ctrlc.sh'"; sleep 1.5
-tmux -L wtverify send-keys -t s C-c
-for _ in $(seq 1 300); do [ -s "$V/f5/ctrlc.code" ] && break; sleep 0.1; done; tmux -L wtverify kill-server 2>/dev/null
+tmux -L "$TM" new-session -d -s s -x 200 -y 30 "bash '$V/f5/ctrlc.sh'"; sleep 1.5
+tmux -L "$TM" send-keys -t s C-c
+for _ in $(seq 1 300); do [ -s "$V/f5/ctrlc.code" ] && break; sleep 0.1; done; tmux -L "$TM" kill-server 2>/dev/null
 N=$((N + 1)); if [ "$(cat "$V/f5/ctrlc.code")" = exit=130 ] && [ "$(cat "$V/f5/ctrlc.err")" = "wt: interrupted" ]; then OKN=$((OKN + 1)); echo "ok  Ctrl-C durante i merge: una riga wt: interrupted, exit=130"; else echo "KO  Ctrl-C durante i merge: $(cat "$V/f5/ctrlc.code" 2>/dev/null)"; sed 's/^/    err| /' "$V/f5/ctrlc.err" | head -8; fi
 expect "Ctrl-C a metà: non tutti i 40 merge sono già fatti" test "$(grep -lx W "$M"/memory/q*.md | wc -l)" -lt 40
 check "dopo Ctrl-C la sync riprende e unisce tutto" 0 "synchronization complete" "$MW/w" sync
@@ -358,6 +361,182 @@ check "residuo non UTF-8 nel JSON: U+FFFD" 0 'memory/.unison.merge1-caf�.md' "
 echo y > "$M/memory/$(printf '.unison.merge2-caf\xe9.md')"
 check "residuo con un nome non UTF-8 nel testo: i byte restano" 0 "$(printf 'memory/.unison.merge2-caf\xe9.md') moved to" "$MW/v2" sync
 run "sync da una directory corrente cancellata: 20" 20 "wt: " "$V/cwd" sh -c 'mkdir gone && cd gone && rmdir ../gone && exec wt sync'
+
+section "P. Lotto 5d (ICH-742): CLI di wt resolve"
+S="$V/f5/resolve"; SW="$S/.claude/worktrees"; SR="$REAL/f5/resolve"
+newrepo "$S"; mkdir -p "$S/memory"; echo keep > "$S/memory/keep.md"
+check "resolve senza wt init: 20 con wt init" 20 "run 'wt init'" "$S" resolve memory/a.md
+check "init del repository di resolve" 0 "Initialized wt" "$S" init
+check "help elenca resolve" 0 "resolve <file> [--worktree <path>] [--manual | --apply <merged-file> | --root | --local] [--json]" "$V/cwd" help
+check "help resolve: la nota sulle azioni" 0 "--manual writes working copies" "$V/cwd" help resolve
+check "resolve --help" 0 "Usage: wt resolve <file>" "$V/cwd" resolve --help
+check "resolve senza file: 64" 64 "missing <file>" "$S" resolve
+check "resolve con due file: 64" 64 "unexpected argument 'b'" "$S" resolve a b
+check "--root e --local insieme: 64" 64 "--root and --local cannot be used together" "$S" resolve memory/a.md --root --local
+check "--manual ripetuto: 64" 64 "cannot be used together" "$S" resolve memory/a.md --manual --manual
+check "--apply senza valore: 64" 64 "missing argument: --apply" "$S" resolve memory/a.md --apply
+check "--worktree senza valore: 64" 64 "missing argument" "$S" resolve memory/a.md --worktree
+check "--bogus: 64" 64 "invalid option: --bogus" "$S" resolve memory/a.md --bogus
+check "nessun conflitto nell'hub: 20" 20 "no open conflict for memory/a.md" "$S" resolve memory/a.md
+check "resolve --json senza conflitto: 20 in JSON" 20 '"code":20' "$S" resolve memory/a.md --json
+
+section "Q. Flusso: la riga action, --manual, T14, --apply, criterio 11"
+printf '1\n2\n3\n' > "$S/memory/a.md"
+nohook "$S" --detach "$SW/w"; nohook "$S" --detach "$SW/x"
+check "sync --all registra w e x" 0 "[REGISTERED] .claude/worktrees/x" "$S" sync --all
+printf 'H\n2\n3\n' > "$S/memory/a.md"; printf 'W\n2\n3\n' > "$SW/w/memory/a.md"
+check "conflitto: 10 con la riga action e il percorso assoluto" 10 "  action: wt resolve memory/a.md --worktree $SR/.claude/worktrees/w --manual" "$SW/w" sync
+ID=$(idline); ACTION=$(grep -a '^  action: ' "$V/out" | head -1 | sed 's/^  action: //')
+check "sync --json: campo action" 10 "\"action\":\"wt resolve memory/a.md --worktree $SR/.claude/worktrees/w --manual\"" "$SW/w" sync --json
+check "status: l'ultimo conflitto senza id, senza riga action" 10 "[LAST CONFLICT] .claude/worktrees/w: memory/a.md (merge conflict)" "$S" status
+expect "status: nessuna riga action per un conflitto senza id" bash -c "! grep -q '^  action: ' '$V/out'"
+check "nell'hub senza --worktree: 64 con il comando" 64 "  wt resolve memory/a.md --worktree $SR/.claude/worktrees/w" "$S" resolve memory/a.md
+B=$(registry "$S")
+check "forma senza opzioni dal worktree: 0, non analizzata" 0 "snapshot 1 analyzed: no: run --manual before an action" "$SW/w" resolve memory/a.md
+expect "forma senza opzioni: registro identico" test "$(registry "$S")" = "$B"
+check "forma senza opzioni da x con --worktree relativo: 0" 0 "[CONFLICT] .claude/worktrees/w: memory/a.md (merge conflict)" "$SW/x" resolve memory/a.md --worktree ../w
+check "da x senza --worktree: 20 che nomina w" 20 "it is open in $SR/.claude/worktrees/w" "$SW/x" resolve memory/a.md
+check "--root senza --manual: 10, niente scritto" 10 "first; wt wrote nothing" "$SW/w" resolve memory/a.md --root
+expect "--root rifiutato: repliche intatte" test "$(lines "$S/memory/a.md")-$(lines "$SW/w/memory/a.md")" = "H 2 3 -W 2 3 "
+run "il comando della riga action, eseguito da sh nell'hub: copie di lavoro" 0 "/.git/unison/conflicts/$ID/manual/candidate.md" "$S" sh -c "$ACTION"
+MAN="$S/.git/unison/conflicts/$ID/manual"
+expect "--manual: base.md, candidate.md, hub.md, worktree.md" test "$(LC_ALL=C ls "$MAN" | tr '\n' ' ')" = "base.md candidate.md hub.md worktree.md "
+expect "--manual: copie 0600" test "$(stat -c %a "$MAN"/*.md | sort -u)" = 600
+expect "--manual: il candidato ha i marcatori hub e worktree" bash -c "grep -qx '<<<<<<< hub' '$MAN/candidate.md' && grep -qx '>>>>>>> worktree' '$MAN/candidate.md'"
+check "forma senza opzioni dopo --manual: analizzata" 0 "snapshot 1 analyzed: yes" "$SW/w" resolve memory/a.md
+printf 'H2\n2\n3\n' > "$S/memory/a.md"; printf 'HW\n2\n3\n' > "$V/f5/merged.md"
+check "T14: hub cambiato dopo --manual: 10, niente scritto" 10 "a replica changed after the snapshot that --manual showed" "$SW/w" resolve memory/a.md --apply "$V/f5/merged.md"
+expect "T14: repliche intatte" test "$(lines "$S/memory/a.md")-$(lines "$SW/w/memory/a.md")" = "H2 2 3 -W 2 3 "
+check "T14: lo stesso comando di nuovo: ancora 10" 10 "showed last" "$SW/w" resolve memory/a.md --apply "$V/f5/merged.md"
+chmod 640 "$S/memory/a.md"
+check "T14: permessi cambiati dopo --manual: 10" 10 "a replica changed after the snapshot that --manual showed" "$SW/w" resolve memory/a.md --root
+check "--manual dopo il 10: istantanea senza base" 0 "  base: none" "$SW/w" resolve memory/a.md --manual
+printf '<<<<<<< hub\nHW\n=======\nW\n>>>>>>> worktree\n2\n3\n' > "$V/f5/bad.md"
+check "--apply con marcatori nuovi: 20" 20 "holds a conflict marker that neither version has" "$SW/w" resolve memory/a.md --apply "$V/f5/bad.md"
+check "--apply con una cartella: 20" 20 "is not a regular file" "$SW/w" resolve memory/a.md --apply "$V/f5"
+check "--apply con un file che manca: 20" 20 "cannot read" "$SW/w" resolve memory/a.md --apply "$V/f5/none.md"
+check "--apply: 0, conflitto chiuso" 0 "[RESOLVED] .claude/worktrees/w: memory/a.md ($ID): written with --apply; the conflict is closed" "$SW/w" resolve memory/a.md --apply "$V/f5/merged.md"
+expect "--apply: la soluzione in hub, w e x" test "$(lines "$S/memory/a.md")-$(lines "$SW/w/memory/a.md")-$(lines "$SW/x/memory/a.md")" = "HW 2 3 -HW 2 3 -HW 2 3 "
+expect "--apply: permessi dell'hub (0640) in tutte le repliche" test "$(stat -c %a "$S/memory/a.md" "$SW/w/memory/a.md" "$SW/x/memory/a.md" | sort -u)" = 640
+expect "--apply: nessun journal e nessun temporaneo" bash -c "! test -e '$S/.git/unison/conflicts/$ID/journal.json' && test -z \"\$(find '$S' -name '.unison.wt-*')\""
+check "conflicts: nessuna voce aperta" 0 "No open conflicts" "$S" conflicts --all
+check "resolve di una voce chiusa: 20 already resolved" 20 "is already resolved" "$SW/w" resolve memory/a.md
+check "sync --all dopo: 0" 0 "" "$S" sync --all
+printf '1\n2\n3\n' > "$S/memory/c.md"; check "sync --all con c.md" 0 "" "$S" sync --all
+printf 'X\n2\n3\n' > "$S/memory/c.md"; printf 'Y\n2\n3\n' > "$SW/w/memory/c.md"; printf 'Z\n2\n3\n' > "$SW/x/memory/c.md"
+check "c.md: conflitto in w" 10 "memory/c.md (merge conflict)" "$SW/w" sync
+check "c.md: --manual in w" 0 "" "$SW/w" resolve memory/c.md --manual
+check "criterio 11: --local chiude c.md in w, conflitto nuovo in x: 10" 10 "[RESOLVED] .claude/worktrees/w: memory/c.md" "$SW/w" resolve memory/c.md --local
+expect "criterio 11: il conflitto nuovo di x nell'output" grep -qF "[CONFLICT] .claude/worktrees/x: memory/c.md" "$V/out"
+check "c.md di x: --manual dall'hub con --worktree" 0 "" "$S" resolve memory/c.md --worktree "$SW/x" --manual
+check "c.md di x: --root dall'hub, 0" 0 "written with --root; the conflict is closed" "$S" resolve memory/c.md --worktree "$SW/x" --root
+expect "c.md: Y in hub, w e x" test "$(lines "$S/memory/c.md")-$(lines "$SW/w/memory/c.md")-$(lines "$SW/x/memory/c.md")" = "Y 2 3 -Y 2 3 -Y 2 3 "
+check "sync --all dopo c.md" 0 "" "$S" sync --all
+printf 'J1\n' > "$S/memory/j.md"; check "sync con j.md" 0 "" "$S" sync --all
+printf 'J2\n' > "$S/memory/j.md"; printf 'J3\n' > "$SW/w/memory/j.md"
+check "j.md: conflitto" 10 "" "$SW/w" sync
+check "resolve --manual --json" 0 '"copies":{"hub":' "$SW/w" resolve memory/j.md --manual --json
+expect "resolve --manual --json: JSON valido" "$RB/ruby" -rjson -e 'JSON.parse(File.read(ARGV[0]))' "$V/out"
+check "resolve --local --json: closed true" 0 '"closed":true' "$SW/w" resolve memory/j.md --local --json
+expect "resolve --local --json: JSON valido" "$RB/ruby" -rjson -e 'JSON.parse(File.read(ARGV[0]))' "$V/out"
+
+section "R. --root e --local: delete/modify, permessi, cartella"
+printf 'd\n' > "$S/memory/d.md"; check "sync con d.md" 0 "" "$S" sync --all
+rm "$S/memory/d.md"; printf 'd changed\n' > "$SW/w/memory/d.md"
+check "delete/modify: 10" 10 "memory/d.md (conflicting updates)" "$SW/w" sync
+DID=$(idline)
+check "--manual: hub missing" 0 "  hub: missing" "$SW/w" resolve memory/d.md --manual
+check "--root: cancella nel worktree, 0" 0 "written with --root; the conflict is closed" "$SW/w" resolve memory/d.md --root
+expect "--root: d.md assente in hub, w e x" bash -c "! test -e '$S/memory/d.md' && ! test -e '$SW/w/memory/d.md' && ! test -e '$SW/x/memory/d.md'"
+expect "--root: la versione cancellata resta in files/" test -f "$S/.git/unison/conflicts/$DID/files/$(printf 'd changed\n' | sha256sum | cut -d' ' -f1)"
+printf 'e\n' > "$S/memory/e.md"; check "sync con e.md" 0 "" "$S" sync --all
+rm "$S/memory/e.md"; printf 'e changed\n' > "$SW/w/memory/e.md"
+check "delete/modify di e.md: 10" 10 "memory/e.md (conflicting updates)" "$SW/w" sync
+check "e.md --manual" 0 "" "$SW/w" resolve memory/e.md --manual
+check "--local: tiene il file" 0 "written with --local; the conflict is closed" "$SW/w" resolve memory/e.md --local
+expect "--local: e changed in hub, w e x" test "$(lines "$S/memory/e.md")-$(lines "$SW/x/memory/e.md")" = "e changed -e changed "
+printf 'p\n' > "$S/memory/p.md"; check "sync con p.md" 0 "" "$S" sync --all
+chmod 600 "$S/memory/p.md"; chmod 640 "$SW/w/memory/p.md"
+check "permessi diversi sui due lati: 10" 10 "memory/p.md (properties changed on both sides)" "$SW/w" sync
+check "p.md --manual" 0 "" "$SW/w" resolve memory/p.md --manual
+check "--local: permessi del worktree" 0 "written with --local" "$SW/w" resolve memory/p.md --local
+expect "--local: 0640 in hub, w e x" test "$(stat -c %a "$S/memory/p.md" "$SW/w/memory/p.md" "$SW/x/memory/p.md" | sort -u)" = 640
+mkdir -p "$S/memory/sub"; printf 's\n' > "$S/memory/sub/s.md"; printf 't\n' > "$S/memory/sub/t.md"
+check "sync con memory/sub" 0 "" "$S" sync --all
+rm -r "$S/memory/sub"; printf 's changed\n' > "$SW/w/memory/sub/s.md"
+check "cartella cancellata nell'hub e file cambiato nel worktree: 10 su memory/sub" 10 "memory/sub (conflicting updates)" "$SW/w" sync
+check "memory/sub --manual: lato cartella" 0 "  worktree: directory, sha256" "$SW/w" resolve memory/sub --manual
+B=$(registry "$S")
+check "--local su una cartella: 20" 20 "is a directory in the worktree" "$SW/w" resolve memory/sub --local
+check "--root su una cartella: 20" 20 "is a directory in the worktree" "$SW/w" resolve memory/sub --root
+expect "cartella: hub senza memory/sub, worktree intatto, registro identico" bash -c "! test -e '$S/memory/sub' && test \"\$(cat '$SW/w/memory/sub/s.md')\" = 's changed' && test \"\$(cd '$S/.git/unison/conflicts' && find . -printf '%p %s %m %T@\n' | LC_ALL=C sort | sha256sum)\" = '$B'"
+cp -a "$SW/w/memory/sub" "$S/memory/sub"
+check "cartella copiata a mano: sync chiude la voce, 0" 0 "" "$SW/w" sync
+check "conflicts: nessuna voce aperta dopo la cartella" 0 "No open conflicts" "$S" conflicts --all
+
+section "S. Interruzione: kill -9 e Ctrl-C durante la scrittura di un file grande"
+head -c 100000000 /dev/urandom > "$S/memory/big.bin"
+check "sync --all con un file di 100 MB" 0 "" "$S" sync --all
+head -c 100000000 /dev/urandom > "$S/memory/big.bin"; head -c 100000000 /dev/urandom > "$SW/w/memory/big.bin"
+check "big.bin: conflitto not a text file" 10 "memory/big.bin (not a text file)" "$SW/w" sync
+check "big.bin --manual" 0 "" "$SW/w" resolve memory/big.bin --manual
+WSHA=$(sha256sum < "$SW/w/memory/big.bin" | cut -d' ' -f1)
+# A process group of its own: the kill reaches only this wt, never another process with the same name.
+setsid bash -c 'cd "$1" && shift && exec "$@"' _ "$SW/w" env -i HOME="$V/home" PATH="$DEF" GEM_HOME="$V/gh" GEM_PATH="$V/gh" \
+  GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1 wt resolve memory/big.bin --local > "$V/f5/kill.out" 2>&1 &
+WPID=$!
+KPID=""
+for _ in $(seq 1 1000); do
+  if [ -n "$(find "$S/memory" -maxdepth 1 -name '.unison.wt-*.unison.tmp' 2>/dev/null)" ]; then
+    kill -KILL -- "-$WPID" 2>/dev/null && KPID=$WPID; break
+  fi
+  sleep 0.01
+done
+wait "$WPID" 2>/dev/null
+expect "kill -9 durante la scrittura del file temporaneo dell'hub" test -n "$KPID"
+expect "kill -9: il journal resta" test -n "$(find "$S/.git/unison/conflicts" -name journal.json)"
+check "kill -9: wt sync si ferma con 20 e il comando da ripetere" 20 "every synchronization waits for it: run 'wt resolve memory/big.bin --worktree $SR/.claude/worktrees/w --local' again" "$SW/w" sync
+check "kill -9: wt sync --all nell'hub si ferma con 20" 20 "every synchronization waits for it" "$S" sync --all
+check "kill -9: wt status 20" 20 "every synchronization waits for it" "$S" status
+check "kill -9: la forma senza opzioni mostra [INTERRUPTED]" 0 "[INTERRUPTED] .claude/worktrees/w: memory/big.bin" "$SW/w" resolve memory/big.bin
+check "kill -9: lo stesso comando completa, 0" 0 "written with --local; the conflict is closed" "$SW/w" resolve memory/big.bin --local
+expect "kill -9: il file del worktree in hub, w e x" test "$(sha256sum < "$S/memory/big.bin" | cut -d' ' -f1)-$(sha256sum < "$SW/x/memory/big.bin" | cut -d' ' -f1)" = "$WSHA-$WSHA"
+expect "kill -9: nessun temporaneo e nessun journal" bash -c "test -z \"\$(find '$S' -name '.unison.wt-*')\" && test -z \"\$(find '$S/.git/unison/conflicts' -name journal.json)\""
+check "kill -9: wt sync --all dopo, 0" 0 "" "$S" sync --all
+head -c 100000000 /dev/urandom > "$S/memory/big.bin"; head -c 100000000 /dev/urandom > "$SW/w/memory/big.bin"
+HSHA=$(sha256sum < "$S/memory/big.bin" | cut -d' ' -f1); WSHA=$(sha256sum < "$SW/w/memory/big.bin" | cut -d' ' -f1)
+check "big.bin: conflitto di nuovo" 10 "memory/big.bin (not a text file)" "$SW/w" sync
+check "big.bin --manual di nuovo" 0 "" "$SW/w" resolve memory/big.bin --manual
+cat > "$V/f5/resolvec.sh" <<EOF
+cd "$SW/w" && env -i HOME="$V/home" PATH="$DEF" GEM_HOME="$V/gh" GEM_PATH="$V/gh" wt resolve memory/big.bin --root >/dev/null 2>"$V/f5/resolvec.err"; echo "exit=\$?" > "$V/f5/resolvec.code"
+EOF
+tmux -L "$TM" new-session -d -s r -x 200 -y 30 "bash '$V/f5/resolvec.sh'"
+SENT=no
+for _ in $(seq 1 1000); do
+  if [ -n "$(find "$SW/w/memory" -maxdepth 1 -name '.unison.wt-*.unison.tmp' 2>/dev/null)" ]; then tmux -L "$TM" send-keys -t r C-c; SENT=yes; break; fi
+  sleep 0.01
+done
+for _ in $(seq 1 300); do [ -s "$V/f5/resolvec.code" ] && break; sleep 0.1; done; tmux -L "$TM" kill-server 2>/dev/null
+expect "Ctrl-C mandato durante la scrittura del file temporaneo del worktree" test "$SENT" = yes
+N=$((N + 1)); if [ "$(cat "$V/f5/resolvec.code" 2>/dev/null)" = exit=130 ] && [ "$(cat "$V/f5/resolvec.err")" = "wt: interrupted" ]; then OKN=$((OKN + 1)); echo "ok  Ctrl-C durante resolve: wt: interrupted, exit=130"; else echo "KO  Ctrl-C durante resolve: $(cat "$V/f5/resolvec.code" 2>/dev/null)"; sed 's/^/    err| /' "$V/f5/resolvec.err" | head -8; fi
+expect "Ctrl-C: repliche intatte, nessun temporaneo e nessun journal" bash -c "test \"\$(sha256sum < '$S/memory/big.bin' | cut -d' ' -f1)-\$(sha256sum < '$SW/w/memory/big.bin' | cut -d' ' -f1)\" = '$HSHA-$WSHA' && test -z \"\$(find '$S' -name '.unison.wt-*')\" && test -z \"\$(find '$S/.git/unison/conflicts' -name journal.json)\""
+check "Ctrl-C: la sync esce ancora con 10 (conflitto aperto)" 10 "memory/big.bin (not a text file)" "$SW/w" sync
+check "Ctrl-C: --root ripetuto completa, 0" 0 "written with --root; the conflict is closed" "$SW/w" resolve memory/big.bin --root
+expect "Ctrl-C: il file dell'hub in w" test "$(sha256sum < "$SW/w/memory/big.bin" | cut -d' ' -f1)" = "$HSHA"
+rm "$S/memory/big.bin"; check "sync --all senza big.bin" 0 "" "$S" sync --all
+
+section "T. Senza locale: nome non UTF-8, GIT_DIR ereditata, directory corrente cancellata"
+NU=$(printf 'caf\xe9.md')
+printf '1\n2\n3\n' > "$S/memory/$NU"; check "sync con un nome non UTF-8" 0 "" "$S" sync --all
+printf 'H\n2\n3\n' > "$S/memory/$NU"; printf 'W\n2\n3\n' > "$SW/w/memory/$NU"
+check "nome non UTF-8: conflitto" 10 "$(printf 'memory/caf\xe9.md (merge conflict)')" "$SW/w" sync
+ACTION=$(grep -a '^  action: ' "$V/out" | head -1 | sed 's/^  action: //')
+run "nome non UTF-8: il comando action eseguito da sh" 0 "/manual/candidate.md" "$S" sh -c "$ACTION"
+check "nome non UTF-8: --json con U+FFFD" 0 'memory/caf�.md' "$SW/w" resolve "memory/$NU" --json
+run "nome non UTF-8 con GIT_DIR ereditata: --local, 0" 0 "written with --local; the conflict is closed" "$SW/w" env GIT_DIR="$S/.git" wt resolve "memory/$NU" --local
+expect "nome non UTF-8: W in hub e x" test "$(lines "$S/memory/$NU")-$(lines "$SW/x/memory/$NU")" = "W 2 3 -W 2 3 "
+run "resolve da una directory corrente cancellata: 20" 20 "wt: " "$V/cwd" sh -c 'mkdir gone && cd gone && rmdir ../gone && exec wt resolve memory/a.md'
+expect "resolve: nessun temporaneo rimasto nel repository" test -z "$(find "$S" -name '.unison.wt-*')"
 
 section "Z. HOME e ~/.unison"
 expect "la HOME di prova resta vuota" test -z "$(ls -A "$V/home")"

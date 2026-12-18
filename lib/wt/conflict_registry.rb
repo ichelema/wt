@@ -4,6 +4,7 @@ require "digest"
 require "fileutils"
 require "json"
 require "securerandom"
+require "stringio"
 
 module Wt
   # The registry of the conflicts, in <state>/conflicts/ (WT_PLAN.md, sections 3 and 5, «Conflitti
@@ -17,7 +18,8 @@ module Wt
   # a rename, so a reader sees an entry whole, the old or the new one, or not at all.
   class ConflictRegistry
     # +pair+ is the id of the pair; +worktree+ and +path+ are decoded; +snapshots+ as in metadata.json.
-    Entry = Data.define(:id, :pair, :worktree, :path, :kind, :opened, :status, :resolved, :base, :snapshots)
+    # +analyzed+ is the index of the snapshot that `wt resolve --manual` showed last, or nil.
+    Entry = Data.define(:id, :pair, :worktree, :path, :kind, :opened, :status, :resolved, :base, :snapshots, :analyzed)
 
     # An entry that wt cannot read: an error of that entry alone, which no command touches
     # (decision of the user of 2026-12-14).
@@ -26,6 +28,16 @@ module Wt
     ID = /\Ac-\h{8}\z/
     TYPES = %w[file missing directory symlink other].freeze
     METADATA = "metadata.json"
+    # The journal of a `wt resolve` that writes the replicas, and its working copies (Resolve).
+    JOURNAL = "journal.json"
+    MANUAL = "manual"
+    SHA256 = /\A\h{64}\z/
+    # The working copies of --manual. The temporary file of a copy stays in the entry, out of manual/:
+    # every other file of manual/ belongs to the agent.
+    MANUAL_COPIES = %w[hub worktree base candidate].freeze
+    MANUAL_TEMPORARY = ".manual-"
+    # The longest name of a file, in bytes (NAME_MAX on Linux).
+    NAME_MAX = 255
 
     def initialize(repository)
       @repository = repository
@@ -98,7 +110,100 @@ module Wt
       [ids, failures]
     end
 
+    # The entry +id+ (an Entry, or an Invalid one), read again.
+    def entry(id) = read_entry(id.b)
+
+    # The state of +path+ in the replica at +root+ now, as a snapshot keeps it without the copy.
+    def state(root, path) = side_state(root, path)
+
+    # Whether two states of a side, as #state and the snapshots hold them, are the same version.
+    def self.same?(state, other) = state.values_at("type", "mode", "sha256") == other.values_at("type", "mode", "sha256")
+
+    # Adds a snapshot of the replicas as they are now to the open +entry+ of +pair+, without a record of
+    # the merge helper: a new snapshot has no base and no candidate, which the next wt sync brings again.
+    def refresh(entry, pair) = add_snapshot(entry, pair, entry.path, entry.kind, nil)
+
+    # Marks the last snapshot of +entry+ as the one that `wt resolve --manual` showed: the actions
+    # that write accept only that one (decision of the user of 2026-12-18).
+    def mark_analyzed(entry)
+      path = File.join(dir, entry.id, METADATA)
+      metadata = JSON.parse(File.read(path))
+      metadata["analyzed"] = metadata["snapshots"].size - 1
+      write_file(path, metadata)
+    end
+
+    # The file of entry +id+ that holds the content +sha+, or nil when it is missing or holds
+    # something else: an agent may have changed it.
+    def kept(id, sha)
+      return unless sha.is_a?(String) && sha.match?(SHA256)
+
+      file = File.join(dir, id, "files", sha)
+      file if File.file?(file) && Digest::SHA256.file(file).hexdigest == sha
+    end
+
+    # Keeps +bytes+ (a merged file, the target of a link) in the files of entry +id+: {"size", "sha256"}.
+    def keep_bytes(id, bytes) = copy(File.join(dir, id), StringIO.new(bytes.b))
+
+    # Keeps the regular file at +path+ in the replica at +root+ in the files of entry +id+, and returns
+    # its state; a side that is not a regular file is not copied.
+    def keep_side(id, root, path) = side(File.join(dir, id), root, path)
+
+    # Writes the working copies of `wt resolve --manual` in conflicts/<id>/manual/, named after the
+    # versions with the extension of +path+, from +files+ (name => file of the registry), and returns
+    # their paths by name. Only the copies of --manual are replaced: a version that the snapshot no
+    # longer has loses its old copy, and any other file of the agent there stays.
+    def write_manual(id, path, files)
+      folder = File.join(dir, id, MANUAL)
+      Dir.mkdir(folder, 0o700) unless File.directory?(folder)
+      names = MANUAL_COPIES.to_h { [it, manual_name(it, File.extname(path.b))] }
+      names.each_value { FileUtils.rm_f(File.join(folder, it)) }
+      Dir.children(File.join(dir, id)).each { File.unlink(File.join(dir, id, it)) if it.b.start_with?(MANUAL_TEMPORARY) }
+      files.to_h do |name, source|
+        target = File.join(folder, names.fetch(name))
+        temporary = File.join(dir, id, "#{MANUAL_TEMPORARY}#{SecureRandom.hex(8)}.tmp")
+        begin
+          File.open(source, File::RDONLY) do |from|
+            File.open(temporary, File::WRONLY | File::CREAT | File::EXCL, 0o600) do |to|
+              IO.copy_stream(from, to)
+              to.fsync
+            end
+          end
+          File.rename(temporary, target)
+        ensure
+          FileUtils.rm_f(temporary)
+        end
+        [name, target]
+      end
+    end
+
+    # The journal of entry +id+, or nil. A journal that wt cannot read is an error: it may hold a
+    # resolution written in one replica only.
+    def journal(id)
+      JSON.parse(File.read(File.join(dir, id, JOURNAL)))
+    rescue Errno::ENOENT
+      nil
+    rescue JSON::ParserError
+      raise Error, "#{File.join(dir, id, JOURNAL)} is not a valid journal"
+    end
+
+    def write_journal(id, data) = write_file(File.join(dir, id, JOURNAL), data)
+
+    def remove_journal(id) = File.unlink(File.join(dir, id, JOURNAL))
+
+    # The open entries whose `wt resolve` stopped with a journal. A registry that was never made has none.
+    def interrupted
+      return [] unless File.exist?(dir)
+
+      entries.first.select { it.status == "open" && File.exist?(File.join(dir, it.id, JOURNAL)) }
+    end
+
     private
+
+    # The name of the copy of +version+: with the extension of the file when it fits NAME_MAX.
+    def manual_name(version, extension)
+      name = "#{version}#{extension}".b
+      (name.bytesize <= NAME_MAX) ? name : version
+    end
 
     # A path that is still named, or whose directory or contents are named, stays open: for a
     # directory deleted or unreadable in one replica Unison names only the directory (section 14).
@@ -292,9 +397,9 @@ module Wt
         target.fsync
       end
       sha = digest.hexdigest
-      kept = File.join(files, sha)
-      # A content already kept stays as it is; the ensure removes the temporary copy.
-      File.rename(temporary, kept) unless File.exist?(kept)
+      # A content already kept stays as it is, unless it no longer holds that content (an agent
+      # changed it); the ensure removes the temporary copy.
+      File.rename(temporary, File.join(files, sha)) unless kept(File.basename(folder), sha)
       {"size" => size, "sha256" => sha}
     ensure
       File.unlink(temporary) if temporary && File.exist?(temporary)
@@ -309,7 +414,7 @@ module Wt
       Dir.children(dir).each { FileUtils.rm_rf(File.join(dir, it)) if it.b.start_with?(".new-") }
       ids.each do |id|
         folder = File.join(dir, id)
-        FileUtils.rm_f(File.join(folder, "#{METADATA}.tmp"))
+        FileUtils.rm_f([File.join(folder, "#{METADATA}.tmp"), File.join(folder, "#{JOURNAL}.tmp")])
         Dir.children(File.join(folder, "files")).each do
           File.unlink(File.join(folder, "files", it)) if it.b.start_with?(".tmp-")
         end
@@ -326,7 +431,7 @@ module Wt
 
       Entry.new(id: name.dup.force_encoding(Encoding::UTF_8), pair: data["pair"], worktree: decode(data["worktree"]),
         path: decode(data["path"]), kind: data["kind"], opened: data["opened"], status: data["status"],
-        resolved: data["resolved"], base: data["base"], snapshots: data["snapshots"])
+        resolved: data["resolved"], base: data["base"], snapshots: data["snapshots"], analyzed: data["analyzed"])
     rescue JSON::ParserError, ArgumentError, SystemCallError => e
       detail = e.is_a?(SystemCallError) ? e.message : "not a valid entry"
       Invalid.new(dir: File.join(dir, name), message: "#{path}: #{detail}; wt leaves it as it is")
@@ -336,7 +441,8 @@ module Wt
       data.is_a?(Hash) && data["version"] == 1 && data["id"] == name &&
         [data["pair"], data["kind"]].all?(String) && base64?(data["worktree"]) && base64?(data["path"]) &&
         time?(data["opened"]) && valid_status?(data) && data["base"].is_a?(Hash) &&
-        data["snapshots"].is_a?(Array) && !data["snapshots"].empty? && data["snapshots"].all? { snapshot?(it) }
+        data["snapshots"].is_a?(Array) && !data["snapshots"].empty? && data["snapshots"].all? { snapshot?(it) } &&
+        (data["analyzed"].nil? || (data["analyzed"].is_a?(Integer) && data["analyzed"].between?(0, data["snapshots"].size - 1)))
     end
 
     def valid_status?(data)
