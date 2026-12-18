@@ -1037,6 +1037,27 @@ class ResolveTest < Minitest::Test
     refute_path_exists File.join(@main, "memory/.unison.merge1-b.md")
   end
 
+  # Finding #5 of the targeted review of PR #12: two synchronizations that fail with the same code
+  # and different causes both reach the output, in text and in JSON, after the line of the entry.
+  def test_the_output_keeps_the_errors_of_both_synchronizations
+    synchronized("memory/a.md" => "a\n", "memory/b.md" => "b\n")
+    id = conflicting("memory/a.md")
+    manual("memory/a.md")
+    patch = "Wt::Sync.prepend(Module.new { def run_locked(*) = raise(Wt::Error, @all ? \"all pairs failed\" : \"the pair failed\") })\n"
+
+    code, out, err = resolve_with_patch(patch, "memory/a.md", "--apply", merged_file("merged\n"))
+
+    assert_equal 20, code
+    assert_equal "[OPEN] #{@tree}: memory/a.md (#{id}): written with --apply; the conflict is still open", out.lines(chomp: true).first
+    assert_equal "wt: the pair failed; all pairs failed\n", err
+    conflicting("memory/b.md")
+    manual("memory/b.md")
+
+    code, out, = resolve_with_patch(patch, "memory/b.md", "--apply", merged_file("merged\n"), "--json")
+
+    assert_equal [20, false, "the pair failed; all pairs failed", []], [code, *JSON.parse(out).values_at("ok", "message", "syncs")]
+  end
+
   # Finding #4 of the review of PR #12: a side already written that changes while the recovery
   # prepares the other one stops the recovery; the journal stays and nothing more is written.
   def test_t21_a_written_side_changed_during_the_recovery_keeps_the_journal

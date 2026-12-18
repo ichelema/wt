@@ -633,15 +633,16 @@ module Wt
     # the entry is closed (criterion 11).
     def finish(entry)
       reports = []
-      errors = []
-      [Sync.new(worktree: @pair.worktree), Sync.new(all: true)].each do |sync|
-        reports << sync.run_locked(@repository, @config)
+      runs = [Sync.new(worktree: @pair.worktree), Sync.new(all: true)].map do |sync|
+        sync.run_locked(@repository, @config).tap { reports << it }.then { [it.code, it.message] }
       rescue Error => e
-        errors << e
+        [e.exit_code, e.message]
       end
-      # The code and the message of the worst run; both reports stay, with what each run did.
-      runs = reports.map { [it.code, it.message] } + errors.map { [it.exit_code, it.message] }
-      code, message = runs.max_by { |run, _| RANK.index(run) || RANK.size }
+      # The code of the worst run, and the cause of every run that did not succeed, in order; both
+      # reports stay, with what each run did.
+      code = runs.map(&:first).max_by { RANK.index(it) || RANK.size }
+      causes = runs.filter_map { |run, cause| cause if run != EXIT_OK }.uniq
+      message = causes.join("; ") if causes.any?
       fresh = @registry.entry(entry.id)
       fresh = entry if fresh.is_a?(ConflictRegistry::Invalid)
       report(fresh, syncs: reports, closed: fresh.status == "resolved", code:, message:)
