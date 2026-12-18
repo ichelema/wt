@@ -12,6 +12,8 @@ REAL=$(realpath "$V")
 mkdir -p "$V/home" "$V/cwd"
 export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1   # only for the git commands of the scenarios
 N=0; OKN=0
+# A tmux server of its own: two verify at the same time never share one.
+TM="wtverify-$$"
 UNISON_BEFORE=$(stat -c %Y "$HOME/.unison" 2>/dev/null || echo none)
 
 wtenv() { env -i HOME="$V/home" PATH="${WTPATH:-$DEF}" GEM_HOME="$V/gh" GEM_PATH="$V/gh" GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1 "$@"; }
@@ -273,9 +275,9 @@ for i in $(seq -w 1 40); do printf 'H\n2\n3\n4\n5\n' > "$M/memory/q$i.md"; print
 cat > "$V/f5/ctrlc.sh" <<EOF
 cd "$MW/w" && env -i HOME="$V/home" PATH="$DEF" GEM_HOME="$V/gh" GEM_PATH="$V/gh" wt sync >/dev/null 2>"$V/f5/ctrlc.err"; echo "exit=\$?" > "$V/f5/ctrlc.code"
 EOF
-tmux -L wtverify new-session -d -s s -x 200 -y 30 "bash '$V/f5/ctrlc.sh'"; sleep 1.5
-tmux -L wtverify send-keys -t s C-c
-for _ in $(seq 1 300); do [ -s "$V/f5/ctrlc.code" ] && break; sleep 0.1; done; tmux -L wtverify kill-server 2>/dev/null
+tmux -L "$TM" new-session -d -s s -x 200 -y 30 "bash '$V/f5/ctrlc.sh'"; sleep 1.5
+tmux -L "$TM" send-keys -t s C-c
+for _ in $(seq 1 300); do [ -s "$V/f5/ctrlc.code" ] && break; sleep 0.1; done; tmux -L "$TM" kill-server 2>/dev/null
 N=$((N + 1)); if [ "$(cat "$V/f5/ctrlc.code")" = exit=130 ] && [ "$(cat "$V/f5/ctrlc.err")" = "wt: interrupted" ]; then OKN=$((OKN + 1)); echo "ok  Ctrl-C durante i merge: una riga wt: interrupted, exit=130"; else echo "KO  Ctrl-C durante i merge: $(cat "$V/f5/ctrlc.code" 2>/dev/null)"; sed 's/^/    err| /' "$V/f5/ctrlc.err" | head -8; fi
 expect "Ctrl-C a metà: non tutti i 40 merge sono già fatti" test "$(grep -lx W "$M"/memory/q*.md | wc -l)" -lt 40
 check "dopo Ctrl-C la sync riprende e unisce tutto" 0 "synchronization complete" "$MW/w" sync
@@ -479,15 +481,18 @@ head -c 100000000 /dev/urandom > "$S/memory/big.bin"; head -c 100000000 /dev/ura
 check "big.bin: conflitto not a text file" 10 "memory/big.bin (not a text file)" "$SW/w" sync
 check "big.bin --manual" 0 "" "$SW/w" resolve memory/big.bin --manual
 WSHA=$(sha256sum < "$SW/w/memory/big.bin" | cut -d' ' -f1)
-( cd "$SW/w" && wtenv wt resolve memory/big.bin --local ) > "$V/f5/kill.out" 2>&1 &
+# A process group of its own: the kill reaches only this wt, never another process with the same name.
+setsid bash -c 'cd "$1" && shift && exec "$@"' _ "$SW/w" env -i HOME="$V/home" PATH="$DEF" GEM_HOME="$V/gh" GEM_PATH="$V/gh" \
+  GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1 wt resolve memory/big.bin --local > "$V/f5/kill.out" 2>&1 &
+WPID=$!
 KPID=""
 for _ in $(seq 1 1000); do
   if [ -n "$(find "$S/memory" -maxdepth 1 -name '.unison.wt-*.unison.tmp' 2>/dev/null)" ]; then
-    KPID=$(pgrep -f 'resolve memory/big.bin --local' | head -1); [ -n "$KPID" ] && kill -KILL $(pgrep -f 'resolve memory/big.bin --local') 2>/dev/null; break
+    kill -KILL -- "-$WPID" 2>/dev/null && KPID=$WPID; break
   fi
   sleep 0.01
 done
-wait 2>/dev/null
+wait "$WPID" 2>/dev/null
 expect "kill -9 durante la scrittura del file temporaneo dell'hub" test -n "$KPID"
 expect "kill -9: il journal resta" test -n "$(find "$S/.git/unison/conflicts" -name journal.json)"
 check "kill -9: wt sync si ferma con 20 e il comando da ripetere" 20 "every synchronization waits for it: run 'wt resolve memory/big.bin --worktree $SR/.claude/worktrees/w --local' again" "$SW/w" sync
@@ -505,13 +510,13 @@ check "big.bin --manual di nuovo" 0 "" "$SW/w" resolve memory/big.bin --manual
 cat > "$V/f5/resolvec.sh" <<EOF
 cd "$SW/w" && env -i HOME="$V/home" PATH="$DEF" GEM_HOME="$V/gh" GEM_PATH="$V/gh" wt resolve memory/big.bin --root >/dev/null 2>"$V/f5/resolvec.err"; echo "exit=\$?" > "$V/f5/resolvec.code"
 EOF
-tmux -L wtverify new-session -d -s r -x 200 -y 30 "bash '$V/f5/resolvec.sh'"
+tmux -L "$TM" new-session -d -s r -x 200 -y 30 "bash '$V/f5/resolvec.sh'"
 SENT=no
 for _ in $(seq 1 1000); do
-  if [ -n "$(find "$SW/w/memory" -maxdepth 1 -name '.unison.wt-*.unison.tmp' 2>/dev/null)" ]; then tmux -L wtverify send-keys -t r C-c; SENT=yes; break; fi
+  if [ -n "$(find "$SW/w/memory" -maxdepth 1 -name '.unison.wt-*.unison.tmp' 2>/dev/null)" ]; then tmux -L "$TM" send-keys -t r C-c; SENT=yes; break; fi
   sleep 0.01
 done
-for _ in $(seq 1 300); do [ -s "$V/f5/resolvec.code" ] && break; sleep 0.1; done; tmux -L wtverify kill-server 2>/dev/null
+for _ in $(seq 1 300); do [ -s "$V/f5/resolvec.code" ] && break; sleep 0.1; done; tmux -L "$TM" kill-server 2>/dev/null
 expect "Ctrl-C mandato durante la scrittura del file temporaneo del worktree" test "$SENT" = yes
 N=$((N + 1)); if [ "$(cat "$V/f5/resolvec.code" 2>/dev/null)" = exit=130 ] && [ "$(cat "$V/f5/resolvec.err")" = "wt: interrupted" ]; then OKN=$((OKN + 1)); echo "ok  Ctrl-C durante resolve: wt: interrupted, exit=130"; else echo "KO  Ctrl-C durante resolve: $(cat "$V/f5/resolvec.code" 2>/dev/null)"; sed 's/^/    err| /' "$V/f5/resolvec.err" | head -8; fi
 expect "Ctrl-C: repliche intatte, nessun temporaneo e nessun journal" bash -c "test \"\$(sha256sum < '$S/memory/big.bin' | cut -d' ' -f1)-\$(sha256sum < '$SW/w/memory/big.bin' | cut -d' ' -f1)\" = '$HSHA-$WSHA' && test -z \"\$(find '$S' -name '.unison.wt-*')\" && test -z \"\$(find '$S/.git/unison/conflicts' -name journal.json)\""
