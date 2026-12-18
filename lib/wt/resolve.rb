@@ -428,6 +428,7 @@ module Wt
             replace(entry, journal, side)
             written = true
           end
+          settled!(entry, journal, writes(journal).last)
           @registry.remove_journal(entry.id)
         end
         done = true
@@ -497,6 +498,13 @@ module Wt
       else
         File.rename(File.join(File.dirname(full), data["temporary"]), full)
       end
+    end
+
+    # After the last rename, of side +last+, every other side must still be the version after: replace
+    # read +last+ for a while, and with the journal gone the synchronization would spread a version
+    # never checked (A7).
+    def settled!(entry, journal, last)
+      raise Changed unless (SIDES - [last]).all? { ConflictRegistry.same?(@registry.state(root(it), entry.path), journal.dig("sides", it, "after")) }
     end
 
     # Removes the temporary file +name+ of +side+, when it is a name that wt gives.
@@ -601,10 +609,7 @@ module Wt
 
         Runner.holding_signals do
           pending.each { replace(entry, journal, it) }
-          # replace reads the pending sides again: a side written before must still be the version
-          # after when the journal goes, or the synchronization would spread a version never checked.
-          raise Changed unless (SIDES - pending).all? { ConflictRegistry.same?(@registry.state(root(it), entry.path), journal.dig("sides", it, "after")) }
-
+          settled!(entry, journal, pending.last)
           @registry.remove_journal(entry.id)
         end
       rescue Changed, Error, SystemCallError => e

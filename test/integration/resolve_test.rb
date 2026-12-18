@@ -1115,6 +1115,33 @@ class ResolveTest < Minitest::Test
     assert_path_exists journal(id)
   end
 
+  # Finding #2 of the review of f3f7f9f: the first attempt checks the hub again after the last
+  # rename, when it wrote the hub (--apply) and when it did not (--root). A hub saved while wt read
+  # the worktree keeps the journal: 20, then the third state of A7.
+  def test_t21_a_side_changed_while_the_first_attempt_writes_keeps_the_journal
+    [[["--apply", merged_file("merged\n")], "merged\n"], [["--root"], "memory/a.md, hub\n"]].each do |action, written|
+      synchronized("memory/a.md" => "a\n")
+      id = conflicting("memory/a.md")
+      manual("memory/a.md")
+      hub = File.join(@main, "memory/a.md")
+      patch = "Wt::Resolve.prepend(Module.new { private def replace(entry, journal, side) = " \
+              "(File.write(#{hub.inspect}, \"edited\\n\") if side == \"worktree\").then { super } })\n"
+
+      code, out, err = resolve_with_patch(patch, "memory/a.md", *action)
+
+      assert_equal [20, ""], [code, out], action.inspect
+      assert_includes err, "a replica changed while wt wrote it"
+      assert_equal ["edited\n", written], [read(@main, "memory/a.md"), read(@tree, "memory/a.md")]
+      assert_path_exists journal(id)
+      code, _, err = resolve("memory/a.md", *action)
+
+      assert_equal 20, code
+      assert_includes err, "is neither the version before the resolution nor the one after it"
+      File.delete(journal(id))
+      write_files({"memory/a.md" => "a\n"}, @main, @tree)
+    end
+  end
+
   # Finding #6 of the targeted review of PR #12: a directory that the first attempt created stays in
   # the journal across recoveries; when every replica is the version before again (A8), it goes
   # with the journal, also when the command then refuses to write.
