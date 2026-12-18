@@ -13,7 +13,8 @@ progetto in [memory/indice.md](memory/indice.md).
   di lotto sul remote.
 - Il verify del lotto 5d ha rieseguito gli script delle fasi 2–5 sulla gem installata: 822 prove
   su 822. I commit `32d0e58`, `f1331b7` e `97fd36d` (fix dei finding LOW dell'ultima review) sono
-  entrati senza review; i finding LOW #4 e #5 restano aperti, descritti nei commenti della PR #12.
+  entrati senza review; i finding LOW #4 e #5 sono limiti noti accettati dall'utente
+  (`memory/decisioni.md`, 2026-12-18).
 - Ultima suite, su `master` dopo il merge della PR #12: `mise exec -- bin/ptest --coverage`, 740
   test, 0 fallimenti, 0 errori, righe 99,31 %, rami 93,51 %; RuboCop pulito.
 - In Backlog, milestone «6 — Consolidamento MVP»: ICH-703, ICH-704, ICH-723, ICH-732, ICH-738.
@@ -42,7 +43,4 @@ progetto in [memory/indice.md](memory/indice.md).
 
 ## Decisioni che servono all'utente
 
-- Finding LOW #4 e #5 della review della PR #12: creare due issue in Backlog, oppure accettarli come
-  costi noti? #4: uno scarto del journal (A8) può rimuovere una cartella vuota creata dall'utente.
-  #5: `--manual` stampa il report tenendo il lock, quindi un terminale fermo fa aspettare le sync
-  fino al timeout (11).
+Nessuna.
