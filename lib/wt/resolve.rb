@@ -204,7 +204,12 @@ module Wt
       # Marked only once the agent has the copies and the output that names them: a --manual that
       # fails, also when it cannot print, allows no action.
       @deliver&.call(shown)
-      @registry.mark_analyzed(fresh)
+      begin
+        @registry.mark_analyzed(fresh)
+      rescue SystemCallError => e
+        raise Error, "the copies of #{text(entry.path)} are written, but wt could not mark the snapshot as analyzed " \
+                     "(#{text(e.message)}): an action needs 'wt resolve --manual' again"
+      end
       shown
     rescue Changed
       raise Error, "#{text(entry.path)} changed while wt copied it: run the command again"

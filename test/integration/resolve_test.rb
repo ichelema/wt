@@ -459,6 +459,28 @@ class ResolveTest < Minitest::Test
     assert_equal ["memory/a.md, hub\n", "worktree, again\n"], [read(@main, "memory/a.md"), read(@tree, "memory/a.md")]
   end
 
+  # Finding #3 of the review of f3f7f9f: the marker cannot be written after the report is printed.
+  # stdout keeps one report, stderr says that the snapshot is not marked, and an action stays refused.
+  def test_t14_a_marker_that_cannot_be_written_after_the_report
+    synchronized("memory/a.md" => "a\n")
+    id = conflicting("memory/a.md")
+    patch = "Wt::ConflictRegistry.prepend(Module.new { def mark_analyzed(*) = raise(Errno::ENOSPC, \"metadata.json\") })\n"
+    message = "wt: the copies of memory/a.md are written, but wt could not mark the snapshot as analyzed (No space left on " \
+              "device - metadata.json): an action needs 'wt resolve --manual' again\n"
+
+    code, out, err = resolve_with_patch(patch, "memory/a.md", "--manual")
+
+    assert_equal [20, message], [code, err]
+    assert_includes out, "  hub: "
+    code, out, err = resolve_with_patch(patch, "memory/a.md", "--manual", "--json")
+
+    assert_equal [20, message, 1], [code, err, out.lines.size]
+    assert_equal "manual", JSON.parse(out)["action"]
+    assert_nil entry_data(id)["analyzed"]
+    assert_equal 10, resolve("memory/a.md", "--root").first
+    assert_equal ["memory/a.md, hub\n", "memory/a.md, worktree\n"], [read(@main, "memory/a.md"), read(@tree, "memory/a.md")]
+  end
+
   def test_t14_an_action_without_manual_writes_nothing
     synchronized("memory/a.md" => "a\n")
     id = conflicting("memory/a.md")
