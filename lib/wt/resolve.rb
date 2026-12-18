@@ -641,10 +641,10 @@ module Wt
       rescue Error => e
         [e.exit_code, e.message]
       end
-      # The code of the worst run, and the cause of every run that did not succeed, in order; both
-      # reports stay, with what each run did.
-      code = runs.map(&:first).max_by { RANK.index(it) || RANK.size }
-      causes = runs.filter_map { |run, cause| cause if run != EXIT_OK }.uniq
+      # The code and the message of the worst run, then the cause of every other run that failed
+      # with an error, once each; both reports stay, with what each run did.
+      code, message = runs.max_by { |run, _| RANK.index(run) || RANK.size }
+      causes = [message, *runs.filter_map { |run, cause| cause if run == EXIT_ERROR }].compact.uniq
       message = causes.join("; ") if causes.any?
       fresh = @registry.entry(entry.id)
       fresh = entry if fresh.is_a?(ConflictRegistry::Invalid)

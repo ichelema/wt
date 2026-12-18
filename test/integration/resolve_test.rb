@@ -1058,6 +1058,23 @@ class ResolveTest < Minitest::Test
     assert_equal [20, false, "the pair failed; all pairs failed", []], [code, *JSON.parse(out).values_at("ok", "message", "syncs")]
   end
 
+  # Finding #1 of the review of f3f7f9f: another conflict of the pair stays open, and both
+  # synchronizations exit with 10. The cause of a conflict is printed once.
+  def test_the_output_names_a_conflict_that_stays_once
+    synchronized("memory/a.md" => "a\n", "memory/b.md" => "b\n")
+    id = conflicting("memory/a.md")
+    write_file(@main, "memory/b.md", "b, hub\n")
+    write_file(@tree, "memory/b.md", "b, worktree\n")
+
+    assert_equal 10, sync.first
+    manual("memory/a.md")
+
+    code, out, err = resolve("memory/a.md", "--apply", merged_file("merged\n"))
+
+    assert_equal [10, "wt: unresolved conflict: the conflicting paths were left as they are\n"], [code, err]
+    assert_equal resolved_line("memory/a.md", id, "--apply"), out.lines(chomp: true).first
+  end
+
   # Finding #4 of the review of PR #12: a side already written that changes while the recovery
   # prepares the other one stops the recovery; the journal stays and nothing more is written.
   def test_t21_a_written_side_changed_during_the_recovery_keeps_the_journal
