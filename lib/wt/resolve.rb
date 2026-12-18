@@ -452,8 +452,9 @@ module Wt
       content = File.binread(kept!(entry, "version to write", target)) unless target["type"] == "missing"
       sides.each do |side|
         data = journal.dig("sides", side)
-        directories(root(side), entry.path)
-        data["directories"].each { make_directory(side, Pairs.decode(it)) }
+        # The journal lists every directory that wt creates, also the ones that an earlier attempt made.
+        missing = directories(root(side), entry.path).map(&:b)
+        data["directories"].map { Pairs.decode(it).b }.each { make_directory(side, it) if missing.include?(it) }
         next unless content
 
         temporary = File.join(root(side).b, File.dirname(entry.path.b), data["temporary"])
@@ -585,8 +586,10 @@ module Wt
       sides = journal["sides"].to_h do |side, data|
         remove_temporary(entry, side, data["temporary"])
         write = pending.include?(side)
-        directories = (write && !missing) ? directories(root(side), entry.path) : []
-        [side, data.merge("temporary" => (temporary if write && !missing), "directories" => directories.map { Pairs.encode(it) })]
+        # The directories that an earlier attempt created stay in the plan: discard removes them.
+        created = (write && !missing) ? directories(root(side), entry.path).map { Pairs.encode(it) } : []
+        directories = (data["directories"] | created).sort_by { Pairs.decode(it).bytesize }
+        [side, data.merge("temporary" => (temporary if write && !missing), "directories" => directories)]
       end
       journal = journal.merge("sides" => sides)
       @registry.write_journal(entry.id, journal)

@@ -1098,6 +1098,32 @@ class ResolveTest < Minitest::Test
     assert_path_exists journal(id)
   end
 
+  # Finding #6 of the targeted review of PR #12: a directory that the first attempt created stays in
+  # the journal across recoveries; when every replica is the version before again (A8), it goes
+  # with the journal, also when the command then refuses to write.
+  def test_t21_a_directory_created_before_two_interruptions_goes_with_the_journal
+    synchronized("memory/keep.md" => "keep\n", "memory/sub/x.md" => "x\n")
+    write_file(@main, "memory/sub/x.md", "x, hub\n")
+    File.delete(File.join(@tree, "memory/sub/x.md"))
+
+    assert_equal 10, sync.first
+    id = conflict_id("memory/sub/x.md")
+    Dir.rmdir(File.join(@tree, "memory/sub"))
+    manual("memory/sub/x.md")
+    merged = merged_file("merged\n")
+
+    assert_nil resolve_with_patch(KILL_AFTER_FIRST_WRITE, "memory/sub/x.md", "--apply", merged).first
+    assert_nil resolve_with_patch(KILL_BEFORE_FIRST_WRITE, "memory/sub/x.md", "--apply", merged).first
+    assert_equal "merged\n", read(@main, "memory/sub/x.md")
+    refute_path_exists File.join(@tree, "memory/sub/x.md")
+    write_file(@main, "memory/sub/x.md", "x, hub\n")
+    File.write(File.join(@state, "config.yml"), "version: 1\npaths: [CLAUDE.md, handoff.md]\n")
+
+    assert_equal 20, resolve("memory/sub/x.md", "--apply", merged).first
+    refute_path_exists journal(id)
+    refute_path_exists File.join(@tree, "memory/sub")
+  end
+
   # Finding #6 of the review of PR #12 (A6): a recovery does not write a path that is no longer
   # shared either; the journal stays until the path comes back.
   def test_t21_the_recovery_does_not_write_a_path_that_is_no_longer_shared
