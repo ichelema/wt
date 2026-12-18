@@ -246,10 +246,7 @@ module Wt
     # resolution of another conflict, the checks of wt sync, a pair whose archives need recovery
     # (decisions of the user of 2026-12-18).
     def check(entry)
-      unless @config.paths.any? { inside?(entry.path, it) }
-        raise Error, "#{text(entry.path)} is no longer a shared path in #{@repository.config_path}: wt does not write it"
-      end
-
+      shared!(entry)
       interrupted = Sync.interruption(@repository, @pairs)
       raise Error, interrupted if interrupted
 
@@ -258,6 +255,13 @@ module Wt
 
       raise Error, "the archives of the pair of #{text(@pair.worktree)} need recovery: run " \
                    "'#{Output.attach_command(@pair.worktree)}', then resolve the conflict"
+    end
+
+    # A6: wt writes only a path that is still shared, also when it completes an interrupted resolution.
+    def shared!(entry)
+      return if @config.paths.any? { inside?(entry.path, it) }
+
+      raise Error, "#{text(entry.path)} is no longer a shared path in #{@repository.config_path}: wt does not write it"
     end
 
     def inside?(path, top) = path.b == top.b || path.b.start_with?("#{top.b}/")
@@ -528,6 +532,7 @@ module Wt
         discard(entry, journal)
         return resolve(reread(entry))
       end
+      shared!(entry)
       raise Error, Resolve.interrupted_message(@repository, entry, journal) unless same_action?(journal)
 
       third = SIDES.find { phases[it] == :other }

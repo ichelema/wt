@@ -935,6 +935,24 @@ class ResolveTest < Minitest::Test
     assert_equal [], Dir.children(File.join(@tree, "memory")).grep(TEMPORARY)
   end
 
+  # Finding #6 of the review of PR #12 (A6): a recovery does not write a path that is no longer
+  # shared either; the journal stays until the path comes back.
+  def test_t21_the_recovery_does_not_write_a_path_that_is_no_longer_shared
+    synchronized("memory/a.md" => "a\n")
+    id, merged = interrupted
+    config = File.join(@state, "config.yml")
+    File.write(config, "version: 1\npaths: [CLAUDE.md, handoff.md]\n")
+
+    assert_equal [20, "", "wt: memory/a.md is no longer a shared path in #{config}: wt does not write it\n"],
+      resolve("memory/a.md", "--apply", merged)
+    assert_equal ["merged\n", "memory/a.md, worktree\n"], [read(@main, "memory/a.md"), read(@tree, "memory/a.md")]
+    assert_path_exists journal(id)
+    File.write(config, "version: 1\npaths: [CLAUDE.md, handoff.md, memory]\n")
+
+    assert_equal 0, resolve("memory/a.md", "--apply", merged).first
+    assert_equal ["merged\n"] * 2, [read(@main, "memory/a.md"), read(@tree, "memory/a.md")]
+  end
+
   # Finding #7 of the review of PR #12 (A8): a journal with nothing written does not hold the
   # command: another action runs anew.
   def test_t21_another_action_after_an_interruption_before_the_first_write
