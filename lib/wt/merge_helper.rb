@@ -115,7 +115,7 @@ module Wt
       raise Error, "git merge-file failed on #{text(path)}" unless status == 0
 
       kind = SYNTAX[File.extname(name)]
-      if kind && three.each_value.all? { valid?(kind, it) } && !valid?(kind, result.stdout)
+      if kind && three.each_value.all? { MergeHelper.valid?(kind, it) } && !MergeHelper.valid?(kind, result.stdout)
         return record.call(KINDS[kind], result.stdout)
       end
 
@@ -151,8 +151,6 @@ module Wt
     ensure
       FileUtils.rm_rf(work) if work
     end
-
-    def valid?(kind, content) = MergeHelper.valid?(kind, content)
 
     # NEW is a new name: O_EXCL never writes over a file that is there already.
     def publish(file, content)
