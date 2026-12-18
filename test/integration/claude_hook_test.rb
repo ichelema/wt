@@ -207,13 +207,13 @@ class ClaudeHookTest < Minitest::Test
     script = "at_exit { puts $LOADED_FEATURES }; load ARGV.shift"
     command = [RbConfig.ruby, "-I", File.join(ROOT, "lib"), "-e", script, File.join(ROOT, "exe", "wt"), "hook", "pre-tool-use"]
 
-    code, out, err = run_clean_with_input(bash_input("git worktree list"), *command, dir: @main)
+    code, out, err = run_clean(*command, dir: @main, input: bash_input("git worktree list"))
 
     assert_equal [0, ""], [code, err]
     assert(out.lines(chomp: true).any? { it.end_with?("/wt/claude_hook.rb") }, out)
     refute(out.lines(chomp: true).any? { it.end_with?("/wt/sync.rb") }, out)
     # A removal loads it: the check above can fail.
-    code, out, = run_clean_with_input(bash_input("git worktree remove w"), *command, dir: @main)
+    code, out, = run_clean(*command, dir: @main, input: bash_input("git worktree remove w"))
 
     assert_equal 0, code
     assert(out.lines(chomp: true).any? { it.end_with?("/wt/sync.rb") }, out)
@@ -505,9 +505,5 @@ class ClaudeHookTest < Minitest::Test
   end
 
   # The shell enters +dir+, removes it, then becomes `wt hook <event>` with +input+ on stdin.
-  def hook_in_a_removed_directory(dir, event, input)
-    FileUtils.mkdir_p(dir)
-    run_clean_with_input(input, "/bin/sh", "-c", 'cd "$1" && rmdir "$1" && shift && exec "$@"', "sh", dir,
-      *wt_command("hook", event), dir: sandbox)
-  end
+  def hook_in_a_removed_directory(dir, event, input) = in_a_removed_directory(dir, *wt_command("hook", event), input:)
 end
