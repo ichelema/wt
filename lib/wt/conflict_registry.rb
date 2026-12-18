@@ -32,9 +32,10 @@ module Wt
     JOURNAL = "journal.json"
     MANUAL = "manual"
     SHA256 = /\A\h{64}\z/
-    # The working copies of --manual, and the temporary file of one of them.
+    # The working copies of --manual. The temporary file of a copy stays in the entry, out of manual/:
+    # every other file of manual/ belongs to the agent.
     MANUAL_COPIES = %w[hub worktree base candidate].freeze
-    MANUAL_TEMPORARY = /\A\.tmp-\h{16}\z/
+    MANUAL_TEMPORARY = ".manual-"
     # The longest name of a file, in bytes (NAME_MAX on Linux).
     NAME_MAX = 255
 
@@ -156,10 +157,10 @@ module Wt
       Dir.mkdir(folder, 0o700) unless File.directory?(folder)
       names = MANUAL_COPIES.to_h { [it, manual_name(it, File.extname(path.b))] }
       names.each_value { FileUtils.rm_f(File.join(folder, it)) }
-      Dir.children(folder).each { File.unlink(File.join(folder, it)) if it.match?(MANUAL_TEMPORARY) }
+      Dir.children(File.join(dir, id)).each { File.unlink(File.join(dir, id, it)) if it.b.start_with?(MANUAL_TEMPORARY) }
       files.to_h do |name, source|
         target = File.join(folder, names.fetch(name))
-        temporary = File.join(folder, ".tmp-#{SecureRandom.hex(8)}")
+        temporary = File.join(dir, id, "#{MANUAL_TEMPORARY}#{SecureRandom.hex(8)}.tmp")
         begin
           File.open(source, File::RDONLY) do |from|
             File.open(temporary, File::WRONLY | File::CREAT | File::EXCL, 0o600) do |to|

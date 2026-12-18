@@ -216,11 +216,11 @@ class ConflictRegistryTest < Minitest::Test
     assert_equal [0o700, 0o600, 0o600], [folder, *copies.values].map { File.stat(it).mode & 0o777 }
 
     File.write(File.join(folder, "draft.md"), "draft\n")
-    File.write(File.join(folder, ".tmp-0123456789abcdef"), "left by a killed copy\n")
     copies = @registry.write_manual(@id, PATH, {"worktree" => File.join(@files, sha("worktree\n"))})
 
     assert_equal({"worktree" => File.join(folder, "worktree.md")}, copies)
     assert_equal %w[draft.md worktree.md], Dir.children(folder).sort
+    assert_empty Dir.children(entry_path).grep(/\A\.manual-/)
     assert_equal ["worktree\n", "draft\n"], [copies["worktree"], File.join(folder, "draft.md")].map { File.read(it) }
   end
 

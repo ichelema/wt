@@ -305,6 +305,23 @@ class ResolveTest < Minitest::Test
     assert_equal %w[base.md candidate.md hub.md merged.md worktree.md], Dir.children(manual_dir(id)).sort
   end
 
+  # Findings #3 and #4 of the targeted review of PR #12: every file of the agent in manual/ stays,
+  # also a name that is not UTF-8 or that looks like a temporary file of wt; the temporary file that
+  # a killed --manual left in the entry goes.
+  def test_manual_keeps_every_draft_and_removes_only_its_own_leftovers
+    synchronized("memory/a.md" => "a\n")
+    id = conflicting("memory/a.md")
+    manual("memory/a.md")
+    drafts = ["caf\xE9.md".b, ".tmp-0123456789abcdef"].map { write_file(manual_dir(id), it, "draft\n") }
+    leftover = write_file(File.join(conflicts_dir, id), ".manual-0123456789abcdef.tmp", "half")
+    manual("memory/a.md")
+
+    assert_equal ["draft\n"] * 2, drafts.map { File.read(it) }
+    assert_equal ["base.md", "candidate.md", "caf\xE9.md".b, "hub.md", "worktree.md", ".tmp-0123456789abcdef"].sort,
+      Dir.children(manual_dir(id)).map(&:b).sort
+    refute_path_exists leftover
+  end
+
   # Finding #9 of the review of PR #12: a copy whose name with the extension would pass NAME_MAX
   # (255 bytes) keeps the name of its version alone.
   def test_manual_with_a_long_extension
