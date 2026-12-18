@@ -598,6 +598,10 @@ module Wt
 
         Runner.holding_signals do
           pending.each { replace(entry, journal, it) }
+          # replace reads the pending sides again: a side written before must still be the version
+          # after when the journal goes, or the synchronization would spread a version never checked.
+          raise Changed unless (SIDES - pending).all? { ConflictRegistry.same?(@registry.state(root(it), entry.path), journal.dig("sides", it, "after")) }
+
           @registry.remove_journal(entry.id)
         end
       rescue Changed, Error, SystemCallError => e

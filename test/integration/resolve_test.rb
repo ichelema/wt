@@ -1037,6 +1037,29 @@ class ResolveTest < Minitest::Test
     assert_equal [], Dir.children(File.join(@tree, "memory")).grep(TEMPORARY)
   end
 
+  # Finding #1 of the targeted review of PR #12: the side already written changes after the check
+  # that follows the preparation, while wt reads the other side again. The journal stays, the
+  # command exits with 20 and no synchronization runs.
+  def test_t21_a_written_side_changed_while_the_recovery_writes_keeps_the_journal
+    synchronized("memory/a.md" => "a\n")
+    id, merged = interrupted
+    hub = File.join(@main, "memory/a.md")
+    patch = "Wt::Resolve.prepend(Module.new { private def replace(*) = File.write(#{hub.inspect}, \"edited\\n\").then { super } })\n"
+
+    code, out, err = resolve_with_patch(patch, "memory/a.md", "--apply", merged)
+
+    assert_equal [20, ""], [code, out]
+    assert_includes err, "a replica changed while wt wrote it; #{interruption(id)}"
+    assert_equal ["edited\n", "merged\n"], [read(@main, "memory/a.md"), read(@tree, "memory/a.md")]
+    assert_path_exists journal(id)
+    assert_equal "open", entry_data(id)["status"]
+    code, _, err = resolve("memory/a.md", "--apply", merged)
+
+    assert_equal 20, code
+    assert_includes err, "is neither the version before the resolution nor the one after it (wt kept it in "
+    assert_path_exists journal(id)
+  end
+
   # Finding #6 of the review of PR #12 (A6): a recovery does not write a path that is no longer
   # shared either; the journal stays until the path comes back.
   def test_t21_the_recovery_does_not_write_a_path_that_is_no_longer_shared
