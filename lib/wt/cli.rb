@@ -206,9 +206,9 @@ module Wt
     def print_report(format, options)
       delivered = nil
       report = begin
-        yield(lambda do |it|
-          emit(format, it, options)
-          delivered = it
+        yield(lambda do |early|
+          emit(format, early, options)
+          delivered = early
         end)
       rescue Error => e
         raise unless options[:json] && !delivered
