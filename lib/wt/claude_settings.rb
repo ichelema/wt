@@ -123,9 +123,13 @@ module Wt
       return [file, nil] unless File.exist?(file)
 
       target = File.realpath(file).force_encoding(file.encoding)
+      text = File.binread(target)
       # Without allow_duplicate_key the default gem json 2.18.0 keeps the last value of a repeated key
       # without a word (memory/ambiente.md).
-      settings = JSON.parse(File.binread(target).force_encoding(Encoding::UTF_8), allow_duplicate_key: false)
+      settings = JSON.parse(text.dup.force_encoding(Encoding::UTF_8), allow_duplicate_key: false)
+      # json 2.18.0 also reads // and /* */ comments, whatever allow_comments says, and the file
+      # written back would lose them; json 3 refuses them. Strict JSON has no slash outside a string.
+      raise JSON::ParserError, "comments are not JSON" if text.gsub(/"(?:[^"\\]|\\.)*"/n, "").include?("/")
       check(file, settings)
       [target, settings]
     rescue JSON::ParserError => e

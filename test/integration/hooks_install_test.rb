@@ -255,6 +255,27 @@ class HooksInstallTest < Minitest::Test
     assert_equal before, snapshot(home)
   end
 
+  # The default gem json 2.18.0 reads comments, json 3 refuses them: the file with comments is refused
+  # with both, and a slash inside a string is no comment (finding #1 of the review of PR #13).
+  def test_a_file_with_comments_is_refused_with_every_version_of_json
+    default_json = [RbConfig.ruby, "--disable-gems", "-I", File.join(ROOT, "lib"), File.join(ROOT, "exe", "wt"), "hooks", "install"]
+    ["{\n  // my permissions\n  \"permissions\": {}\n}\n", "{\"hooks\": {} /* wt */}"].each do |text|
+      write_file(home, ".claude/settings.json", text)
+      before = snapshot(home)
+
+      [run_clean(*default_json, dir: sandbox), install].each do |code, out, err|
+        assert_equal [20, ""], [code, out], text
+        assert_match(/\Awt: #{Regexp.escape(@settings)} is not valid JSON: /, err)
+        assert_equal before, snapshot(home)
+      end
+    end
+
+    write_file(home, ".claude/settings.json", '{"url": "https://example.com/a", "note": "/* kept */ // too"}')
+
+    assert_equal 0, run_clean(*default_json, dir: sandbox)[0]
+    assert_equal ["https://example.com/a", "/* kept */ // too"], settings.values_at("url", "note")
+  end
+
   # Other events and keys are not read: their shape does not matter, and they are written back as values.
   def test_other_events_are_not_checked
     write_file(home, ".claude/settings.json", '{"hooks": {"Notification": "x", "Stop": []}, "n": 1e2}')

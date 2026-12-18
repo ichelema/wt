@@ -138,6 +138,9 @@ controllale di nuovo prima di usarle in una decisione.
     più di 100 livelli (`JSON::NestingError`, sottoclasse di `ParserError`) sollevano
     `JSON::ParserError`. `JSON.parse` accetta `1E400` (diventa `Infinity`) e byte non UTF-8 dentro
     una stringa, ma `JSON.pretty_generate` poi solleva `JSON::GeneratorError`; `1e2` torna come `100.0`.
+    Commenti `//` e `/* */`: json 2.18.0 li accetta sempre, anche con `allow_comments: false`, che
+    ignora; json 3.2.0 li rifiuta con `ParserError` e li accetta con `allow_comments: true` (prova
+    del 2026-12-18). `Wt::ClaudeSettings` rifiuta da sé una `/` fuori da una stringa.
 - Altri comportamenti di Ruby 4.0.7 provati il 2026-12-12:
   - `File#flock(File::LOCK_EX | File::LOCK_NB)` restituisce `false` quando il lock è già preso,
     anche fra due descrittori dello stesso processo. Un processo figlio non eredita il descrittore.
