@@ -105,6 +105,9 @@ module Wt
       @config = config
       @leftovers = []
       @pairs = @given_pairs || Pairs.new(repository)
+      interrupted = Sync.interruption(repository, @pairs)
+      raise Error, interrupted if interrupted
+
       @pairs.delete_stale unless @given_pairs || @dry_run
       if @attach then attach(@worktree || repository.toplevel)
       elsif @worktree then one_pair(@worktree)
@@ -116,6 +119,36 @@ module Wt
 
       Report.new(main:, all: @all, dry_run: @dry_run, pairs: [], unregistered: [], skipped: [], passes: nil, converged: nil,
         code: e.exit_code, message: e.message, deleted: @pairs.deleted, orphans: [], leftovers: @leftovers)
+    end
+
+    # The message that stops every synchronization while a `wt resolve` that wrote one replica waits
+    # to be run again, or nil. The hub is shared by every pair: a merge of another pair would leave it
+    # in a third state, and the resolution could no longer be completed (decision of the user of
+    # 2026-12-18). The journal of a pair without a usable worktree stops nothing: nothing could
+    # complete it, and the hub holds one of its two versions. A registry that wt cannot read stops
+    # nothing here, as before: the run reports that it cannot record its conflicts.
+    def self.interruption(repository, pairs)
+      registry = ConflictRegistry.new(repository)
+      entries = begin
+        registry.interrupted
+      rescue Error
+        []
+      end
+      return if entries.empty?
+
+      current = Status.current_pairs(repository, pairs, pairs.all)
+      entry = entries.find { current.key?(it.pair) }
+      entry && Resolve.interrupted_message(repository, entry, registry.journal(entry.id))
+    end
+
+    # The checks of a synchronization of +pair+ before Unison, which `wt resolve` runs before it
+    # writes the replicas: the rules of the allowlist in both replicas, and no Git repository inside
+    # a shared path. Raises Error. Nothing moves: the leftovers stay for the synchronization after it.
+    def check_pair(repository, config, pair)
+      @repository = repository
+      @config = config
+      checked([main, pair.worktree], false)
+      nil
     end
 
     # Whether the hub and +worktree+ hold the same shared files, twice in a row: [state, message],

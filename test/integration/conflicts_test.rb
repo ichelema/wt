@@ -3,6 +3,7 @@
 require "test_helper"
 require "digest"
 require "json"
+require "shellwords"
 require "yaml"
 require_relative "../support/git_sandbox"
 require_relative "../support/wt_command"
@@ -63,6 +64,11 @@ class ConflictsTest < Minitest::Test
 
   def metadata(id) = File.join(entry_dir(id), "metadata.json")
 
+  # The command that `wt sync` prints under a conflict with an entry, and its line (ICH-742).
+  def manual(path, tree = @tree) = "wt resolve #{Shellwords.escape(path)} --worktree #{Shellwords.escape(tree)} --manual"
+
+  def action(path, tree = @tree) = "  action: #{manual(path, tree)}"
+
   # Writes +files+ ({ relative => content }) in every directory of +dirs+.
   def write_files(files, *dirs)
     dirs.each { |dir| files.each { |relative, content| write_file(dir, relative, content) } }
@@ -121,7 +127,7 @@ class ConflictsTest < Minitest::Test
     id = conflict_id("memory/a.md")
 
     assert_match ID, id
-    assert_equal ["[CONFLICT] #{@tree}: memory/a.md (#{MERGE})", "  id: #{id}",
+    assert_equal ["[CONFLICT] #{@tree}: memory/a.md (#{MERGE})", "  id: #{id}", action("memory/a.md"),
       "[PARTIAL] #{@tree}: other non-conflicting paths synchronized"], out.lines(chomp: true)
     assert_equal ["a, hub version\n", "a, worktree version\n"], [read(@main, "memory/a.md"), read(@tree, "memory/a.md")]
     data = conflict_entries.fetch(id)
@@ -155,7 +161,8 @@ class ConflictsTest < Minitest::Test
     code, out, = sync("--json")
 
     assert_equal 10, code
-    assert_equal [{"path" => "memory/a.md", "reason" => MERGE, "id" => id}], JSON.parse(out)["pairs"].first["conflicts"]
+    assert_equal [{"path" => "memory/a.md", "reason" => MERGE, "id" => id, "action" => manual("memory/a.md")}],
+      JSON.parse(out)["pairs"].first["conflicts"]
   end
 
   # T09: delete/modify in both directions and add/add. memory/keep.md stays, or the deletions would
@@ -582,14 +589,16 @@ class ConflictsTest < Minitest::Test
     code, out, = sync("--dry-run")
 
     assert_equal 10, code
-    assert_equal ["[CONFLICT] #{@tree}: memory/a.md (#{UPDATES})", "  id: #{id}", "[CONFLICT] #{@tree}: memory/b.md (#{UPDATES})"],
-      out.lines(chomp: true)
+    assert_equal ["[CONFLICT] #{@tree}: memory/a.md (#{UPDATES})", "  id: #{id}", action("memory/a.md"),
+      "[CONFLICT] #{@tree}: memory/b.md (#{UPDATES})"], out.lines(chomp: true)
     code, out, = wt("status", dir: @main)
 
     assert_equal 10, code
-    assert_includes out, "[CONFLICT] #{@tree}: memory/a.md (#{UPDATES})\n  id: #{id}\n[CONFLICT] #{@tree}: memory/b.md (#{UPDATES})\n"
+    assert_includes out, "[CONFLICT] #{@tree}: memory/a.md (#{UPDATES})\n  id: #{id}\n#{action("memory/a.md")}\n" \
+                         "[CONFLICT] #{@tree}: memory/b.md (#{UPDATES})\n"
     [sync("--dry-run", "--json"), wt("status", "--json", dir: @main)].each do |_, json, _|
-      assert_equal [{"path" => "memory/a.md", "reason" => UPDATES, "id" => id}, {"path" => "memory/b.md", "reason" => UPDATES, "id" => nil}],
+      assert_equal [{"path" => "memory/a.md", "reason" => UPDATES, "id" => id, "action" => manual("memory/a.md")},
+        {"path" => "memory/b.md", "reason" => UPDATES, "id" => nil, "action" => nil}],
         JSON.parse(json)["pairs"].first["conflicts"]
     end
     assert_equal before, snapshot(conflicts_dir)
@@ -871,7 +880,7 @@ class ConflictsTest < Minitest::Test
 
     assert_equal 20, code
     assert_includes out, "[ERROR] #{@tree}: memory/a.md: cannot record the conflict in #{conflicts_dir}: Permission denied"
-    assert_includes out, "[CONFLICT] #{@tree}: memory/a.md (#{MERGE})\n  id: #{id}\n[PARTIAL]"
+    assert_includes out, "[CONFLICT] #{@tree}: memory/a.md (#{MERGE})\n  id: #{id}\n#{action("memory/a.md")}\n[PARTIAL]"
     write_file(@tree, "memory/a.md", "memory/a.md, hub\n")
 
     code, out, = sync

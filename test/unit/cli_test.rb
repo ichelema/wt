@@ -78,6 +78,21 @@ class CLITest < Minitest::Test
     end
   end
 
+  # ICH-742: one file and at most one action, checked before wt reads a repository (criterion 13).
+  def test_resolve_takes_one_file_and_one_action
+    assert_usage_error %w[resolve], "missing <file>"
+    assert_usage_error %w[resolve a.md b.md], "unexpected argument 'b.md'"
+    assert_usage_error %w[resolve a.md --root --local], "--root and --local cannot be used together"
+    assert_usage_error %w[resolve a.md --manual --apply m.md --root], "--manual and --apply and --root cannot be used together"
+    assert_usage_error %w[resolve a.md --apply], "missing argument: --apply"
+    assert_usage_error %w[resolve a.md --worktree], "missing argument: --worktree"
+    %w[--all --quiet --dry-run --merge --abort].each { assert_usage_error ["resolve", "a.md", it], "invalid option: #{it}" }
+    usage = "Usage: wt resolve <file> [--worktree <path>] [--manual | --apply <merged-file> | --root | --local] [--json]"
+
+    assert_includes wt("resolve").last, usage
+    assert_includes wt("help", "resolve")[1], "#{usage}\n"
+  end
+
   def test_missing_command_prints_the_usage_on_stderr
     assert_usage_error [], "missing command"
     assert_includes wt.last, "Usage: wt <command> [options]"

@@ -41,6 +41,9 @@ class AttachTest < Minitest::Test
 
   def read(dir, relative) = File.read(File.join(dir, relative))
 
+  # The line under a conflict with an entry that names `wt resolve` (ICH-742).
+  def action(path) = "  action: wt resolve #{Shellwords.escape(path)} --worktree #{Shellwords.escape(@tree)} --manual"
+
   def registry_path = File.join(@state, "state", "pairs.json")
 
   def registry = File.exist?(registry_path) ? JSON.parse(File.read(registry_path))["pairs"] : []
@@ -139,8 +142,10 @@ class AttachTest < Minitest::Test
 
     assert_equal ["[REGISTERED] #{@tree}: new pair #{id}",
       "[CONFLICT] #{@tree}: memory/differs.md (no common base)", "  id: #{conflict_id("memory/differs.md")}",
-      "[CONFLICT] #{@tree}: memory/kind (conflicting updates)", "  id: #{conflict_id("memory/kind")}",
+      action("memory/differs.md"),
+      "[CONFLICT] #{@tree}: memory/kind (conflicting updates)", "  id: #{conflict_id("memory/kind")}", action("memory/kind"),
       "[CONFLICT] #{@tree}: memory/mode.md (properties changed on both sides)", "  id: #{conflict_id("memory/mode.md")}",
+      action("memory/mode.md"),
       "[PARTIAL] #{@tree}: other non-conflicting paths synchronized"], out.lines(chomp: true)
     copied = {"CLAUDE.md" => "rules\n", "handoff.md" => "next\n", "memory/hub.md" => "hub\n", "memory/tree.md" => "tree\n"}
     [@main, @tree].each { assert_equal copied, contents(it).slice(*copied.keys), it }
@@ -212,8 +217,8 @@ class AttachTest < Minitest::Test
     refute_equal old, id
     assert_equal ["[DELETED] #{@tree}: pair #{old} deleted (replaced by a new registration)",
       "[REGISTERED] #{@tree}: new pair #{id}",
-      "[CONFLICT] #{@tree}: handoff.md (no common base)", "  id: #{conflict_id("handoff.md")}",
-      "[CONFLICT] #{@tree}: memory/b.md (no common base)", "  id: #{conflict_id("memory/b.md")}",
+      "[CONFLICT] #{@tree}: handoff.md (no common base)", "  id: #{conflict_id("handoff.md")}", action("handoff.md"),
+      "[CONFLICT] #{@tree}: memory/b.md (no common base)", "  id: #{conflict_id("memory/b.md")}", action("memory/b.md"),
       "[PARTIAL] #{@tree}: other non-conflicting paths synchronized"], out.lines(chomp: true)
     assert_equal hub, contents(@main)
     assert_equal "c\n", read(@tree, "memory/c.md")
@@ -262,6 +267,7 @@ class AttachTest < Minitest::Test
     assert_equal ["[DELETED] #{@tree}: pair #{old} deleted (replaced by a new registration)",
       "[REGISTERED] #{@tree}: new pair #{id}",
       "[CONFLICT] #{@tree}: memory/changed.md (no common base)", "  id: #{conflict_id("memory/changed.md")}",
+      action("memory/changed.md"),
       "[PARTIAL] #{@tree}: other non-conflicting paths synchronized"], out.lines(chomp: true)
     back = {"memory/gone.md" => "gone\n", "memory/keep.md" => "keep\n", "memory/new.md" => "new\n"}
     [@main, @tree].each { assert_equal back, contents(it).slice(*back.keys), it }

@@ -248,7 +248,7 @@ class StatusTest < Minitest::Test
 
     assert_equal [10, "wt: #{CONFLICT}\n"], [code, err]
     assert_equal ["[CONFLICT] #{tree}: memory/a.md (merge conflict)", "  id: #{conflict_id("memory/a.md")}",
-      "[PARTIAL] #{tree}: other non-conflicting paths synchronized"], out.lines(chomp: true)
+      "  action: wt resolve memory/a.md --worktree #{Shellwords.escape(tree)} --manual", "[PARTIAL] #{tree}: other non-conflicting paths synchronized"], out.lines(chomp: true)
     assert_equal ["one, hub again\n", "one, worktree again\n"], [@main, tree].map { File.read(File.join(it, "memory/a.md")) }
   end
 
@@ -549,7 +549,7 @@ class StatusTest < Minitest::Test
                    "conflicts" => [], "errors" => []},
       {"worktree" => first, "id" => id, "last" => last, "would_register" => false, "outcome" => "conflict",
        "pending" => [{"path" => "memory/b.md", "change" => "update"}],
-       "conflicts" => [{"path" => "memory/a.md", "reason" => "conflicting updates", "id" => nil}],
+       "conflicts" => [{"path" => "memory/a.md", "reason" => "conflicting updates", "id" => nil, "action" => nil}],
        "errors" => []}], document["pairs"].sort_by { it["worktree"] }
     assert_equal [{"worktree" => different, "paths" => ["memory/mine.md"], "permissions" => [],
                    "action" => "wt attach #{Shellwords.escape(different)}"}], document["unregistered"]
@@ -654,6 +654,7 @@ class StatusTest < Minitest::Test
     assert_equal [10, "wt: #{CONFLICT}\n"], [code, err]
     assert_equal ["[LAST CONFLICT] #{first}: memory/a.md (conflicting updates)",
       "[CONFLICT] #{first}: memory/a.md (conflicting updates)", "  id: #{conflict_id("memory/a.md")}",
+      "  action: wt resolve memory/a.md --worktree #{Shellwords.escape(first)} --manual",
       "[UNREGISTERED] #{different}: its shared files differ from the hub: memory/mine.md",
       "  action: wt attach #{Shellwords.escape(different)}"], out.lines(chomp: true)
 
@@ -926,8 +927,21 @@ class StatusTest < Minitest::Test
     assert_equal 10, code
     pair = JSON.parse(out)["pairs"].first
 
-    assert_equal [{"path" => "memory/caf\uFFFD.md", "reason" => "conflicting updates", "id" => nil}], pair["conflicts"]
+    assert_equal [{"path" => "memory/caf\uFFFD.md", "reason" => "conflicting updates", "id" => nil, "action" => nil}], pair["conflicts"]
     assert_equal [{"path" => "memory/n\uFFFDw.md", "change" => "merge"}], pair["pending"]
+
+    # With an entry the command of `wt resolve` quotes the name by bytes (ICH-742).
+    assert_equal 10, wt("sync", dir: tree).first
+    id = conflict_id(name)
+    code, out, = status(env: {"LC_ALL" => "C"})
+
+    assert_equal 10, code
+    assert_includes out.b, "[CONFLICT] #{tree}: #{name} (conflicting updates)\n  id: #{id}\n  " \
+                           "action: wt resolve memory/caf\\\xE9.md --worktree #{Shellwords.escape(tree)} --manual\n".b
+    conflicts = JSON.parse(status("--json")[1])["pairs"].first["conflicts"]
+
+    assert_includes conflicts, {"path" => "memory/caf\uFFFD.md", "reason" => "conflicting updates", "id" => id,
+                                "action" => "wt resolve memory/caf\\\uFFFD.md --worktree #{Shellwords.escape(tree)} --manual"}
   end
 
   # A hook, an alias or `git rebase --exec` hands GIT_DIR to wt: it must not read another repository.

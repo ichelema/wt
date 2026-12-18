@@ -161,4 +161,131 @@ class ConflictRegistryTest < Minitest::Test
       snapshots.map { |snapshot| COPIES.map { snapshot.dig(it, "sha256") && kept(id, snapshot.dig(it, "sha256")).chomp } }
     assert_equal [{"available" => true}], [merge_update(merge_record(base: "base\n")).then { merge_metadata(it)["base"] }]
   end
+
+  # ICH-742: an entry of the merge helper with its copies, for the methods that `wt resolve` uses.
+  def resolve_setup
+    merge_setup
+    @id = merge_update(merge_record(base: "base\n", candidate: "candidate\n"))
+    @files = File.join(@dir, "state", "conflicts", @id, "files")
+  end
+
+  def entry_path(*parts) = File.join(@dir, "state", "conflicts", @id, *parts)
+
+  # A copy that an agent changed is no copy of its content any more, and keeping the content again
+  # copies it again (#keep_bytes and #keep_side).
+  def test_kept_names_a_copy_only_while_it_holds_its_content
+    resolve_setup
+    hub = sha("hub\n")
+    worktree = sha("worktree\n")
+
+    assert_equal File.join(@files, hub), @registry.kept(@id, hub)
+    assert_nil @registry.kept(@id, sha("never kept\n"))
+    assert_nil @registry.kept(@id, "../metadata.json")
+    assert_nil @registry.kept(@id, nil)
+    [hub, worktree].each { File.write(File.join(@files, it), "changed by an agent\n") }
+
+    assert_nil @registry.kept(@id, hub)
+    assert_equal({"size" => 4, "sha256" => hub}, @registry.keep_bytes(@id, "hub\n"))
+    assert_equal "hub\n", File.read(@registry.kept(@id, hub))
+    assert_equal({"type" => "file", "mode" => format("%04o", File.stat(File.join(@tree, PATH)).mode & 0o7777), "size" => 9,
+                  "sha256" => worktree}, @registry.keep_side(@id, @tree, PATH))
+    assert_equal "worktree\n", File.read(@registry.kept(@id, worktree))
+    assert_empty Dir.children(@files).grep(/\A\.tmp-/)
+  end
+
+  # The target of a link, as bytes that need not be UTF-8.
+  def test_keep_bytes_keeps_any_bytes_once
+    resolve_setup
+    target = "caf\xE9 target".b
+    before = Dir.children(@files).size
+
+    assert_equal({"size" => target.bytesize, "sha256" => sha(target)}, @registry.keep_bytes(@id, target))
+    assert_equal({"size" => target.bytesize, "sha256" => sha(target)}, @registry.keep_bytes(@id, target))
+    assert_equal target, File.binread(File.join(@files, sha(target)))
+    assert_equal before + 1, Dir.children(@files).size
+  end
+
+  def test_write_manual_replaces_the_copies_of_an_earlier_call
+    resolve_setup
+    folder = entry_path("manual")
+
+    copies = @registry.write_manual(@id, PATH, {"hub" => File.join(@files, sha("hub\n")), "base" => File.join(@files, sha("base\n"))})
+
+    assert_equal({"hub" => File.join(folder, "hub.md"), "base" => File.join(folder, "base.md")}, copies)
+    assert_equal ["hub\n", "base\n"], copies.values.map { File.read(it) }
+    assert_equal [0o700, 0o600, 0o600], [folder, *copies.values].map { File.stat(it).mode & 0o777 }
+
+    copies = @registry.write_manual(@id, "memory/notes", {"worktree" => File.join(@files, sha("worktree\n"))})
+
+    assert_equal({"worktree" => File.join(folder, "worktree")}, copies)
+    assert_equal ["worktree"], Dir.children(folder)
+    assert_equal "worktree\n", File.read(copies["worktree"])
+  end
+
+  # A journal that wt cannot read may hold a resolution written in one replica only: an error, never
+  # «no journal». Only an open entry with a journal is interrupted.
+  def test_the_journal_of_an_entry
+    resolve_setup
+    path = entry_path("journal.json")
+
+    assert_nil @registry.journal(@id)
+    assert_empty @registry.interrupted
+    @registry.write_journal(@id, {"version" => 1, "action" => "apply"})
+
+    assert_equal({"version" => 1, "action" => "apply"}, @registry.journal(@id))
+    assert_equal [@id], @registry.interrupted.map(&:id)
+    assert_equal 0o600, File.stat(path).mode & 0o777
+    File.write(path, "{not json")
+    error = assert_raises(Wt::Error) { @registry.journal(@id) }
+
+    assert_equal "#{path} is not a valid journal", error.message
+    @registry.remove_journal(@id)
+
+    assert_nil @registry.journal(@id)
+    assert_empty @registry.interrupted
+    @registry.write_journal(@id, {"version" => 1})
+    @registry.update(@merge_pair, conflicts: [], errors: [], paths: ["memory"])
+
+    assert_equal "resolved", merge_metadata(@id)["status"]
+    assert_empty @registry.interrupted
+    assert_empty Wt::ConflictRegistry.new(Repository.new(state_dir: File.join(@dir, "none"), main_worktree: @hub)).interrupted
+  end
+
+  # The snapshot that --manual showed is an index of the snapshots; any other value makes the entry
+  # one that wt cannot read.
+  def test_analyzed_names_a_snapshot
+    resolve_setup
+    entry = @registry.entry(@id)
+
+    assert_nil entry.analyzed
+    @registry.mark_analyzed(entry)
+
+    assert_equal 0, @registry.entry(@id).analyzed
+    File.write(File.join(@tree, PATH), "worktree, changed\n")
+    @registry.refresh(@registry.entry(@id), @merge_pair)
+    data = merge_metadata(@id)
+
+    assert_equal [2, 0], [data["snapshots"].size, data["analyzed"]]
+    assert_equal [nil, nil], data["snapshots"].last.values_at("base", "candidate")
+    assert_equal sha("worktree, changed\n"), data["snapshots"].last.dig("worktree", "sha256")
+    [2, -1, "1", 1.0].each do |value|
+      File.write(entry_path("metadata.json"), JSON.generate(data.merge("analyzed" => value)))
+
+      assert_kind_of Wt::ConflictRegistry::Invalid, @registry.entry(@id), value.inspect
+    end
+    File.write(entry_path("metadata.json"), JSON.generate(data.merge("analyzed" => 1)))
+
+    assert_equal 1, @registry.entry(@id).analyzed
+  end
+
+  # Two states are the same version when type, permissions and content are; the size is not compared.
+  def test_same_compares_type_mode_and_content
+    resolve_setup
+    hub = @registry.state(@hub, PATH)
+
+    assert Wt::ConflictRegistry.same?(hub, hub.except("size"))
+    refute Wt::ConflictRegistry.same?(hub, hub.merge("mode" => "0001"))
+    refute Wt::ConflictRegistry.same?(hub, @registry.state(@tree, PATH))
+    assert Wt::ConflictRegistry.same?({"type" => "missing"}, @registry.state(@hub, "memory/none.md"))
+  end
 end

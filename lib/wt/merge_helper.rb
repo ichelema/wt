@@ -35,6 +35,21 @@ module Wt
     # The syntax check after a clean merge (D6), by the extension of the file.
     SYNTAX = {".json" => :json, ".yml" => :yaml, ".yaml" => :yaml}.freeze
 
+    # Whether +content+ passes the syntax check: JSON without a repeated key, YAML whose every
+    # document parses (decisions of the user of 2026-12-15). An empty JSON file does not pass.
+    # `wt resolve --apply` checks a merged file the same way.
+    def self.valid?(kind, content)
+      utf8 = content.dup.force_encoding(Encoding::UTF_8)
+      if kind == :json
+        JSON.parse(utf8, allow_duplicate_key: false)
+      else
+        Psych.parse_stream(utf8)
+      end
+      true
+    rescue JSON::ParserError, Psych::SyntaxError
+      false
+    end
+
     def initialize(output:, env: ENV, runner: Runner.new)
       @output = output
       @env = env
@@ -137,19 +152,7 @@ module Wt
       FileUtils.rm_rf(work) if work
     end
 
-    # Whether +content+ passes the syntax check: JSON without a repeated key, YAML whose every
-    # document parses (decisions of the user of 2026-12-15). An empty JSON file does not pass.
-    def valid?(kind, content)
-      utf8 = content.dup.force_encoding(Encoding::UTF_8)
-      if kind == :json
-        JSON.parse(utf8, allow_duplicate_key: false)
-      else
-        Psych.parse_stream(utf8)
-      end
-      true
-    rescue JSON::ParserError, Psych::SyntaxError
-      false
-    end
+    def valid?(kind, content) = MergeHelper.valid?(kind, content)
 
     # NEW is a new name: O_EXCL never writes over a file that is there already.
     def publish(file, content)
