@@ -88,7 +88,7 @@ module Wt
 
       command = ->(*options) { Output.resolve_command(entry.path, entry.worktree, *options) }
       first = (report.action == :manual) ? [] : [command.call("--manual")]
-      first + [command.call("--apply") + " <merged-file>", command.call("--root"), command.call("--local")]
+      first + [Output.resolve_command(entry.path, entry.worktree, "--apply", placeholder: "<merged-file>"), command.call("--root"), command.call("--local")]
     end
 
     private_class_method :written?, :written_lines, :state_lines, :state, :copy_lines, :actions

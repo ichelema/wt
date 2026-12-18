@@ -1193,6 +1193,29 @@ class ResolveTest < Minitest::Test
 
   # A file name that is not UTF-8: the action line quotes it by bytes, the JSON has U+FFFD, and the
   # resolution writes it.
+  # Finding #8 of the review of PR #12: the command of the action line works for a path that begins
+  # with "-": the options come first, then "--" and the path. Run as a shell reads it.
+  def test_the_action_line_of_a_path_that_begins_with_a_dash
+    File.write(File.join(@state, "config.yml"), "version: 1\npaths: [CLAUDE.md, handoff.md, memory, -note.md]\n")
+    synchronized("-note.md" => "a\n")
+    id = conflicting("-note.md")
+    _, out, = sync
+    action = out[/^  action: (.*)$/, 1]
+
+    assert_equal "wt resolve --worktree #{Shellwords.escape(@tree)} --manual -- -note.md", action
+    _, json, = sync("--json")
+
+    assert_equal action, JSON.parse(json).dig("pairs", 0, "conflicts", 0, "action")
+    code, out, err = wt(*Shellwords.split(action).drop(1), dir: @main)
+
+    assert_equal [0, ""], [code, err], out
+    assert_includes out, "  action: wt resolve --worktree #{Shellwords.escape(@tree)} --apply <merged-file> -- -note.md\n"
+    code, out, err = wt(*Shellwords.split("wt resolve --worktree #{Shellwords.escape(@tree)} --root -- -note.md").drop(1), dir: @main)
+
+    assert_equal [0, ""], [code, err], out
+    assert_equal resolved_line("-note.md", id, "--root"), out.lines(chomp: true).first
+  end
+
   def test_a_file_name_that_is_not_utf8
     name = "memory/caf\xE9.md"
     synchronized(name => "a\n")
