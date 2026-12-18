@@ -918,6 +918,23 @@ class ResolveTest < Minitest::Test
     refute_path_exists journal(id)
   end
 
+  # Finding #4 of the review of PR #12: a side already written that changes while the recovery
+  # prepares the other one stops the recovery; the journal stays and nothing more is written.
+  def test_t21_a_written_side_changed_during_the_recovery_keeps_the_journal
+    synchronized("memory/a.md" => "a\n")
+    id, merged = interrupted
+    hub = File.join(@main, "memory/a.md")
+    patch = "Wt::Resolve.prepend(Module.new { private def prepare(*) = File.write(#{hub.inspect}, \"edited\\n\").then { super } })\n"
+
+    code, out, err = resolve_with_patch(patch, "memory/a.md", "--apply", merged)
+
+    assert_equal 20, code, out
+    assert_includes err, "a replica changed while wt wrote it; #{interruption(id)}"
+    assert_equal ["edited\n", "memory/a.md, worktree\n"], [read(@main, "memory/a.md"), read(@tree, "memory/a.md")]
+    assert_path_exists journal(id)
+    assert_equal [], Dir.children(File.join(@tree, "memory")).grep(TEMPORARY)
+  end
+
   # Finding #7 of the review of PR #12 (A8): a journal with nothing written does not hold the
   # command: another action runs anew.
   def test_t21_another_action_after_an_interruption_before_the_first_write

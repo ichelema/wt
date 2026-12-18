@@ -580,11 +580,16 @@ module Wt
       @registry.write_journal(entry.id, journal)
       begin
         prepare(entry, journal, pending)
+        # Preparing a large file takes time: the side already written must still be the version after.
+        expected = SIDES.to_h { [it, pending.include?(it) ? "before" : "after"] }
+        raise Changed unless SIDES.all? { ConflictRegistry.same?(@registry.state(root(it), entry.path), journal.dig("sides", it, expected[it])) }
+
         Runner.holding_signals do
           pending.each { replace(entry, journal, it) }
           @registry.remove_journal(entry.id)
         end
       rescue Changed, Error, SystemCallError => e
+        pending.each { remove_temporary(entry, it, journal.dig("sides", it, "temporary")) }
         raise interrupted(entry, journal, e)
       end
       finish(entry)
