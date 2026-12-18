@@ -32,6 +32,11 @@ module Wt
     JOURNAL = "journal.json"
     MANUAL = "manual"
     SHA256 = /\A\h{64}\z/
+    # The working copies of --manual, and the temporary file of one of them.
+    MANUAL_COPIES = %w[hub worktree base candidate].freeze
+    MANUAL_TEMPORARY = /\A\.tmp-\h{16}\z/
+    # The longest name of a file, in bytes (NAME_MAX on Linux).
+    NAME_MAX = 255
 
     def initialize(repository)
       @repository = repository
@@ -144,21 +149,28 @@ module Wt
 
     # Writes the working copies of `wt resolve --manual` in conflicts/<id>/manual/, named after the
     # versions with the extension of +path+, from +files+ (name => file of the registry), and returns
-    # their paths by name. The copies of an earlier --manual go: they belong to an older snapshot.
+    # their paths by name. Only the copies of --manual are replaced: a version that the snapshot no
+    # longer has loses its old copy, and any other file of the agent there stays.
     def write_manual(id, path, files)
       folder = File.join(dir, id, MANUAL)
       Dir.mkdir(folder, 0o700) unless File.directory?(folder)
-      Dir.children(folder).each { File.unlink(File.join(folder, it)) }
-      extension = File.extname(path.b)
+      names = MANUAL_COPIES.to_h { [it, manual_name(it, File.extname(path.b))] }
+      names.each_value { FileUtils.rm_f(File.join(folder, it)) }
+      Dir.children(folder).each { File.unlink(File.join(folder, it)) if it.match?(MANUAL_TEMPORARY) }
       files.to_h do |name, source|
-        target = File.join(folder, "#{name}#{extension}".b)
-        File.open(source, File::RDONLY) do |from|
-          File.open("#{target}.tmp", File::WRONLY | File::CREAT | File::EXCL, 0o600) do |to|
-            IO.copy_stream(from, to)
-            to.fsync
+        target = File.join(folder, names.fetch(name))
+        temporary = File.join(folder, ".tmp-#{SecureRandom.hex(8)}")
+        begin
+          File.open(source, File::RDONLY) do |from|
+            File.open(temporary, File::WRONLY | File::CREAT | File::EXCL, 0o600) do |to|
+              IO.copy_stream(from, to)
+              to.fsync
+            end
           end
+          File.rename(temporary, target)
+        ensure
+          FileUtils.rm_f(temporary)
         end
-        File.rename("#{target}.tmp", target)
         [name, target]
       end
     end
@@ -185,6 +197,12 @@ module Wt
     end
 
     private
+
+    # The name of the copy of +version+: with the extension of the file when it fits NAME_MAX.
+    def manual_name(version, extension)
+      name = "#{version}#{extension}".b
+      (name.bytesize <= NAME_MAX) ? name : version
+    end
 
     # A path that is still named, or whose directory or contents are named, stays open: for a
     # directory deleted or unreadable in one replica Unison names only the directory (section 14).

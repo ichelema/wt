@@ -286,6 +286,42 @@ class ResolveTest < Minitest::Test
 
   # An add/add has no base and no candidate: --manual makes none. A name without an extension gives
   # copies without one.
+  # Finding #3 of the review of PR #12: --manual replaces only its own copies; a draft of the agent
+  # in manual/ stays, with the same snapshot and with a new one.
+  def test_manual_keeps_the_other_files_of_the_folder
+    synchronized("memory/a.md" => "a\n")
+    id = conflicting("memory/a.md")
+    manual("memory/a.md")
+    draft = write_file(manual_dir(id), "merged.md", "draft\n")
+    manual("memory/a.md")
+
+    assert_equal "draft\n", File.read(draft)
+    write_file(@tree, "memory/a.md", "worktree, again\n")
+
+    assert_equal 10, sync.first
+    manual("memory/a.md")
+
+    assert_equal "draft\n", File.read(draft)
+    assert_equal %w[base.md candidate.md hub.md merged.md worktree.md], Dir.children(manual_dir(id)).sort
+  end
+
+  # Finding #9 of the review of PR #12: a copy whose name with the extension would pass NAME_MAX
+  # (255 bytes) keeps the name of its version alone.
+  def test_manual_with_a_long_extension
+    name = "memory/a.#{"b" * 247}"
+    synchronized(name => "a\n")
+    write_file(@main, name, "hub\n")
+    write_file(@tree, name, "worktree\n")
+
+    assert_equal 10, sync.first
+    id = conflict_id(name)
+    code, out, err = resolve(name, "--manual")
+
+    assert_equal [0, ""], [code, err], out
+    assert_equal ["hub.#{"b" * 247}", "worktree"], Dir.children(manual_dir(id)).sort
+    assert_equal ["hub\n", "worktree\n"], Dir.children(manual_dir(id)).sort.map { File.read(File.join(manual_dir(id), it)) }
+  end
+
   def test_manual_without_a_base_and_a_candidate
     synchronized("memory/keep.md" => "keep\n")
     id = conflicting("memory/c", hub: "c, hub\n", worktree: "c, worktree\n")
