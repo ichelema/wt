@@ -898,6 +898,45 @@ class ResolveTest < Minitest::Test
     assert_equal 0, sync.first
   end
 
+  # Finding #1 of the review of PR #12: a second interruption, during the recovery and before the
+  # rename in the worktree, keeps the plan of the journal; the same command then completes it.
+  def test_t21_a_second_interruption_during_the_recovery_keeps_the_journal
+    synchronized("memory/a.md" => "a\n")
+    id, merged = interrupted
+
+    assert_nil resolve_with_patch(KILL_BEFORE_FIRST_WRITE, "memory/a.md", "--apply", merged).first
+    assert_equal ["merged\n", "memory/a.md, worktree\n"], [read(@main, "memory/a.md"), read(@tree, "memory/a.md")]
+    assert_path_exists journal(id)
+    assert_equal [20, "wt: #{interruption(id)}\n"], sync.values_at(0, 2)
+
+    code, out, err = resolve("memory/a.md", "--apply", merged)
+
+    assert_equal [0, ""], [code, err], out
+    assert_equal resolved_line("memory/a.md", id, "--apply"), out.lines(chomp: true).first
+    assert_equal ["merged\n"] * 2, [read(@main, "memory/a.md"), read(@tree, "memory/a.md")]
+    assert_equal [[], []], [@main, @tree].map { Dir.children(File.join(it, "memory")).grep(TEMPORARY) }
+    refute_path_exists journal(id)
+  end
+
+  # Finding #7 of the review of PR #12 (A8): a journal with nothing written does not hold the
+  # command: another action runs anew.
+  def test_t21_another_action_after_an_interruption_before_the_first_write
+    synchronized("memory/a.md" => "a\n")
+    id = conflicting("memory/a.md")
+    manual("memory/a.md")
+
+    assert_nil resolve_with_patch(KILL_BEFORE_FIRST_WRITE, "memory/a.md", "--root").first
+    assert_path_exists journal(id)
+
+    code, out, err = resolve("memory/a.md", "--local")
+
+    assert_equal [0, ""], [code, err], out
+    assert_equal resolved_line("memory/a.md", id, "--local"), out.lines(chomp: true).first
+    assert_equal ["memory/a.md, worktree\n"] * 2, [read(@main, "memory/a.md"), read(@tree, "memory/a.md")]
+    assert_equal [[], []], [@main, @tree].map { Dir.children(File.join(it, "memory")).grep(TEMPORARY) }
+    refute_path_exists journal(id)
+  end
+
   # The decision of the user of 2026-12-18 (A9): a journal of a pair without a usable worktree stops
   # nothing, since nothing could complete it.
   def test_t21_the_journal_of_a_pair_without_a_usable_worktree_stops_nothing

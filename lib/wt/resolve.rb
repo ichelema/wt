@@ -436,10 +436,10 @@ module Wt
     end
 
     # The directories above the file and a temporary file with the new version, next to the file.
-    def prepare(entry, journal)
+    def prepare(entry, journal, sides = writes(journal))
       target = journal["target"]
       content = File.binread(kept!(entry, "version to write", target)) unless target["type"] == "missing"
-      writes(journal).each do |side|
+      sides.each do |side|
         data = journal.dig("sides", side)
         directories(root(side), entry.path)
         data["directories"].each { make_directory(side, Pairs.decode(it)) }
@@ -523,13 +523,13 @@ module Wt
     # third state is kept in the registry and left as it is.
     def recover(entry, journal)
       valid_journal!(entry, journal)
-      raise Error, Resolve.interrupted_message(@repository, entry, journal) unless same_action?(journal)
-
       phases = SIDES.to_h { [it, phase(journal.dig("sides", it), @registry.state(root(it), entry.path))] }
       if writes(journal).all? { phases[it] == :before }
         discard(entry, journal)
         return resolve(reread(entry))
       end
+      raise Error, Resolve.interrupted_message(@repository, entry, journal) unless same_action?(journal)
+
       third = SIDES.find { phases[it] == :other }
       third_state!(entry, journal, third) if third
 
@@ -565,22 +565,23 @@ module Wt
                    "then run '#{Resolve.repeat_command(@repository, entry, journal)}' again"
     end
 
-    # Writes the sides that are still the version before, with new temporary files.
+    # Writes the sides that are still the version before, with new temporary files. The journal keeps
+    # the plan of the first command ("write"): a second interruption leaves the same state to complete.
     def complete(entry, journal, phases)
+      pending = writes(journal).select { phases[it] == :before }
+      missing = journal.dig("target", "type") == "missing"
       sides = journal["sides"].to_h do |side, data|
         remove_temporary(entry, side, data["temporary"])
-        write = data["write"] && phases[side] == :before
-        missing = journal.dig("target", "type") == "missing"
+        write = pending.include?(side)
         directories = (write && !missing) ? directories(root(side), entry.path) : []
-        [side, data.merge("write" => write, "temporary" => (temporary if write && !missing),
-          "directories" => directories.map { Pairs.encode(it) })]
+        [side, data.merge("temporary" => (temporary if write && !missing), "directories" => directories.map { Pairs.encode(it) })]
       end
       journal = journal.merge("sides" => sides)
       @registry.write_journal(entry.id, journal)
       begin
-        prepare(entry, journal)
+        prepare(entry, journal, pending)
         Runner.holding_signals do
-          writes(journal).each { replace(entry, journal, it) }
+          pending.each { replace(entry, journal, it) }
           @registry.remove_journal(entry.id)
         end
       rescue Changed, Error, SystemCallError => e
