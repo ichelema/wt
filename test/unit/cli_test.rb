@@ -108,6 +108,9 @@ class CLITest < Minitest::Test
     assert_equal [0, ""], [code, err]
     assert_includes out, "Usage: wt hooks install [--local]\n"
     assert_includes out, "--local"
+    # The settings file stays as it is, but --local may still add its line of info/exclude.
+    assert_includes out, "every other setting and hook, and leaves the settings file as it is when the hooks are already\n"
+    assert_includes out, "there; with --local it still adds the line of .git/info/exclude when it is missing.\n"
     assert_includes out, "Known limits: a session started in a linked worktree may not read the file of --local; nothing\n"
     assert_includes out, "'wt hook stop', the Stop hook reports a failure at the end of every turn.\n"
     assert_equal [0, out, ""], wt("hooks", "--help")
