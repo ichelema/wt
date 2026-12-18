@@ -17,9 +17,9 @@ module Wt
   class Resolve
     # +action+ is nil (show), :manual, :apply, :root or :local; +interrupted+ the command that completes
     # an interrupted resolution. +copies+ holds the working copies of --manual by version, +links+ the targets of the
-    # sides that are links. +sync+ is the report of the synchronization of every pair after the writes,
+    # sides that are links. +syncs+ are the reports of the synchronization of the pair, then of every pair, after the writes;
     # +closed+ whether the entry is resolved after it (nil when nothing was written).
-    Report = Data.define(:main, :entry, :action, :interrupted, :copies, :links, :notes, :sync, :closed, :code, :message)
+    Report = Data.define(:main, :entry, :action, :interrupted, :copies, :links, :notes, :syncs, :closed, :code, :message)
 
     ACTIONS = %w[apply root local].freeze
     SIDES = %w[hub worktree].freeze
@@ -164,8 +164,8 @@ module Wt
       fresh
     end
 
-    def report(entry, interrupted: nil, copies: {}, links: {}, notes: [], sync: nil, closed: nil, code: EXIT_OK, message: nil)
-      Report.new(main:, entry:, action: @action, interrupted:, copies:, links:, notes:, sync:, closed:, code:, message:)
+    def report(entry, interrupted: nil, copies: {}, links: {}, notes: [], syncs: [], closed: nil, code: EXIT_OK, message: nil)
+      Report.new(main:, entry:, action: @action, interrupted:, copies:, links:, notes:, syncs:, closed:, code:, message:)
     end
 
     # Whether both replicas are the versions of the last snapshot of +entry+.
@@ -629,12 +629,12 @@ module Wt
       rescue Error => e
         errors << e
       end
-      codes = reports.map(&:code) + errors.map(&:exit_code)
-      code = codes.max_by { RANK.index(it) || RANK.size }
+      # The code and the message of the worst run; both reports stay, with what each run did.
+      runs = reports.map { [it.code, it.message] } + errors.map { [it.exit_code, it.message] }
+      code, message = runs.max_by { |run, _| RANK.index(run) || RANK.size }
       fresh = @registry.entry(entry.id)
       fresh = entry if fresh.is_a?(ConflictRegistry::Invalid)
-      message = errors.first&.message || reports.rfind { it.code != EXIT_OK }&.message
-      report(fresh, sync: reports.last, closed: fresh.status == "resolved", code:, message:)
+      report(fresh, syncs: reports, closed: fresh.status == "resolved", code:, message:)
     end
   end
 end

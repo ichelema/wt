@@ -30,11 +30,11 @@ module Wt
                    opened: entry.opened, status: entry.status, snapshots: entry.snapshots.size, analyzed: entry.analyzed,
                    snapshot: entry.snapshots.last},
         interrupted: report.interrupted, copies: report.copies, links: report.links, notes: report.notes,
-        actions: actions(report), closed: report.closed, sync: report.sync && SyncReport.json(report.sync)
+        actions: actions(report), closed: report.closed, syncs: report.syncs.map { SyncReport.json(it) }
       }
     end
 
-    # An action wrote the replicas: whether the entry is closed, then the synchronization.
+    # An action wrote the replicas: whether the entry is closed, then the two synchronizations.
     def self.written?(report) = !report.closed.nil?
 
     def self.written_lines(report, name)
@@ -45,7 +45,7 @@ module Wt
       else
         "[OPEN] #{name}: #{entry.path} (#{entry.id}): written with #{option}; the conflict is still open"
       end
-      [line, *(report.sync ? SyncReport.lines(report.sync, quiet: false) : [])]
+      [line, *report.syncs.flat_map { SyncReport.lines(it, quiet: false) }]
     end
 
     def self.state_lines(entry)

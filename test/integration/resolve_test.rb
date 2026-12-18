@@ -448,7 +448,7 @@ class ResolveTest < Minitest::Test
 
     assert_equal [0, ""], [code, err]
     assert_equal [resolved_line("memory/a.md", id, "--apply"), "[OK] #{@tree}: synchronization complete",
-      "All replicas hold the same files after 1 pass"], out.lines(chomp: true)
+      "[OK] #{@tree}: synchronization complete", "All replicas hold the same files after 1 pass"], out.lines(chomp: true)
     assert_equal [["merged\n", 0o640]] * 2, [@main, @tree].map { [read(it, "memory/a.md"), mode(it, "memory/a.md")] }
     data = entry_data(id)
 
@@ -976,6 +976,22 @@ class ResolveTest < Minitest::Test
     refute_path_exists journal(id)
   end
 
+  # Finding #10 of the review of PR #12: what the synchronization of the pair did (a leftover moved
+  # out of the hub) stays in the output, before the synchronization of every pair.
+  def test_the_output_keeps_both_synchronizations
+    synchronized("memory/a.md" => "a\n")
+    id = conflicting("memory/a.md")
+    manual("memory/a.md")
+    write_file(@main, "memory/.unison.merge1-b.md", "left\n")
+
+    code, out, err = resolve("memory/a.md", "--apply", merged_file("merged\n"))
+
+    assert_equal [0, ""], [code, err], out
+    assert_equal resolved_line("memory/a.md", id, "--apply"), out.lines(chomp: true).first
+    assert_includes out, "[LEFTOVER] #{@main}: memory/.unison.merge1-b.md moved to "
+    refute_path_exists File.join(@main, "memory/.unison.merge1-b.md")
+  end
+
   # Finding #4 of the review of PR #12: a side already written that changes while the recovery
   # prepares the other one stops the recovery; the journal stays and nothing more is written.
   def test_t21_a_written_side_changed_during_the_recovery_keeps_the_journal
@@ -1123,13 +1139,13 @@ class ResolveTest < Minitest::Test
 
     assert_equal [0, "", 1], [code, err, out.lines.size]
     assert_equal({"ok" => true, "code" => 0, "message" => nil, "action" => nil, "conflict" => conflict, "interrupted" => nil,
-                  "copies" => {}, "links" => {}, "notes" => [], "actions" => every, "closed" => nil, "sync" => nil}, JSON.parse(out))
+                  "copies" => {}, "links" => {}, "notes" => [], "actions" => every, "closed" => nil, "syncs" => []}, JSON.parse(out))
 
     code, out, err = resolve("memory/a.md", "--root", "--json")
     document = JSON.parse(out)
 
     assert_equal [10, ""], [code, err]
-    assert_equal [false, 10, "root", nil, nil], document.values_at("ok", "code", "action", "closed", "sync")
+    assert_equal [false, 10, "root", nil, []], document.values_at("ok", "code", "action", "closed", "syncs")
     assert_includes document["message"], "an action writes only the versions that 'wt resolve --manual' showed last"
 
     code, out, err = resolve("memory/a.md", "--manual", "--json")
@@ -1146,7 +1162,7 @@ class ResolveTest < Minitest::Test
     assert_equal [0, ""], [code, err]
     assert_equal [true, "apply", true, "resolved", [], nil],
       [*document.values_at("ok", "action", "closed"), document.dig("conflict", "status"), *document.values_at("actions", "message")]
-    assert_equal [true, true, true], document["sync"].values_at("ok", "all", "converged")
+    assert_equal [[true, false, nil], [true, true, true]], document["syncs"].map { it.values_at("ok", "all", "converged") }
 
     assert_equal [20, {"ok" => false, "code" => 20, "message" => "the conflict of memory/a.md in #{@tree} is already resolved"}, ""],
       resolve("memory/a.md", "--json").then { [it[0], JSON.parse(it[1]), it[2]] }
