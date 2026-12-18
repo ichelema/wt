@@ -280,11 +280,16 @@ module Wt
           raise Error, "#{text(entry.path)} is a shared path: wt does not make it a symbolic link, which wt sync refuses"
         end
 
-        link = File.readlink(File.join(root(chosen).b, entry.path.b)).b
-        raise Changed unless Digest::SHA256.hexdigest(link) == state["sha256"]
-
-        state.slice("type", "mode", "sha256").merge("content" => link)
+        state.slice("type", "mode", "sha256").merge("content" => link_target(entry, chosen, state))
       end
+    end
+
+    # The target of the link of +side+, which must still be the one of +state+.
+    def link_target(entry, side, state)
+      link = File.readlink(File.join(root(side).b, entry.path.b)).b
+      raise Changed unless Digest::SHA256.hexdigest(link) == state["sha256"]
+
+      link
     end
 
     def writable!(entry, snapshot, sides)
@@ -389,11 +394,7 @@ module Wt
         before = data["before"]
         case before["type"]
         when "file" then side_file(entry, side, before)
-        when "symlink"
-          link = File.readlink(File.join(root(side).b, entry.path.b)).b
-          raise Changed unless Digest::SHA256.hexdigest(link) == before["sha256"]
-
-          @registry.keep_bytes(entry.id, link)
+        when "symlink" then @registry.keep_bytes(entry.id, link_target(entry, side, before))
         end
       end
     end
@@ -422,11 +423,16 @@ module Wt
       rescue Changed, Error, SystemCallError => e
         raise unless written
 
-        why = e.is_a?(Changed) ? "a replica changed while wt wrote it" : text(e.message)
-        raise Error, "#{why}; #{Resolve.interrupted_message(@repository, entry, journal)}"
+        raise interrupted(entry, journal, e)
       ensure
         discard(entry, journal) unless done || written
       end
+    end
+
+    # The error of a resolution that stopped after a write: the journal stays.
+    def interrupted(entry, journal, error)
+      why = error.is_a?(Changed) ? "a replica changed while wt wrote it" : text(error.message)
+      Error.new("#{why}; #{Resolve.interrupted_message(@repository, entry, journal)}")
     end
 
     # The directories above the file and a temporary file with the new version, next to the file.
@@ -481,16 +487,20 @@ module Wt
       end
     end
 
+    # Removes the temporary file +name+ of +side+, when it is a name that wt gives.
+    def remove_temporary(entry, side, name)
+      return unless name.is_a?(String) && name.match?(TEMPORARY)
+
+      file = File.join(root(side).b, File.dirname(entry.path.b), name)
+      File.unlink(file) if File.symlink?(file) || File.exist?(file)
+    end
+
     # Takes back what a resolution that wrote no replica left: its temporary files, the directories
     # it created when they are still empty, and the journal.
     def discard(entry, journal)
       writes(journal).each do |side|
         data = journal.dig("sides", side)
-        name = data["temporary"]
-        if name.is_a?(String) && name.match?(TEMPORARY)
-          file = File.join(root(side).b, File.dirname(entry.path.b), name)
-          File.unlink(file) if File.symlink?(file) || File.exist?(file)
-        end
+        remove_temporary(entry, side, data["temporary"])
         Array(data["directories"]).reverse_each do |encoded|
           relative = Pairs.decode(encoded).b
           next unless entry.path.b.start_with?("#{relative}/")
@@ -558,11 +568,7 @@ module Wt
     # Writes the sides that are still the version before, with new temporary files.
     def complete(entry, journal, phases)
       sides = journal["sides"].to_h do |side, data|
-        stale = data["temporary"]
-        if stale.is_a?(String) && stale.match?(TEMPORARY)
-          file = File.join(root(side).b, File.dirname(entry.path.b), stale)
-          File.unlink(file) if File.symlink?(file) || File.exist?(file)
-        end
+        remove_temporary(entry, side, data["temporary"])
         write = data["write"] && phases[side] == :before
         missing = journal.dig("target", "type") == "missing"
         directories = (write && !missing) ? directories(root(side), entry.path) : []
@@ -578,8 +584,7 @@ module Wt
           @registry.remove_journal(entry.id)
         end
       rescue Changed, Error, SystemCallError => e
-        why = e.is_a?(Changed) ? "a replica changed while wt wrote it" : text(e.message)
-        raise Error, "#{why}; #{Resolve.interrupted_message(@repository, entry, journal)}"
+        raise interrupted(entry, journal, e)
       end
       finish(entry)
     end
