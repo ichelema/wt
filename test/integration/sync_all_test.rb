@@ -674,6 +674,24 @@ class SyncAllTest < Minitest::Test
     assert_equal "b\n", File.read(File.join(second, "memory/b.md"))
   end
 
+  # A simulation runs Unison too: a worktree that lost .git after wt read the list of the worktrees
+  # gets no simulation, as it gets no run (finding 4 of the review of PR #16). The stand-in unison
+  # removes the .git of the second worktree after the simulation of the first one.
+  def test_a_simulation_does_not_run_on_a_worktree_that_lost_its_git
+    first, second = trees("w1", "w2")
+    synchronized_with_files(first, second)
+    id = pair_id(second)
+    env = unison_after(first, 1, [File.join("..", File.basename(second), ".git")])
+
+    code, out, err = wt("sync", "--all", "--dry-run", dir: @main, env:)
+
+    assert_equal 20, code, out
+    assert_equal "wt: synchronization failed\n", err
+    assert_includes out, "[ERROR] #{second}: pair #{id} (#{second}): the worktree is no longer one that Git can use " \
+                         "(it may be being removed); Unison did not start"
+    refute_path_exists File.join(second, ".git")
+  end
+
   private
 
   # The hub with memory/a.md, memory/b.md and handoff.md, registered and copied to +trees+.

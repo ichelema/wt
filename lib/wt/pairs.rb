@@ -258,13 +258,14 @@ module Wt
     # their fingerprint and the registry stay as they are, so the base does not move. It never runs
     # the merge helper. +merge+ is the folder of the run of the helper (MergeRun), or nil.
     def synchronize(pair, paths:, simulate: false, confirmbigdel: true, merge: nil)
+      # A worktree that Git is removing can still have .git when a pass starts, and lose it before
+      # the next run of Unison: Unison would propagate the files Git deleted as deletions of the
+      # worktree (ICH-738). Check before every run, a simulation included: it would show the files
+      # that Git deleted as changes to come (finding 4 of the review of PR #16).
+      check_worktree(pair)
       return simulation(pair, paths:, confirmbigdel:) if simulate
 
       check_archives(pair)
-      # A worktree that Git is removing can still have .git when a pass starts, and lose it before
-      # the next run of Unison: Unison would propagate the files Git deleted as deletions of the
-      # worktree (ICH-738). Check before every run.
-      check_worktree(pair)
       # Unison saves its archives also when a signal makes it stop with 3 (E25): a signal to wt waits
       # for the end of Unison and for the fingerprint of the archives it saved.
       log = File.join(pair.dir, "unison.log")
