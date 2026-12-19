@@ -41,6 +41,13 @@ controllale di nuovo prima di usarle in una decisione.
   un file, esce con 2. Elenca i file sotto il 100 % con le righe scoperte; report HTML in
   `coverage/index.html`. La suite in un solo processo resta
   `COVERAGE=1 mise exec -- bundle exec rake`; senza `COVERAGE` gira uguale, senza misura.
+- `gem build` firma la gem quando esiste `~/.gem/gem-private_key.pem` (c'è dal 2026-12-19) e chiede
+  la passphrase; senza terminale fallisce con `Could not parse PKey`. `GemInstallTest` e la ricetta
+  di `.claude/skills/verify/` costruiscono con una `HOME` temporanea (lotto 6c).
+- La sandbox dei test è `/tmp/wt-test<data>-<pid>-<rand>`: la sua lunghezza cambia con le cifre del
+  PID. Un test che conta i byte di un output con i percorsi (il taglio a 8.000 byte del report di
+  un hook) non deve stare a pochi byte dal limite: provalo con `TMPDIR` di lunghezze diverse (lotto
+  6c, `StopHookTest`).
 - `bundle install` toglie la piattaforma `ruby` dalla sezione `PLATFORMS` di `Gemfile.lock`
   (2026-12-13, aggiungendo le gem di RuboCop e SimpleCov): rimettila con
   `mise exec -- bundle lock --add-platform ruby --local`.
@@ -222,6 +229,9 @@ controllale di nuovo prima di usarle in una decisione.
   reviewer GPT ha lavorato 5 minuti, poi le sue 12 risposte sono state questo errore, e due
   `SendMessage` non sono serviti. Quando un agente `litellm-bridge` finisce senza report, cerca
   `usage_limit_reached` nel file `<output-file>` della notifica prima di mandargli un messaggio.
+- DeepSeek Flash via LiteLLM ha solo i livelli di effort `low`, `high` e `max`:
+  `review-models.mjs` rifiuta `model=deepseek-xhigh` (2026-12-19). Il reviewer del lotto 6c è stato
+  `model=deepseek-max verify=sonnet-high`.
 - `git worktree remove` si ferma con «Nome del file troppo lungo» quando il worktree contiene un
   percorso oltre `PATH_MAX`: il 2026-12-15 il reviewer della PR #10 ne ha creato uno in
   `.review-tmp/`. Git toglie comunque il worktree dal suo elenco, e la cartella rimasta si cancella
