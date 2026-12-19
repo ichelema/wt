@@ -14,7 +14,7 @@ module Wt
     # or nil; +live+ is the simulation (Sync::PairReport), nil when a refusal stopped it.
     Entry = Data.define(:worktree, :id, :last, :live)
 
-    # A registered pair without its worktree (removed, prunable or created again on the same path),
+    # A registered pair without its worktree (removed, prunable, moved or created again on the same path),
     # or a worktree that Git lists but that cannot be used, with no pair (+id+ nil). +orphan+: Git no
     # longer lists the worktree, so the next command that writes deletes the pair (WT_PLAN.md, section 8).
     Missing = Data.define(:worktree, :id, :last, :orphan)

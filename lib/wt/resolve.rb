@@ -145,7 +145,7 @@ module Wt
     # An open entry whose pair has no usable worktree, which no action can resolve.
     def gone(entry)
       "the conflict of #{text(@file)} (#{entry.id}) belongs to pair #{entry.pair}, which has no usable " \
-        "worktree (removed, prunable or created again)"
+        "worktree (removed, prunable, moved or created again)"
     end
 
     def pair_of(entry)

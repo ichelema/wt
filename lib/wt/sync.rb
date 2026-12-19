@@ -177,7 +177,12 @@ module Wt
         record_refusal(worktree, e)
         raise
       end
-      target = resolve(worktree, manifests)
+      target = begin
+        resolve(worktree, manifests)
+      rescue Pairs::RecoveryNeeded => e
+        # The [ERROR] line of the worktree, as for a pair in recovery and as `wt sync --all` reports it.
+        return finish(pairs: [unreadable_report(worktree, e.message)], unregistered: [], skipped: [])
+      end
       return finish(pairs: [], unregistered: [target], skipped: []) if target.is_a?(Unregistered)
 
       report = target.is_a?(PairReport) ? target : sync_pair(*target.first(2))
@@ -403,10 +408,13 @@ module Wt
     # registered only when every shared file it holds is in the hub as it is (D14); otherwise it
     # comes back as Unregistered and is not touched. A pair that never saved archives (registered,
     # then stopped before its first run) has no base either: it gets the same check. A simulation
-    # registers nothing: it comes back as the PairReport of what the registration would copy.
+    # registers nothing: it comes back as the PairReport of what the registration would copy. A
+    # worktree with a marker but no pair had a base: D14 never registers it (Pairs#check_instance).
     def resolve(worktree, manifests)
       pair = @pairs.find(worktree)
       return [pair, false, false] if pair && @pairs.synchronized?(pair)
+
+      @pairs.check_instance(worktree) unless pair
 
       paths, permissions = divergences(worktree, manifests.fetch(main), manifests.fetch(worktree))
       if paths.any? || permissions.any?

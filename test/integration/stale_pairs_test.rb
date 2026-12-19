@@ -83,7 +83,7 @@ class StalePairsTest < Minitest::Test
   def deleted_line(tree, id, reason = ORPHAN) = "[DELETED] #{tree}: pair #{id} deleted (#{reason})"
 
   def missing_line(tree, id, last, deletes: true)
-    "[MISSING] #{tree}: pair #{id} has no usable worktree (removed, prunable or created again); #{last}" \
+    "[MISSING] #{tree}: pair #{id} has no usable worktree (removed, prunable, moved or created again); #{last}" \
       "#{"; the next wt sync deletes it" if deletes}"
   end
 
@@ -130,7 +130,7 @@ class StalePairsTest < Minitest::Test
 
     assert_equal [0, ""], [code, err]
     assert_equal ["[MISSING] #{gone}: memory/a.md (merge conflict): pair #{id} has no usable worktree " \
-                  "(removed, prunable or created again)", "  id: #{entry}"], out.lines(chomp: true).first(2)
+                  "(removed, prunable, moved or created again)", "  id: #{entry}"], out.lines(chomp: true).first(2)
 
     code, out, err = wt("status", dir: @main)
 
@@ -294,32 +294,35 @@ class StalePairsTest < Minitest::Test
 
   # The directory above a worktree moved, with a symbolic link left at its old place: Git still lists
   # the path of the registry and the worktree works through the link, while its real path is new.
-  # The path as Git prints it decides: the pair is not an orphan.
-  def test_a_worktree_that_git_lists_through_a_link_is_not_an_orphan
+  # The path as Git prints it decides: the pair is not an orphan. Unison would find no archive for
+  # the new real path (E51): the worktree stays in recovery until `wt attach` (ICH-732).
+  def test_a_worktree_that_git_lists_through_a_link_stays_in_recovery
     FileUtils.mkdir_p(File.join(sandbox, "parent"))
     tree = add_worktree(@main, File.join(sandbox, "parent", "tree"), "--detach")
     synchronized
     id = pair_id(tree)
     File.rename(File.join(sandbox, "parent"), File.join(sandbox, "moved parent"))
     File.symlink(File.join(sandbox, "moved parent"), File.join(sandbox, "parent"))
+    real = File.join(sandbox, "moved parent", "tree")
 
     assert_includes git(@main, "worktree", "list", "--porcelain"), "worktree #{tree}\n"
 
     code, out, = wt("status", dir: @main)
 
-    assert_equal 0, code, out
+    assert_equal 20, code, out
     refute_includes out, "the next wt sync deletes it"
     code, out, = wt("sync", "--all", dir: @main)
 
-    assert_equal 0, code, out
+    assert_equal 20, code, out
+    assert_includes out, moved_line(id, tree, real)
     refute_includes out, deleted_line(tree, id)
     assert_includes pair_dirs, id
   end
 
-  # The same link, then the directory behind it disappears (a disk that is not mounted): Git lists the
-  # path of the link as prunable, the registry holds the real path of the new generation. The marker
-  # of the worktree still names that pair: it is not an orphan, and it is there when the directory
-  # comes back (finding #4 of the review of PR #7).
+  # The same link, then `wt attach` and the directory behind it disappears (a disk that is not
+  # mounted): Git lists the path of the link as prunable, the registry holds the real path of the new
+  # generation. The marker of the worktree still names that pair: it is not an orphan, and it is
+  # there when the directory comes back (finding #4 of the review of PR #7).
   def test_a_prunable_worktree_behind_a_changed_link_keeps_its_pair
     disk = File.join(sandbox, "disk1")
     FileUtils.mkdir_p(disk)
@@ -328,7 +331,7 @@ class StalePairsTest < Minitest::Test
     File.rename(disk, File.join(sandbox, "disk2"))
     File.symlink(File.join(sandbox, "disk2"), disk)
 
-    assert_equal 0, wt("sync", "--all", dir: @main).first
+    assert_equal 0, wt("attach", tree, dir: @main).first
     id = pair_id(tree)
     File.rename(File.join(sandbox, "disk2"), File.join(sandbox, "unmounted"))
 
@@ -349,29 +352,110 @@ class StalePairsTest < Minitest::Test
     assert_equal id, pair_id(tree)
   end
 
-  # `git worktree move`: the pair of the old path is an orphan; the worktree at the new path is a
-  # worktree without a pair, which `wt sync --all` registers (D14) without changing its files.
-  def test_a_worktree_moved_by_git_loses_the_pair_of_its_old_path
+  # The error line of a worktree at +moved+ whose marker names pair +id+, registered at +old+.
+  def moved_line(id, old, moved) = "[ERROR] #{moved}: pair #{id} (#{old}): its worktree moved to #{moved} since the last synchronization"
+
+  # `git worktree move`: the marker of the worktree at the new path names the pair of the old path.
+  # That pair is no orphan, and the worktree is no new one for D14: it stays in recovery, with its
+  # files as they are, until `wt attach` (ICH-732; decisions of the user of 2026-12-19).
+  def test_a_worktree_moved_by_git_keeps_the_pair_of_its_old_path
     tree = trees("tree").first
     synchronized
-    write_file(@main, "memory/b.md", "b\n")
-
-    assert_equal 0, wt("sync", "--all", dir: @main).first
     old = pair_id(tree)
     moved = File.join(sandbox, "moved")
     git(@main, "worktree", "move", tree, moved)
     files = snapshot(File.join(moved, "memory"))
 
-    code, out, err = wt("sync", "--all", dir: @main)
+    code, out, = wt("status", dir: @main)
 
-    assert_equal [0, ""], [code, err]
-    id = pair_id(moved)
+    assert_equal 20, code, out
+    assert_includes out, "[MISSING] #{tree}: pair #{old} has no usable worktree (removed, prunable, moved or created again); "
+    refute_includes out, "the next wt sync deletes it"
+    2.times do
+      code, out, = wt("sync", "--all", dir: @main)
 
-    refute_equal old, id
-    assert_equal [deleted_line(tree, old), "[REGISTERED] #{moved}: new pair #{id}", "[OK] #{moved}: synchronization complete",
-      "All replicas hold the same files after 1 pass"], out.lines(chomp: true)
-    assert_equal [[id], [id], [id]], [registered_ids, pair_dirs, results.keys]
+      assert_equal 20, code, out
+      assert_includes out, moved_line(old, tree, moved)
+      refute_includes out, "[DELETED]"
+      assert_equal [[old], [old]], [registered_ids, pair_dirs]
+    end
     assert_equal files, snapshot(File.join(moved, "memory"))
+  end
+
+  # ICH-732: a new worktree on the old path of a moved one gets a new generation (D14), which takes
+  # the entry of the old path; the directory of the old pair stays, since the marker of the moved
+  # worktree names it. That worktree stays in recovery until `wt attach` deletes it.
+  def test_a_new_worktree_on_the_old_path_keeps_the_pair_of_the_moved_one
+    tree = trees("tree").first
+    synchronized
+    old = pair_id(tree)
+    write_file(tree, "memory/a.md", "a, not synchronized\n")
+    moved = File.join(sandbox, "moved")
+    git(@main, "worktree", "move", tree, moved)
+    add_worktree(@main, tree, "--detach")
+
+    code, out, = wt("sync", "--all", dir: @main)
+
+    assert_equal 20, code, out
+    new = pair_id(tree)
+
+    assert_includes out, "[REGISTERED] #{tree}: new pair #{new}\n"
+    # wt sync --all checks every worktree before it registers any.
+    assert_includes out, moved_line(old, tree, moved)
+    refute_includes out, "[DELETED]"
+    assert_equal [[new], [new, old].sort], [registered_ids, pair_dirs]
+    assert_equal "a, not synchronized\n", File.read(File.join(moved, "memory/a.md"))
+    code, out, = wt("sync", "--all", dir: @main)
+
+    assert_equal 20, code, out
+    assert_includes out, "[ERROR] #{moved}: the marker of the worktree names pair #{old}, which the registry does not hold"
+    assert_equal [new, old].sort, pair_dirs
+
+    code, out, = wt("attach", moved, dir: @main)
+
+    assert_equal 10, code, out
+    assert_equal deleted_line(moved, old, "replaced by a new registration"), out.lines(chomp: true).first
+    refute_includes pair_dirs, old
+  end
+
+  # ICH-732: a marker copied from another worktree names a pair that is not the one of its path.
+  # `wt attach` gives the worktree a new generation, but never deletes the pair that the marker of
+  # the other worktree still names (WT_PLAN.md, section 8, «Rimozione» point 5).
+  def test_attach_never_deletes_the_pair_of_another_worktree
+    first, second = trees("first", "second")
+    synchronized
+    ids = [first, second].map { pair_id(it) }
+    File.write(marker(second), "#{ids[0]}\n")
+
+    code, out, = wt("sync", "--all", dir: @main)
+
+    assert_equal 20, code, out
+    assert_includes out, moved_line(ids[0], first, second)
+    code, out, = wt("attach", second, dir: @main)
+
+    assert_equal 0, code, out
+    assert_equal deleted_line(second, ids[1], "replaced by a new registration"), out.lines(chomp: true).first
+    refute_includes out, "pair #{ids[0]} deleted"
+    assert_equal [0, "[OK] #{first}: synchronization complete\n", ""], wt("sync", dir: first)
+    assert_equal [ids[0], pair_id(second)].sort, pair_dirs
+  end
+
+  # The hostile environment of CLAUDE.md: a worktree nested in a moved one. Git lists the inner one at
+  # its old path, as prunable; the outer one stays in recovery, and neither pair is deleted.
+  def test_a_worktree_nested_in_a_moved_one_keeps_both_pairs
+    outer = trees("outer").first
+    inner = add_worktree(@main, File.join(outer, "inner"), "--detach")
+    synchronized
+    ids = [outer, inner].map { pair_id(it) }
+    moved = File.join(sandbox, "moved")
+    git(@main, "worktree", "move", outer, moved)
+
+    code, out, = wt("sync", "--all", dir: @main)
+
+    assert_equal 20, code, out
+    assert_includes out, moved_line(ids[0], outer, moved)
+    refute_includes out, "[DELETED]"
+    assert_equal ids.sort, pair_dirs
   end
 
   # A directory that no entry names is deleted only under the name of an id.
@@ -427,28 +511,37 @@ class StalePairsTest < Minitest::Test
   end
 
   # Without the registry every directory would have no entry: the markers name them (decision of
-  # the user of 2026-12-14).
-  def test_a_lost_registry_deletes_no_directory_that_a_marker_names
+  # the user of 2026-12-14). A worktree with a marker had a base, so D14 registers none of them: every
+  # one stays in recovery until `wt attach`, also when the directory that its marker names is gone
+  # too (ICH-732; decision of the user of 2026-12-19). A deletion not yet synchronized stays deleted.
+  def test_a_lost_registry_keeps_every_worktree_with_a_marker_in_recovery
     first, second = trees("first", "second")
     synchronized
     ids = [first, second].map { pair_id(it) }
+    File.delete(File.join(first, "memory/a.md"))
     File.delete(registry_path)
+    FileUtils.rm_r(File.join(pairs_dir, ids[1]))
 
-    code, out, err = wt("sync", "--all", dir: @main)
+    2.times do
+      code, out, err = wt("sync", "--all", dir: @main)
 
-    assert_equal [0, ""], [code, err], out
-    refute_includes out, "[DELETED]"
-    ids.each { assert File.directory?(File.join(pairs_dir, it)), it }
+      assert_equal [20, "wt: synchronization failed\n"], [code, err]
+      [first, second].zip(ids).each do |tree, id|
+        assert_includes out, "[ERROR] #{tree}: the marker of the worktree names pair #{id}, which the registry does not hold; " \
+                             "recovery needed, nothing was synchronized; 'wt attach #{tree}' starts a new base"
+      end
+      refute_includes out, "[DELETED]"
+      assert_equal [[], [ids[0]]], [registered_ids, pair_dirs]
+      refute_path_exists File.join(first, "memory/a.md")
+    end
+    assert_equal 20, wt("status", dir: @main).first
 
-    # The sync registered both worktrees again (D14) and rewrote their markers: the protection lasts
-    # until then, and the next command deletes the old directories (decision of the user of
-    # 2026-12-14, finding #2 of the review of PR #7).
-    code, out, err = wt("sync", "--all", dir: @main)
+    code, out, = wt("attach", first, dir: @main)
 
-    assert_equal [0, ""], [code, err], out
-    assert_equal ids.sort.map { "[DELETED] pairs/#{it}: state directory that no pair names deleted" },
-      out.lines(chomp: true).grep(/\A\[DELETED\]/).sort
-    assert_equal [pair_id(first), pair_id(second)].sort, pair_dirs
+    assert_equal 0, code, out
+    assert_equal deleted_line(first, ids[0], "replaced by a new registration"), out.lines(chomp: true).first
+    assert_equal [[pair_id(first)], [pair_id(first)]], [registered_ids, pair_dirs]
+    assert_equal "a\n", File.read(File.join(first, "memory/a.md")), "the union of wt attach brings it back"
   end
 
   # A marker that wt cannot read may name any directory: none is deleted, and the error is of the

@@ -39,10 +39,11 @@ module Wt
 
     # The first synchronization of a new pair is a union (WT_PLAN.md, sections 7 and 8).
     ATTACH_NOTE = ["<path> is a linked worktree of the repository of the current directory; without it, the",
-      "worktree of the current directory. A worktree without a pair, created again on the same path or",
-      "whose pair needs recovery gets a new pair, and its first synchronization is a union: a file on",
-      "one side only is copied, a file that differs stays as it is and is a conflict, nothing is",
-      "deleted. A registered pair is synchronized as 'wt sync' does. In the main worktree it does nothing."].freeze
+      "worktree of the current directory. A worktree without a pair, created again on the same path,",
+      "moved, or whose pair needs recovery gets a new pair, and its first synchronization is a union:",
+      "a file on one side only is copied, a file that differs stays as it is and is a conflict, nothing",
+      "is deleted. A registered pair is synchronized as 'wt sync' does.",
+      "In the main worktree it does nothing."].freeze
 
     # The removal is safe only for the shared files that wt synchronizes (WT_PLAN.md, section 8).
     REMOVE_NOTE = ["<path> is a linked worktree of the repository of the current directory. wt synchronizes its",

@@ -621,7 +621,7 @@ class ConflictsTest < Minitest::Test
     id = conflicting("memory/a.md")
     pair = pair_id
     git(@main, "worktree", "remove", "--force", @tree)
-    missing = ["[MISSING] #{@tree}: memory/a.md (#{MERGE}): pair #{pair} has no usable worktree (removed, prunable or created again)",
+    missing = ["[MISSING] #{@tree}: memory/a.md (#{MERGE}): pair #{pair} has no usable worktree (removed, prunable, moved or created again)",
       "  id: #{id}", "  opened: #{entry("memory/a.md")["opened"]}"]
 
     assert_equal [0, "#{missing.join("\n")}\n", ""], conflicts("--worktree", @tree, dir: @main)

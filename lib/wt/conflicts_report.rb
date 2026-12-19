@@ -11,7 +11,7 @@ module Wt
         name = SyncReport.short_name(report, entry.worktree)
         lines << if row.missing
           "[MISSING] #{name}: #{entry.path} (#{entry.kind}): pair #{entry.pair} has no usable worktree " \
-            "(removed, prunable or created again)"
+            "(removed, prunable, moved or created again)"
         else
           "[CONFLICT] #{name}: #{entry.path} (#{entry.kind})"
         end
