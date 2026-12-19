@@ -38,7 +38,10 @@ module Wt
         end,
         unregistered: report.unregistered.map { unregistered_json(it) },
         skipped: report.skipped.map { {worktree: it, reason: "missing or prunable worktree"} },
-        deleted: report.deleted.map { {worktree: it.worktree, id: it.id, reason: it.reason, error: it.error} },
+        deleted: report.deleted.map do |entry|
+          {worktree: entry.worktree, id: entry.id, reason: entry.reason, error: entry.error,
+           kept: entry.kept.map { |path| {path:, copy: entry.copy(path)} }}
+        end,
         orphans: report.orphans.map { {worktree: it.worktree, id: it.id} },
         leftovers: leftovers_json(report.leftovers)
       }
@@ -71,17 +74,29 @@ module Wt
                        "removed" => "its worktree was removed"}.freeze
 
     # The state of the pairs that the command deleted (WT_PLAN.md, section 8). A deletion that failed
-    # is an error, which --quiet keeps.
+    # is an error, which --quiet keeps. After a deletion, the copies kept for the files that the last
+    # run of its pair deleted in the hub (ICH-738, A3).
     def self.deleted_lines(report, deleted, quiet)
-      deleted.filter_map do |entry|
+      deleted.flat_map do |entry|
         name = entry.worktree ? short_name(report, entry.worktree) : "pairs/#{entry.id}"
-        if entry.error then "[ERROR] #{name}: #{entry.error}"
+        line = if entry.error then "[ERROR] #{name}: #{entry.error}"
         elsif quiet then nil
         elsif entry.worktree then "[DELETED] #{name}: pair #{entry.id} deleted (#{DELETED_REASONS.fetch(entry.reason)})"
         else "[DELETED] #{name}: state directory that no pair names deleted"
         end
+        kept = quiet ? [] : kept_lines(name, entry)
+        line ? [line, *kept] : kept
       end
     end
+
+    def self.kept_lines(name, entry)
+      name = name.dup.force_encoding(Encoding::UTF_8)
+      entry.kept.map do |path|
+        "[KEPT] #{name}: #{path}: deleted in the hub by the last run of its pair; copy in #{entry.copy(path)}"
+      end
+    end
+
+    private_class_method :kept_lines
 
     # +report+ answers main and dry_run.
     def self.pair_lines(report, pair, quiet)

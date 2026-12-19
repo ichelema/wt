@@ -3,7 +3,9 @@
 # Claude Code `wt hook session-start` and `wt hook pre-tool-use`, `wt hooks install [--local]` and the
 # hook checks of `wt doctor`. Batch 6b (ICH-779): `wt hook stop`. Batch 6c (ICH-732, ICH-723): a
 # moved worktree or a lost registry stays in recovery, and D14 compares the permissions with the
-# mask of Unison. Real Claude Code is not driven
+# mask of Unison. Batch 6d (ICH-738, ICH-790): copies kept when a pair goes without wt remove,
+# Unison not run again on a worktree that lost .git, wt remove over an inner worktree that Git lists
+# elsewhere. Real Claude Code is not driven
 # here: see section 9 of SKILL.md.
 # Usage: fase6.sh <temporary dir with bin/ and gh/> <dir of the ruby binary>
 # One line per proof; the full capture only on a mismatch. See section 9 of SKILL.md.
@@ -420,6 +422,139 @@ mkdir -p "$PS/memory/d"; echo a > "$PS/memory/d/a.md"; echo b > "$PS/memory/b.md
 expect "sticky davvero impostato nel worktree" test "$(stat -c %a "$PS/memory/d")" = 3755
 check "sticky diverso: 10 con wt attach" 10 "the permissions differ from the hub: memory/d" "$PR_" sync --all
 check "status con lo sticky diverso: 10" 10 "[UNREGISTERED] .claude/worktrees/s" "$PR_" status
+
+section "M. Copie conservate e ricontrollo prima di Unison (lotto 6d, ICH-738)"
+# A hub with handoff.md, memory/x.md and memory/b.md; wt init.
+keeprepo() { newrepo "$1"; mkdir -p "$1/memory"; echo handoff > "$1/handoff.md"; echo x > "$1/memory/x.md"; echo b > "$1/memory/b.md"; ( cd "$1" && wtenv wt init ) >/dev/null 2>&1; }
+K="$F/keep"; keeprepo "$K"; BADN=$'caf\xe9.md'; echo bad > "$K/memory/$BADN"; KEPT="$K/.git/unison/state/kept"
+nohook "$K" --detach "$F/k-a"
+check "k-a registrato" 0 "[REGISTERED] $REAL/f6/k-a: new pair" "$K" sync --all
+KID=$(cat "$K/.git/worktrees/k-a/wt-pair-id"); rm "$F/k-a/handoff.md" "$F/k-a/memory/x.md" "$F/k-a/memory/$BADN"
+check "tre cancellazioni propagate all'hub: 0" 0 "" "$K" sync --all
+expect "hub senza i tre file" sh -c 'test ! -e "$1/handoff.md" && test ! -e "$1/memory/x.md" && test ! -e "$1/memory/$2"' _ "$K" "$BADN"
+expect "annotazione scritta" test -s "$K/.git/unison/pairs/$KID/hub-deletions.json"
+check "sync --all senza cambi: 0" 0 "" "$K" sync --all
+expect "annotazione ancora presente dopo un sync vuoto (A1)" test -s "$K/.git/unison/pairs/$KID/hub-deletions.json"
+git -C "$K" worktree remove "$F/k-a"
+check "git worktree remove diretto, poi sync --all: 0 con [KEPT]" 0 "[KEPT] $REAL/f6/k-a: handoff.md: deleted in the hub by the last run of its pair; copy in $REAL/f6/keep/.git/unison/state/kept/$KID/handoff.md" "$K" sync --all
+expect "[DELETED] della coppia orfana" grep -qF "[DELETED] $REAL/f6/k-a: pair $KID deleted (its worktree is no longer listed by Git)" "$V/out"
+expect "tre righe [KEPT]" test "$(grep -c '^\[KEPT\]' "$V/out")" = 3
+expect "copia di handoff.md con il contenuto" test "$(cat "$KEPT/$KID/handoff.md")" = handoff
+expect "copia del nome non UTF-8" test -f "$KEPT/$KID/memory/$BADN"
+expect "pairs/<id> cancellata" test ! -e "$K/.git/unison/pairs/$KID"
+expect "hub invariato: handoff.md ancora assente" test ! -e "$K/handoff.md"
+check "sync --all di nuovo: 0" 0 "" "$K" sync --all
+expect "nessuna riga [KEPT] la seconda volta" sh -c "! grep -qF '[KEPT]' '$V/out'"
+
+# The same path used again: D14 registers it, the old generation is retired, and its copy is kept.
+# memory/keep.md keeps memory/ from being emptied, which confirmbigdel stops.
+echo keep > "$K/memory/keep.md"; nohook "$K" --detach "$F/k-b"
+check "k-b registrato" 0 "[REGISTERED]" "$K" sync --all
+KB=$(cat "$K/.git/worktrees/k-b/wt-pair-id"); rm "$F/k-b/memory/b.md"
+check "b.md cancellato nell'hub: 0" 0 "" "$K" sync --all
+git -C "$K" worktree remove "$F/k-b"; nohook "$K" --detach "$F/k-b"
+check "stesso percorso, sync --all --json: 0" 0 "" "$K" sync --all --json
+expect "sync --all --json: coppia retired con kept memory/b.md" "$RB/ruby" -rjson -e 'd = JSON.parse(File.read(ARGV[0]))["deleted"]; exit(d.any? { _1["reason"] == "retired" && _1["kept"].map { |k| k["path"] } == ["memory/b.md"] } ? 0 : 1)' "$V/out"
+expect "copia di b.md conservata" test "$(cat "$KEPT/$KB/memory/b.md")" = b
+
+# wt remove has checked the worktree against the hub: no copy.
+echo c > "$K/memory/c.md"; nohook "$K" --detach "$F/k-c"
+check "k-c registrato" 0 "[REGISTERED]" "$K" sync --all
+KC=$(cat "$K/.git/worktrees/k-c/wt-pair-id"); rm "$F/k-c/memory/c.md"
+check "wt remove dopo una cancellazione: 0" 0 "[REMOVED]" "$K" remove "$F/k-c"
+expect "wt remove: nessuna riga [KEPT] e nessuna copia" sh -c "! grep -qF '[KEPT]' '$V/out' && test ! -e '$KEPT/$KC'"
+
+# A copy that cannot move: 20, the pair stays; then the next command completes.
+echo d > "$K/memory/d.md"; nohook "$K" --detach "$F/k-d"
+check "k-d registrato" 0 "[REGISTERED]" "$K" sync --all
+KD=$(cat "$K/.git/worktrees/k-d/wt-pair-id"); rm "$F/k-d/memory/d.md"
+check "d.md cancellato nell'hub: 0" 0 "" "$K" sync --all
+git -C "$K" worktree remove "$F/k-d"; chmod 500 "$KEPT"
+check "copia non spostabile: 20" 20 "cannot keep the copies of pair $KD" "$K" sync --all
+expect "coppia conservata" test -d "$K/.git/unison/pairs/$KD"
+chmod 700 "$KEPT"
+check "permessi ripristinati: 0 con [KEPT]" 0 "[KEPT] $REAL/f6/k-d: memory/d.md" "$K" sync --all
+
+# The real race (proof E52): git worktree remove slowed down by strace, wt sync --all in the window.
+if command -v strace >/dev/null; then
+  RC="$F/race"; keeprepo "$RC"; nohook "$RC" --detach "$F/r-a"
+  check "corsa: r-a registrato" 0 "[REGISTERED]" "$RC" sync --all
+  RID=$(cat "$RC/.git/worktrees/r-a/wt-pair-id")
+  strace -f -qq -o /dev/null -e trace=unlink,unlinkat,rmdir -e inject=unlink,unlinkat,rmdir:delay_enter=1500ms \
+    git -C "$RC" worktree remove "$F/r-a" >/dev/null 2>&1 &
+  GP=$!
+  for _ in $(seq 1 400); do { [ -e "$F/r-a/handoff.md" ] && [ -e "$F/r-a/memory/x.md" ] && [ -e "$F/r-a/memory/b.md" ]; } || break; sleep 0.02; done
+  expect "corsa: finestra con .git ancora presente" test -e "$F/r-a/.git"
+  ( cd "$RC" && wtenv wt sync --all ) >"$V/out" 2>"$V/err"; echo "info  corsa: sync --all nella finestra exit=$?"
+  wait $GP
+  check "corsa: sync --all dopo la rimozione: 0" 0 "" "$RC" sync --all
+  expect "corsa: ogni file sparito dall'hub ha la sua copia" sh -c 'for p in handoff.md memory/x.md memory/b.md; do test -e "$1/$p" || test -e "$1/.git/unison/state/kept/$2/$p" || exit 1; done' _ "$RC" "$RID"
+  echo "info  corsa: file assenti nell'hub: $(cd "$RC" && for p in handoff.md memory/x.md memory/b.md; do [ -e "$p" ] || printf '%s ' "$p"; done)"
+else
+  echo "info  strace manca: corsa vera non provata"
+fi
+
+# Unison must not run again on a worktree that lost .git: a stand-in unison removes .git and
+# memory/b.md of p5-a after its first run, which confirmbigdel stops (handoff.md deleted).
+P5="$F/p5"; keeprepo "$P5"; nohook "$P5" --detach "$F/p5-a"; nohook "$P5" --detach "$F/p5-b"
+check "p5: due worktree registrati" 0 "" "$P5" sync --all
+U="$F/ubin"; mkdir -p "$U"
+cat > "$U/unison" <<EOF
+#!/bin/sh
+/usr/bin/unison "\$@"; c=\$?
+case "\$*" in *"$REAL/f6/p5-a"*) if [ ! -e "$F/p5.flag" ]; then : > "$F/p5.flag"; rm -f "$F/p5-a/.git" "$F/p5-a/memory/b.md"; fi;; esac
+exit \$c
+EOF
+chmod +x "$U/unison"; rm "$F/p5-a/handoff.md"
+WTPATH="$U:$DEF" check "unison di nuovo dopo .git sparito: 20" 20 "Unison did not start" "$P5" sync --all
+expect "unison di appoggio usato" test -e "$F/p5.flag"
+expect "b.md resta nell'hub e in p5-b" sh -c "test -e '$P5/memory/b.md' && test -e '$F/p5-b/memory/b.md'"
+
+section "N. wt remove con un worktree interno che Git non elenca lì (lotto 6d, ICH-790)"
+# outer/inner registered; inner ignored by outer. A file only in inner, never synchronized.
+O="$F/nest"; keeprepo "$O"; printf '%s\n' /inner /nested /nwt /locked "/inn*" >> "$O/.git/info/exclude"
+nohook "$O" --detach "$F/o"; nohook "$O" --detach "$F/o/inner"
+check "nest: o e o/inner registrati" 0 "" "$O" sync --all
+echo new > "$F/o/inner/memory/new.md"
+git -C "$O" worktree move "$F/o" "$F/o2"
+check "dopo git worktree move: wt attach o2" 0 "" "$O" attach "$F/o2"
+check "wt remove o2: 20, inner dentro" 20 "the worktree $REAL/f6/o2/inner is inside it" "$O" remove "$F/o2"
+expect "o2 e inner/memory/new.md restano" sh -c "test -d '$F/o2' && test -e '$F/o2/inner/memory/new.md'"
+expect "nessuna sync: new.md non è nell'hub" test ! -e "$O/memory/new.md"
+check "remove --json: 20" 20 "" "$O" remove "$F/o2" --json
+expect "remove --json: JSON valido con removed false" "$RB/ruby" -rjson -e 'exit(JSON.parse(File.read(ARGV[0]))["removed"] == false ? 0 : 1)' "$V/out"
+WTX=(GIT_DIR="$O/.git"); check "GIT_DIR ereditata: 20" 20 "is inside it" "$O" remove "$F/o2"; WTX=()
+git -C "$O" worktree prune
+check "inner tolto da prune: 20, .git che non porta a nulla" 20 "which does not exist" "$O" remove "$F/o2"
+expect "dopo prune: inner resta" test -e "$F/o2/inner/memory/new.md"
+
+# Relative paths of Git, the outer worktree moved to another depth.
+RL="$F/rel"; keeprepo "$RL"; echo /inner >> "$RL/.git/info/exclude"
+nohook "$RL" --detach "$F/rl-o"; git -C "$RL" -c core.hooksPath=/dev/null -c worktree.useRelativePaths=true worktree add -q --detach "$F/rl-o/inner"
+expect "percorso relativo nel .git interno" grep -q '^gitdir: \.\.' "$F/rl-o/inner/.git"
+check "rel: registrati" 0 "" "$RL" sync --all
+mkdir -p "$F/deep"; git -C "$RL" worktree move "$F/rl-o" "$F/deep/rl-o2"
+check "rel: attach del percorso nuovo" 0 "" "$RL" attach "$F/deep/rl-o2"
+check "rel: remove a un'altra profondità: 20" 20 "which does not exist" "$RL" remove "$F/deep/rl-o2"
+expect "rel: inner resta" test -e "$F/deep/rl-o2/inner/.git"
+
+# A directory that wt cannot read; a nested repository with its own worktree, which does not block.
+nohook "$O" --detach "$F/u"; check "u registrato" 0 "" "$O" sync --all
+mkdir -p "$F/u/locked"; chmod 000 "$F/u/locked"
+check "cartella illeggibile: 20" 20 "wt cannot tell whether a worktree is inside it" "$O" remove "$F/u"
+chmod 700 "$F/u/locked"; expect "u resta" test -e "$F/u/.git"
+nohook "$O" --detach "$F/v"; check "v registrato" 0 "" "$O" sync --all
+newrepo "$F/v/nested"; git -C "$F/v/nested" worktree add -q --detach "$F/v/nwt"
+check "repository annidato con un suo worktree: remove 0" 0 "[REMOVED]" "$O" remove "$F/v"
+
+# Not UTF-8 and without locale: the inner name in bytes.
+H="$F/hos"; keeprepo "$H"; echo "/inn*" >> "$H/.git/info/exclude"; IN=$'inn\xe9r'
+nohook "$H" --detach "$F/ho"; nohook "$H" --detach "$F/ho/$IN"
+check "ostile: registrati" 0 "" "$H" sync --all
+git -C "$H" worktree move "$F/ho" "$F/ho2"
+check "ostile: attach" 0 "" "$H" attach "$F/ho2"
+check "ostile: remove con un interno non UTF-8: 20" 20 "is inside it" "$H" remove "$F/ho2"
+expect "ostile: nome in byte nel messaggio" grep -qF "$REAL/f6/ho2/$IN" "$V/err"
 
 section "H. Costo di avvio dell'hook"
 bash_json "git status" "$R"

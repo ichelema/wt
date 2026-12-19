@@ -36,11 +36,21 @@ module Wt
 
     # The state of a pair that wt deleted, or failed to delete (+error+): an orphan, whose worktree Git
     # no longer lists; a generation retired by a new registration on its path; a directory of pairs/
-    # that no entry names (+worktree+ nil); the pair of a worktree that `wt remove` removed.
-    Deleted = Data.define(:id, :worktree, :reason, :error)
+    # that no entry names (+worktree+ nil); the pair of a worktree that `wt remove` removed. +kept+
+    # holds the hub paths whose copies wt moved to state/kept/<id>/ under +kept_dir+, for a deletion
+    # that did not come from `wt remove` (ICH-738).
+    Deleted = Data.define(:id, :worktree, :reason, :error, :kept, :kept_dir) do
+      def initialize(kept: [], kept_dir: nil, **) = super
+
+      # The absolute path of the kept copy of +path+.
+      def copy(path) = File.join(kept_dir.b, path.b).force_encoding(Encoding::UTF_8)
+    end
 
     MARKER = "wt-pair-id"
     ARCHIVE = /\Aar\h{32}\z/
+    HUB_DELETIONS = "hub-deletions.json"
+    # The deletions that `wt remove` has already checked against the worktree are not kept (A2).
+    KEEP_REASONS = %w[orphan retired unnamed].freeze
 
     # The id of a generation, as #register makes it (SecureRandom.hex(8)). A directory is deleted only
     # under such a name: an id of a damaged registry such as ".." would lead out of pairs/.
@@ -248,6 +258,11 @@ module Wt
     # their fingerprint and the registry stay as they are, so the base does not move. It never runs
     # the merge helper. +merge+ is the folder of the run of the helper (MergeRun), or nil.
     def synchronize(pair, paths:, simulate: false, confirmbigdel: true, merge: nil)
+      # A worktree that Git is removing can still have .git when a pass starts, and lose it before
+      # the next run of Unison: Unison would propagate the files Git deleted as deletions of the
+      # worktree (ICH-738). Check before every run, a simulation included: it would show the files
+      # that Git deleted as changes to come (finding 4 of the review of PR #16).
+      check_worktree(pair)
       return simulation(pair, paths:, confirmbigdel:) if simulate
 
       check_archives(pair)
@@ -256,9 +271,11 @@ module Wt
       log = File.join(pair.dir, "unison.log")
       Runner.holding_signals do
         size = File.size?(log).to_i
+        before = hub_files(paths)
         result = @unison.sync(pair_dir: pair.dir, roots: [@repository.main_worktree, pair.worktree], paths:, simulate:,
           confirmbigdel:, merge:)
         settle(pair, result.status, started: File.size?(log).to_i > size)
+        record_deletions(pair, before - hub_files(paths))
         result
       end
     end
@@ -328,21 +345,115 @@ module Wt
     # error if any. The order is the directory, the registry entry, the result: a directory that
     # cannot be deleted keeps its entry, and an interruption leaves at most an entry without a
     # directory for a pair that is not active, which the next command finds again. +entry+ false:
-    # #register already replaced it.
+    # #register already replaced it. Before deleting, the copies of the files that the last run
+    # with hub deletions deleted and that the hub still lacks leave the backup for state/kept/<id>/
+    # (ICH-738, decisions A2 and A5): the hub is not changed.
     def discard(id, worktree, reason, entry: true)
-      raise Error, "#{File.join(pairs_dir, id)}: not the id of a pair; wt leaves it as it is" unless id.b.match?(ID)
+      dir = File.join(pairs_dir, id)
+      kept = []
+      kept_dir = nil
+      raise Error, "#{dir}: not the id of a pair; wt leaves it as it is" unless id.b.match?(ID)
 
+      if KEEP_REASONS.include?(reason)
+        kept_dir = File.join(@repository.state_dir, "state", "kept", id)
+        keep_copies(dir, id, kept, kept_dir)
+      end
       begin
-        FileUtils.rm_r(File.join(pairs_dir, id))
+        FileUtils.rm_r(dir)
       rescue Errno::ENOENT
         # Already gone: an interrupted deletion, or a pair in recovery whose directory disappeared.
       end
       write(read.reject { it["id"] == id }) if entry
       forget_results
-      (@deleted << Deleted.new(id:, worktree:, reason:, error: nil)).last
+      (@deleted << Deleted.new(id:, worktree:, reason:, error: nil, kept:, kept_dir: (kept_dir if kept.any?))).last
     rescue Error, SystemCallError => e
-      message = e.is_a?(Error) ? e.message : "cannot delete #{File.join(pairs_dir, id)}: #{e.message}"
-      (@deleted << Deleted.new(id:, worktree:, reason:, error: message)).last
+      message = e.is_a?(Error) ? e.message : "cannot delete #{dir}: #{e.message}"
+      (@deleted << Deleted.new(id:, worktree:, reason:, error: message, kept:, kept_dir: (kept_dir if kept.any?))).last
+    end
+
+    # The files of the hub under +paths+ that are not directories, as bytes: the files that a run
+    # of Unison deletes in the hub are the ones present before it and missing after it.
+    def hub_files(paths)
+      Manifest.names(@repository.main_worktree, paths).filter_map { |path, entry| path unless entry == ["directory"] }
+    end
+
+    # A worktree that lost .git or its marker is no longer the one Git lists for +pair+: Unison must
+    # not run on it, or it would propagate the files that Git is deleting (ICH-738).
+    def check_worktree(pair)
+      usable = File.exist?(File.join(pair.worktree.b, ".git")) &&
+        begin
+          marker(pair.worktree) == "#{pair.id}\n"
+        rescue Error
+          false
+        end
+      return if usable
+
+      raise Error, "pair #{pair.id} (#{pair.worktree}): the worktree is no longer one that Git can use " \
+                   "(it may be being removed); Unison did not start"
+    end
+
+    # Notes the files that the hub lost in the last run of Unison: only a run that deleted something
+    # writes the note, so that a later run with nothing to do does not erase it (ICH-738, A1). The
+    # list is written after the fingerprint of the archives, so a write error is an error of the
+    # pair alone and the pair stays recoverable (A4).
+    def record_deletions(pair, deleted)
+      return if deleted.empty?
+
+      data = {"version" => 1, "paths" => deleted.map { encode(it) }}
+      write_file(File.join(pair.dir, HUB_DELETIONS), "#{JSON.pretty_generate(data)}\n")
+    end
+
+    # The paths of the files deleted in the hub by the last run with deletions of the pair at +dir+.
+    # Raises Error when the note is not what #record_deletions writes: the pair is not deleted.
+    def hub_deletions(dir)
+      path = File.join(dir, HUB_DELETIONS)
+      data = JSON.parse(File.read(path))
+      entries = data["paths"] if data.is_a?(Hash) && data["version"] == 1
+      paths = entries.map { decode(it) } if entries.is_a?(Array) && entries.all? { it.is_a?(String) && base64?(it) }
+      unless paths&.all? { relative_path?(it) }
+        raise Error, "#{path}: invalid hub deletions; the pair is left as it is"
+      end
+
+      paths
+    rescue Errno::ENOENT
+      []
+    rescue JSON::ParserError, ArgumentError
+      raise Error, "#{path}: invalid hub deletions; the pair is left as it is"
+    rescue SystemCallError => e
+      raise Error, "cannot read #{path}: #{e.message}"
+    end
+
+    def relative_path?(path)
+      bytes = path.b
+      !bytes.empty? && !bytes.start_with?("/") && !bytes.include?("\0") &&
+        bytes.split("/").none? { it.empty? || it == "." || it == ".." }
+    end
+
+    # Moves the backup of every annotated path that is still missing in the hub to
+    # state/kept/<id>/<path>. An interruption after some moves leaves the rest for the next command:
+    # a backup that is no longer there is skipped (A5).
+    def keep_copies(dir, id, kept, kept_dir)
+      hub_deletions(dir).each do |path|
+        next if present?(File.join(@repository.main_worktree.b, path.b))
+
+        backup = File.join(dir.b, "backup", path.b)
+        next unless present?(backup)
+
+        target = File.join(kept_dir.b, path.b)
+        FileUtils.mkdir_p(File.dirname(target), mode: 0o700)
+        File.rename(backup, target)
+        kept << path
+      end
+    rescue SystemCallError => e
+      raise Error, "cannot keep the copies of pair #{id}: #{e.message}"
+    end
+
+    # A parent that is not a directory leaves no entry at +path+ either (ENOTDIR), as Manifest reads it.
+    def present?(path)
+      File.lstat(path)
+      true
+    rescue Errno::ENOENT, Errno::ENOTDIR
+      false
     end
 
     # Writes results.json without the results of the pairs that are not in the registry. A file that
