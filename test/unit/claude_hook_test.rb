@@ -43,6 +43,14 @@ class ClaudeHookUnitTest < Minitest::Test
     assert_equal ["x" * 2000, "y"], limit(["x" * 2000, "y"])
   end
 
+  # An action line is a command to run: cut, its path would name nothing. A path holds at most
+  # PATH_MAX bytes, so the line stays within the report.
+  def test_an_action_line_is_never_cut
+    action = "  action: wt attach /#{"a" * 2269}"
+
+    assert_equal [action, "y"], limit([action, "y"])
+  end
+
   def test_a_closed_stdin_is_no_command
     stdin, writer = IO.pipe
     writer.close

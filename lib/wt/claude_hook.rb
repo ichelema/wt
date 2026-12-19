@@ -32,6 +32,7 @@ module Wt
     # A longer line, such as the paths of a worktree to attach, is cut: whole, it would leave out
     # every line after it, and with them the command of its entry.
     LINE_LIMIT = 2000
+    ACTION = "  action: "
 
     NEXT = {
       EXIT_CONFLICT => "run the 'action:' command of each line below ('wt resolve ... --manual' for a conflict, " \
@@ -258,8 +259,9 @@ module Wt
       common if result.success? && File.file?(File.join(common, "unison", "config.yml"))
     end
 
-    # +line+ as a report shows it: cut after LINE_LIMIT bytes. StopHook counts the lines with it.
-    def self.cut(line) = (line.bytesize > LINE_LIMIT) ? "#{line.byteslice(0, LINE_LIMIT)}... (#{line.bytesize - LINE_LIMIT} more bytes)" : line
+    # +line+ as a report shows it: cut after LINE_LIMIT bytes, but for an action line, a command to
+    # run that a cut would break. StopHook counts the lines with it.
+    def self.cut(line) = (line.bytesize > LINE_LIMIT && !line.start_with?(ACTION)) ? "#{line.byteslice(0, LINE_LIMIT)}... (#{line.bytesize - LINE_LIMIT} more bytes)" : line
 
     def self.limit(lines, more: "'wt status'")
       lines = lines.map { cut(it) }
