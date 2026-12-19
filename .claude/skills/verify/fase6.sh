@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Verify of the phase 6 batches on the installed gem. Batch 6a (ICH-778, ICH-781): the hooks of
 # Claude Code `wt hook session-start` and `wt hook pre-tool-use`, `wt hooks install [--local]` and the
-# hook checks of `wt doctor`. Real Claude Code is not driven here: see section 9 of SKILL.md.
+# hook checks of `wt doctor`. Batch 6b (ICH-779): `wt hook stop`. Real Claude Code is not driven
+# here: see section 9 of SKILL.md.
 # Usage: fase6.sh <temporary dir with bin/ and gh/> <dir of the ruby binary>
 # One line per proof; the full capture only on a mismatch. See section 9 of SKILL.md.
 V=$1
@@ -52,6 +53,14 @@ start_json() {
 # pre <label> <exit> <needle> <process dir> <cwd of the JSON> <command of the Bash tool>
 pre() { bash_json "$6" "$5"; run "$1" "$2" "$3" "$4" wt hook pre-tool-use; }
 start() { start_json "$5"; run "$1" "$2" "$3" "$4" wt hook session-start; }
+# stop <label> <exit> <needle> <process dir> <cwd of the JSON> <session_id> [stop_hook_active]; an empty session leaves it out.
+stop_json() {
+  "$RB/ruby" -rjson -e 'h = {"hook_event_name" => "Stop", "stop_hook_active" => ARGV[2] == "true", "last_assistant_message" => "done"};
+    h["session_id"] = ARGV[1] unless ARGV[1].empty?; h["cwd"] = ARGV[0] unless ARGV[0].empty?; puts JSON.generate(h)' "$1" "$2" "${3:-false}" >"$V/in"
+}
+stop() { stop_json "$5" "$6" "$7"; run "$1" "$2" "$3" "$4" wt hook stop; }
+# The stdout of Stop is one line of JSON with systemMessage.
+sysmsg() { "$RB/ruby" -rjson -e 'l = STDIN.read.lines; exit(l.size == 1 && JSON.parse(l[0]).keys == ["systemMessage"] ? 0 : 1)' <"$V/out"; }
 # Settings file helpers: the commands of the three hooks, and a fingerprint (bytes, inode, mtime).
 hooks_of() { "$RB/ruby" -rjson -e 'h = JSON.parse(File.read(ARGV[0]))["hooks"]; puts %w[SessionStart PreToolUse Stop].map { |e| (h[e] || []).flat_map { |g| (g["hooks"] || []).map { "#{g["matcher"]}>#{_1["command"]}" } }.join(",") }.join(" ; ")' "$1"; }
 print() { stat -c '%i %Y %a' "$1"; sha256sum <"$1"; }
@@ -65,7 +74,7 @@ section "A. CLI di wt hooks e wt hook"
 check "help elenca hooks install" 0 "hooks install [--local]" "$V/cwd" help
 expect "help non elenca hook" sh -c "! grep -qE '^  hook ' '$V/out'"
 check "help hooks: limiti noti" 0 "Known limits" "$V/cwd" help hooks
-expect "help hooks: Stop fallisce fino a wt hook stop" grep -qF "'wt hook stop', the Stop hook reports a failure" "$V/out"
+expect "help hooks: Stop ferma una volta per sessione" grep -qF "stops it once for each session and each new conflict" "$V/out"
 check "hooks --help" 0 "Usage: wt hooks install [--local]" "$V/cwd" hooks --help
 check "hooks senza sottocomando: 64" 64 "missing subcommand 'install'" "$V/cwd" hooks
 check "hooks bogus: 64" 64 "unknown subcommand 'bogus'" "$V/cwd" hooks bogus
@@ -74,7 +83,8 @@ check "hooks install --bogus: 64" 64 "invalid option: --bogus" "$V/cwd" hooks in
 check "hooks install --json: 64" 64 "invalid option: --json" "$V/cwd" hooks install --json
 check "hooks install --loc (abbreviazione): 64" 64 "invalid option: --loc" "$V/cwd" hooks install --loc
 check "hook senza evento: 64" 64 "missing hook event" "$V/cwd" hook
-check "hook stop: 64 fino al lotto 6b" 64 "unknown hook event 'stop'" "$V/cwd" hook stop
+check "hook stop extra: 64" 64 "unexpected argument 'extra'" "$V/cwd" hook stop extra
+expect "uso con stop" grep -qF "Usage: wt hook <session-start|pre-tool-use|stop>" "$V/err"
 check "hook bogus: 64" 64 "unknown hook event 'bogus'" "$V/cwd" hook bogus
 check "hook pre-tool-use extra: 64" 64 "unexpected argument 'extra'" "$V/cwd" hook pre-tool-use extra
 check "hook --help: 64, comando interno" 64 "unknown hook event '--help'" "$V/cwd" hook --help
@@ -273,6 +283,46 @@ SUB="$F/super"; newrepo "$SUB"; newrepo "$F/subsrc"
 git -C "$SUB" -c protocol.file.allow=always submodule -q add "$F/subsrc" sub 2>/dev/null
 check "init superproject" 0 "Initialized wt" "$SUB" init
 pre "cwd in un submodule senza wt init: 0" 0 "" "$SUB/sub" "$SUB/sub" "git worktree remove x"; quiet "submodule"
+
+section "I. wt hook stop (T37)"
+# The repository of E: CLAUDE.md in conflict between the hub and b; c without conflict.
+stop "T37: prima fine turno della sessione s1 nel main: 2" 2 "that this session was not told about ('wt sync --all' exited with 10 in $REAL/f6/repo)" "$R" "$R" s1
+expect "stderr: il conflitto, l'id e l'azione" grep -qF "action: wt resolve CLAUDE.md --worktree $REAL/f6/repo/.claude/worktrees/b --manual" "$V/err"
+expect "stderr: id del conflitto" grep -qE '^  id: c-[0-9a-f]{8}$' "$V/err"
+expect "stderr: wt conflicts" grep -qF "'wt conflicts' lists the open conflicts" "$V/err"
+expect "stdout vuoto" test ! -s "$V/out"
+stop "T37: seconda fine turno di s1: 0 con il promemoria" 0 "wt: 1 open entry in the shared files: CLAUDE.md in .claude/worktrees/b" "$R" "$R" s1
+expect "promemoria: una riga JSON con systemMessage" sysmsg
+expect "promemoria: stderr vuoto" test ! -s "$V/err"
+stop "stop_hook_active con la voce già notificata: 0" 0 "systemMessage" "$R" "$R" s1 true
+stop "sessione s2 nel worktree c, conflitto in b: 0" 0 "" "$R" "$W/c" s2; quiet "perimetro di c"
+stop "sessione s3 nel worktree b: 2" 2 "[CONFLICT] .claude/worktrees/b: CLAUDE.md" "$R" "$W/b" s3
+stop "sessione s4 nel main: 2 una volta" 2 "exited with 10" "$R" "$R" s4
+expect "registro: s1, s3 e s4" test "$("$RB/ruby" -rjson -e 'puts JSON.parse(File.read(ARGV[0]))["notified"].map { _1["session"] }.sort.join(",")' "$R/.git/unison/state/notified.json")" = "s1,s3,s4"
+stop "senza session_id: 0 con il promemoria" 0 "systemMessage" "$R" "$R" ""
+printf 'garbage' > "$V/in"; run "stdin non JSON: 0 con il promemoria" 0 "systemMessage" "$R" wt hook stop
+expect "stdin non JSON: nessun 2" test ! -s "$V/err"
+stop "fuori da Git: 0" 0 "" "$V/cwd" "$V/cwd" s1; quiet "stop fuori da Git"
+stop "senza wt init: 0" 0 "" "$NI" "$NI" s1; quiet "stop senza wt init"
+expect "stop senza wt init: nessuna .git/unison" test ! -e "$NI/.git/unison"
+echo "dal worktree x" > "$C2/.claude/worktrees/x/CLAUDE.md"
+stop "sync riuscita senza conflitti: 0" 0 "" "$C2" "$C2" s1; quiet "stop senza conflitti"
+expect "stop: la modifica del worktree è nell'hub" test "$(cat "$C2/CLAUDE.md")" = "dal worktree x"
+stop "non ASCII con conflitto: 2" 2 "exited with 10 in $REAL/f6/café ñ" "$U" "$U" s1
+echo "x hub" > "$X/CLAUDE.md"; echo "x worktree" > "$X/.claude/worktrees/w/CLAUDE.md"
+stop "nome non UTF-8 senza cwd: 2 dalla directory del processo" 2 "[CONFLICT] .claude/worktrees/w: CLAUDE.md" "$X" "" s1
+stop "nome non UTF-8, seconda volta: 0" 0 "systemMessage" "$X" "" s1
+expect "nome non UTF-8: promemoria JSON valido" sysmsg
+echo "stop dopo rmdir" > "$C2/.claude/worktrees/x/CLAUDE.md"
+stop_json "$C2" s1
+removed "$F/gone4" "stop con la directory del processo cancellata e cwd valido: 0" 0 "" "$F/gone4" sh -c 'rmdir "$PWD" && exec wt hook stop'
+expect "directory cancellata: la modifica è nell'hub" test "$(cat "$C2/CLAUDE.md")" = "stop dopo rmdir"
+echo "stop con GIT_DIR" > "$C2/.claude/worktrees/x/CLAUDE.md"
+WTX=(GIT_DIR="$R/.git")
+stop "GIT_DIR di un altro repository: sync del repository del cwd" 0 "" "$C2" "$C2" s1; quiet "stop con GIT_DIR"
+WTX=()
+expect "GIT_DIR: la modifica è nell'hub del cwd" test "$(cat "$C2/CLAUDE.md")" = "stop con GIT_DIR"
+stop "cwd in un submodule senza wt init: 0" 0 "" "$SUB/sub" "$SUB/sub" s1; quiet "stop nel submodule"
 
 section "H. Costo di avvio dell'hook"
 bash_json "git status" "$R"

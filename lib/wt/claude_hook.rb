@@ -7,12 +7,14 @@ module Wt
   # `wt hook <event>`: the hooks of Claude Code of the v1, which Claude Code runs with the JSON of the
   # hook on stdin (WT_PLAN.md, section 9). SessionStart synchronizes every pair and tells the model what
   # went wrong; PreToolUse on Bash synchronizes before `git worktree remove` and blocks it when the
-  # synchronization fails, because Git deletes the ignored shared files (section 14, E40).
+  # synchronization fails, because Git deletes the ignored shared files (section 14, E40); Stop
+  # synchronizes at the end of a turn and stops it once for each session and each new conflict of
+  # its scope (StopHook).
   #
   # PreToolUse runs for every Bash command: exe/wt loads this file alone, and the rest of wt only for
-  # a removal that it recognized or for SessionStart (decision of the user of 2026-12-18).
+  # a removal that it recognized, for SessionStart and for Stop (decision of the user of 2026-12-18).
   module ClaudeHook
-    EVENTS = %w[session-start pre-tool-use].freeze
+    EVENTS = %w[session-start pre-tool-use stop].freeze
 
     # Claude Code blocks the tool call when a PreToolUse hook exits with 2 and shows its stderr to the
     # model; any other status lets the call run.
@@ -26,6 +28,11 @@ module Wt
     # Claude Code cuts the output of a hook after 10,000 characters: the lines of the report stop
     # before, after the heading and the next step.
     REPORT_LIMIT = 8000
+
+    # A longer line, such as the paths of a worktree to attach, is cut: whole, it would leave out
+    # every line after it, and with them the command of its entry.
+    LINE_LIMIT = 2000
+    ACTION = "  action: "
 
     NEXT = {
       EXIT_CONFLICT => "run the 'action:' command of each line below ('wt resolve ... --manual' for a conflict, " \
@@ -57,7 +64,11 @@ module Wt
       end
 
       input = read(stdin)
-      (event == "pre-tool-use") ? pre_tool_use(input, stderr, env) : session_start(input, stdout, env)
+      case event
+      when "pre-tool-use" then pre_tool_use(input, stderr, env)
+      when "session-start" then session_start(input, stdout, env)
+      else stop(input, stdout, stderr, env)
+      end
     end
 
     # The bytes of stdin as UTF-8 text. Without stdin there is no command to look at.
@@ -103,6 +114,85 @@ module Wt
       write(stdout, ["wt: the session-start hook could not synchronize the shared files: #{e.message}",
         "Next: run 'wt sync --all' and read its output."])
       EXIT_OK
+    end
+
+    # Stop stops the end of the turn once for each session and each new entry of its scope, and
+    # tells the user, never the model, what stays open (decisions of the user of 2026-12-18 and
+    # 2026-12-19). Only one place exits with 2, after the registry of the hook kept the entries:
+    # any other exit would let a failure stop every turn (readings approved with the plan of
+    # ICH-779, R8). Without a directory, a repository or wt init there is nothing to say.
+    def self.stop(input, stdout, stderr, env)
+      session, cwd = stop_fields(input)
+      dir = session_dir(cwd, env)
+      return EXIT_OK unless dir
+
+      require_relative "../wt"
+      return EXIT_OK unless common_dir(dir)
+
+      result = StopHook.new(dir:, session:).run
+      if result.fresh.any? && result.unsent.nil?
+        write(stderr, ["wt: the shared files have #{result.fresh.size} open #{plural(result.fresh.size, "entry", "entries")} " \
+                       "that this session was not told about ('wt sync --all' exited with #{result.code} in #{result.main}).",
+          "Next: #{next_step(EXIT_CONFLICT)} wt stops the turn once for each of them.",
+          *limit(result.fresh.flat_map(&:lines), more: commands(result.fresh))])
+        return EXIT_BLOCK
+      end
+
+      remind(stdout, reminder(result))
+      EXIT_OK
+    rescue Interrupt
+      EXIT_OK
+    rescue Error => e
+      # The lock held by another wt is routine; any other failure is for the user (decision of the
+      # user of 2026-12-19).
+      remind(stdout, ["wt: 'wt sync --all' exited with #{e.exit_code} at the end of the turn: #{e.message}; run 'wt status'."]) if e.exit_code == EXIT_ERROR
+      EXIT_OK
+    rescue Exception => e # rubocop:disable Lint/RescueException
+      remind(stdout, ["wt: the Stop hook could not synchronize the shared files: #{e.message}; run 'wt sync --all'."])
+      EXIT_OK
+    end
+
+    # The reminder for the user: what the session was told and is still open, what it could not be
+    # told, and a synchronization that failed.
+    def self.reminder(result)
+      parts = []
+      told = result.known + (result.unsent ? result.fresh : [])
+      if told.any?
+        names = told.first(3).map(&:name).join(", ")
+        names += " and #{told.size - 3} more" if told.size > 3
+        parts << "wt: #{told.size} open #{plural(told.size, "entry", "entries")} in the shared files: #{names}; run #{commands(told)}."
+      end
+      parts << "wt could not tell the model: #{result.unsent}." if result.unsent
+      if result.code == EXIT_ERROR
+        parts << "wt: 'wt sync --all' exited with 20 at the end of the turn: #{result.message}; run 'wt status'."
+      end
+      parts
+    end
+
+    # One line of JSON on stdout: Claude Code shows systemMessage to the user, and the model never
+    # reads it (section 14, E49). JSON text is UTF-8: other bytes of a name become U+FFFD.
+    def self.remind(stdout, parts)
+      return if parts.empty?
+
+      text = parts.join(" ").dup.force_encoding(Encoding::UTF_8).scrub
+      write(stdout, [JSON.generate("systemMessage" => text)])
+    end
+
+    def self.plural(count, one, many) = (count == 1) ? one : many
+
+    # The commands that list +items+, quoted.
+    def self.commands(items) = items.map(&:command).uniq.map { "'#{it}'" }.join(" and ")
+
+    # [session_id, cwd] of the input of Stop, nil when missing. Without a session_id the hook never
+    # stops the turn (R13).
+    def self.stop_fields(input)
+      data = JSON.parse(input)
+      return [nil, nil] unless data.is_a?(Hash)
+
+      session, cwd = data.values_at("session_id", "cwd")
+      [(session if session.is_a?(String) && !session.empty?), (cwd if cwd.is_a?(String))]
+    rescue JSON::ParserError, EncodingError
+      [nil, nil]
     end
 
     # [command, cwd] of the input of a hook, nil when missing. A valid JSON without tool_input.command
@@ -169,10 +259,15 @@ module Wt
       common if result.success? && File.file?(File.join(common, "unison", "config.yml"))
     end
 
-    def self.limit(lines)
+    # +line+ as a report shows it: cut after LINE_LIMIT bytes, but for an action line, a command to
+    # run that a cut would break. StopHook counts the lines with it.
+    def self.cut(line) = (line.bytesize > LINE_LIMIT && !line.start_with?(ACTION)) ? "#{line.byteslice(0, LINE_LIMIT)}... (#{line.bytesize - LINE_LIMIT} more bytes)" : line
+
+    def self.limit(lines, more: "'wt status'")
+      lines = lines.map { cut(it) }
       size = 0
       kept = lines.take_while { (size += it.bytesize + 1) <= REPORT_LIMIT }
-      (kept.size == lines.size) ? kept : [*kept, "... #{lines.size - kept.size} more lines: run 'wt status'"]
+      (kept.size == lines.size) ? kept : [*kept, "... #{lines.size - kept.size} more lines: run #{more}"]
     end
 
     def self.next_step(code) = NEXT.fetch(code, "run 'wt sync --all' and read its output.")
@@ -186,7 +281,7 @@ module Wt
       nil
     end
 
-    private_class_method :read, :pre_tool_use, :session_start, :fields, :session_dir, :synchronize, :common_dir,
+    private_class_method :read, :pre_tool_use, :session_start, :stop, :reminder, :remind, :plural, :commands, :stop_fields, :fields, :session_dir, :synchronize, :common_dir,
       :limit, :next_step, :write
   end
 end

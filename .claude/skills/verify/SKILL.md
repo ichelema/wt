@@ -257,8 +257,8 @@ due lati come `[PENDING] … merge` con 0 (`fase3.sh` e `fase4.sh` lo sanno già
 ## 9. Prove della fase 6: lo script `fase6.sh` e Claude Code reale
 
 `fase6.sh` prova gli hook di Claude Code (`wt hook session-start`, `wt hook pre-tool-use`),
-`wt hooks install [--local]` e i controlli nuovi di `wt doctor` (lotto 6a, ICH-778 e ICH-781) sulla
-gem installata. Lo stdin di un hook è il JSON che scrive Claude Code (`bash_json`, `start_json`).
+`wt hooks install [--local]` e i controlli nuovi di `wt doctor` (lotto 6a, ICH-778 e ICH-781), e
+`wt hook stop` (lotto 6b, ICH-779), sulla gem installata. Lo stdin di un hook è il JSON che scrive Claude Code (`bash_json`, `start_json`).
 La `HOME` dei comandi è `$V/f6/home`, mai quella dell'utente. Si esegue sulla stessa installazione,
 in una cartella `$V` senza `f6/`:
 
@@ -269,13 +269,14 @@ ugrep -a -v '^ok  ' "$V/fase6.log"   # atteso: i titoli dei gruppi, la riga info
 
 | Gruppo | Che cosa prova |
 |---|---|
-| A | CLI: `wt help` elenca `hooks install [--local]` e non `hook`; errori d'uso con 64 di `wt hooks` e di `wt hook` (`stop` resta sconosciuto fino al lotto 6b) |
+| A | CLI: `wt help` elenca `hooks install [--local]` e non `hook`; errori d'uso con 64 di `wt hooks` e di `wt hook` |
 | B | T36 nel file globale: file e cartella nuovi, i tre hook, permessi, ripetizione con file identico, file dell'utente conservato, `CLAUDE_CONFIG_DIR`, `HOME` relativa, file non validi (anche chiave ripetuta, BOM, `1E400`) con 20 e byte identici, link, link pendente, sola lettura |
 | C | `--local`: dal main e da un worktree, riga in `info/exclude` e `git status` invariato, fuori da Git, file tracciato, file già ignorato, directory corrente cancellata |
 | D | `wt doctor`: hook mancanti, globali, solo locali con la nota; `wt` nel `PATH`, un altro `wt` che esce con 2, nessun `wt`; file non valido; nessuna scrittura; `--json` |
 | E | `pre-tool-use`: comandi che non sono una rimozione, T28 con la rimozione vera, D9, le forme riconosciute, stdin non JSON, tool `Write`, `git` fuori dal `PATH` (2), fuori da Git e senza `wt init` (0), `CLAUDE_PROJECT_DIR` |
 | F | `session-start`: conflitto su stdout con 0, sync riuscita senza output, stdin non JSON, errore su stdout |
 | G | Senza locale: repository non ASCII, nome non UTF-8 senza `cwd` nel JSON, directory del processo cancellata, `GIT_DIR` ereditata, submodule senza `wt init` |
+| I | `stop`: T37 (2, poi 0 con una riga JSON `systemMessage`), `stop_hook_active`, perimetro (c no, b e main sì), registro con le sessioni, senza `session_id`, stdin non JSON, fuori da Git, senza `wt init`, sync riuscita, percorso non ASCII, nome non UTF-8, directory del processo cancellata, `GIT_DIR`, submodule |
 | H | Mediana di 7 esecuzioni: l'hook senza rimozione costa meno di `wt version` (circa 65 contro 105 ms il 2026-12-18) |
 | Z | `~/.unison` e `~/.claude/settings.json` dell'utente invariati |
 
