@@ -335,10 +335,12 @@ class StopHookTest < Minitest::Test
   end
 
   # More entries than the report holds: an entry that the model does not read is not marked, and the
-  # next end of the turn shows it (R12). Every stop shows at least one entry, so the stops end.
+  # next end of the turn shows it (R12). Every stop shows at least one entry, so the stops end. An
+  # entry holds the path of the sandbox, whose length changes with the pid: 60 entries, about 1.4
+  # reports, leave the worktree to attach out of the first report and put the rest in the second.
   def test_an_entry_left_out_of_the_report_stops_the_next_turn
     tree = tree("w")
-    names = Array.new(40) { |index| format("memory/c%02d.md", index) }
+    names = Array.new(60) { |index| format("memory/c%02d.md", index) }
     names.each { write_file(@main, it, "base\n") }
     registered(@main)
     names.each do |path|
@@ -362,7 +364,7 @@ class StopHookTest < Minitest::Test
     assert_equal 2, code
     assert_includes err, "[UNREGISTERED] .claude/worktrees/u: its shared files differ from the hub: memory/x.md\n" \
                          "  action: wt attach #{Shellwords.escape(own)}\n"
-    assert_equal 41, marks.size, "the first stop marked #{shown}"
+    assert_equal 61, marks.size, "the first stop marked #{shown}"
     assert_equal 0, stop(active: true).first
   end
 
