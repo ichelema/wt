@@ -315,6 +315,25 @@ class StopHookTest < Minitest::Test
     assert_empty marks
   end
 
+  # A pair that never saved its archives (registered, then stopped before its first run) leaves its
+  # worktree to attach, as wt sync reports it: the mark stays, and the session stops once.
+  def test_a_worktree_whose_pair_never_ran_stops_the_turn_once
+    registered(@main)
+    own = tree("u")
+    assert_equal 0, wt("sync", "--all", dir: @main).first
+    registry = File.join(@state, "state", "pairs.json")
+    data = JSON.parse(File.read(registry))
+    data["pairs"].each { it["archives"] = nil }
+    File.write(registry, JSON.generate(data))
+    write_file(own, "memory/x.md", "mine\n")
+    key = "attach:#{[own.b].pack("m0")}"
+
+    assert_equal 2, stop.first
+    assert_equal [0, reminder(entries(1, ".claude/worktrees/u to attach")), ""], stop
+    assert_equal [0, ""], stop.values_at(0, 2)
+    assert_equal [["s", key]], marks
+  end
+
   # A worktree that Git no longer lists leaves the registry too.
   def test_the_mark_of_a_worktree_to_attach_leaves_when_git_no_longer_lists_it
     registered(@main)

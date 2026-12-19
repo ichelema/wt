@@ -72,7 +72,7 @@ module Wt
 
     # Whether the mark of +key+ still names something open (reading approved with the plan of
     # ICH-779, R7): a conflict whose entry is open and whose pair has its worktree; a worktree that
-    # Git lists and that has no pair. When wt cannot read what decides it, the mark stays: losing it
+    # Git lists and that has no pair with a base, the rule by which Sync#resolve leaves it to attach. When wt cannot read what decides it, the mark stays: losing it
     # would stop every session once more.
     def alive?(key, repository)
       worktree = Notified.worktree(key)
@@ -85,7 +85,10 @@ module Wt
     end
 
     def attachable?(worktree, repository)
-      repository.linked_worktrees.any? { it.path.b == worktree.b } && registered(repository).none? { it.worktree.b == worktree.b }
+      return false unless repository.linked_worktrees.any? { it.path.b == worktree.b }
+
+      pair = pairs(repository).find(worktree)
+      !(pair && pairs(repository).synchronized?(pair))
     end
 
     # The open entries of the registry of the conflicts. An entry that wt cannot read may be the one
@@ -99,13 +102,10 @@ module Wt
     end
 
     def current_pairs(repository)
-      @current_pairs ||= Status.current_pairs(repository, pairs(repository), registered(repository))
+      @current_pairs ||= Status.current_pairs(repository, pairs(repository), pairs(repository).all)
     end
 
     def pairs(repository) = (@pairs ||= Pairs.new(repository))
-
-    # The registry of the pairs, read once for every mark.
-    def registered(repository) = (@registered ||= pairs(repository).all)
 
     # Writes the marks when they changed, or when the file held what is not valid. Returns the
     # failure of a write that leaves a mark of +fresh+ out: that entry must not stop the turn, or the
