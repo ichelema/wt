@@ -361,6 +361,55 @@ class RemoveTest < Minitest::Test
     assert File.symlink?(File.join(moved_inner, ".git"))
   end
 
+  # A gitdir that exists but is not a directory: the Git directory of the inner worktree replaced by
+  # a file. It still lies in <common dir>/worktrees, and Git deletes the inner worktree with the outer
+  # one (finding 2 of the review of PR #16).
+  def test_an_inner_git_directory_replaced_by_a_file_is_refused
+    File.write(File.join(@main, ".git", "info", "exclude"), "/inner/\n", mode: "a")
+    outer = add_worktree(@main, File.join(sandbox, "outer"), "-b", "outer")
+    add_worktree(@main, File.join(outer, "inner"), "--detach")
+    moved = File.join(sandbox, "outer2")
+    git(@main, "worktree", "move", outer, moved)
+    attached(moved)
+    admin = File.join(@main, ".git", "worktrees", "inner")
+    FileUtils.rm_r(admin)
+    File.write(admin, "not a directory\n")
+    moved_inner = File.join(moved, "inner")
+    write_file(moved_inner, "memory/only-inner.md", "only inner\n")
+    message = "wt: cannot remove #{moved}: the worktree #{moved_inner} is inside it, and 'git worktree remove' would " \
+              "delete it too; remove that worktree first\n"
+    before = untouched(moved)
+
+    code, out, err = remove(moved)
+
+    assert_equal [20, "", message], [code, out, err]
+    assert_equal before, untouched(moved)
+    assert_equal "only inner\n", read(moved_inner, "memory/only-inner.md")
+  end
+
+  # A gitdir elsewhere that exists but is not a directory, and a gitdir line with a NUL byte, which
+  # names no path at all: neither leads to an existing directory, so wt cannot tell whether Git would
+  # delete them (findings 2 and 3 of the review of PR #16). 20, without a backtrace.
+  def test_a_gitdir_that_leads_to_no_directory_is_refused
+    outer = add_worktree(@main, File.join(sandbox, "outer"), "-b", "outer")
+    id = attached(outer)
+    sub = FileUtils.mkdir_p(File.join(outer, "inner")).first
+    target = File.join(sandbox, "a-file")
+    File.write(target, "x\n")
+    {"gitdir: #{target}\n" => "#{target}, which is not a directory",
+     "gitdir: foo\0bar\n" => "#{sub}/foo\\0bar, which does not exist"}.each do |line, shown|
+      File.binwrite(File.join(sub, ".git"), line)
+
+      code, out, err = remove(outer)
+
+      assert_equal [20, "", "wt: cannot remove #{outer}: wt cannot tell whether #{sub} is a worktree of this " \
+                            "repository: its .git points to #{shown}; move or delete #{sub}, or run 'git worktree " \
+                            "repair'\n"], [code, out, err]
+      assert listed?(outer)
+      assert_pair_kept(id, outer)
+    end
+  end
+
   # A worktree of a nested repository inside the target: its .git points to a Git directory of that
   # repository, not to <common dir>/worktrees of this one, so the search does not block it (ICH-790).
   def test_a_worktree_of_a_nested_repository_inside_is_not_refused_by_the_search

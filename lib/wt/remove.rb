@@ -147,20 +147,33 @@ module Wt
       return unless text&.start_with?("gitdir: ")
 
       target = text.delete_prefix("gitdir: ")
-      resolved = File.expand_path(target.start_with?("/") ? target : File.join(dir, target)).b
+      # No path holds a NUL, and Ruby refuses one in a file name: the target is shown escaped, as a
+      # path that does not exist (finding 3 of the review of PR #16).
+      shown = target.gsub("\0") { "\\0" }
+      resolved = File.expand_path(shown.start_with?("/") ? shown : File.join(dir, shown)).b
       real = begin
+        raise Errno::ENOENT if target.include?("\0")
+
         File.realpath(resolved).b
       rescue Errno::ENOENT, Errno::ENOTDIR
-        raise Error, "cannot remove #{utf8(linked.path)}: wt cannot tell whether #{utf8(dir)} is a worktree of this " \
-                     "repository: its .git points to #{utf8(resolved)}, which does not exist; move or delete " \
-                     "#{utf8(dir)}, or run 'git worktree repair'"
+        cannot_tell(linked, dir, resolved, "does not exist")
       rescue SystemCallError => e
         unreadable(linked, resolved, e)
       end
-      return unless File.directory?(real) && File.dirname(real).b == admin
+      # Git deletes the worktree whose Git directory lies in <common dir>/worktrees, whatever that
+      # entry has become; any other target that is not a directory is no Git directory that wt knows
+      # (finding 2 of the review of PR #16).
+      if File.dirname(real).b == admin
+        raise Error, "cannot remove #{utf8(linked.path)}: the worktree #{utf8(dir)} is inside it, and " \
+                     "'git worktree remove' would delete it too; remove that worktree first"
+      end
+      cannot_tell(linked, dir, resolved, "is not a directory") unless File.directory?(real)
+    end
 
-      raise Error, "cannot remove #{utf8(linked.path)}: the worktree #{utf8(dir)} is inside it, and " \
-                   "'git worktree remove' would delete it too; remove that worktree first"
+    def cannot_tell(linked, dir, target, why)
+      raise Error, "cannot remove #{utf8(linked.path)}: wt cannot tell whether #{utf8(dir)} is a worktree of this " \
+                   "repository: its .git points to #{utf8(target)}, which #{why}; move or delete #{utf8(dir)}, or run " \
+                   "'git worktree repair'"
     end
 
     def unreadable(linked, path, error)
