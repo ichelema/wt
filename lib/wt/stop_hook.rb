@@ -57,8 +57,7 @@ module Wt
         pair.conflicts.filter_map do |path, reason, id|
           next unless id
 
-          lines = ["[CONFLICT] #{name}: #{path} (#{reason})", "  id: #{id}",
-            "  action: #{Output.resolve_command(path, pair.worktree, "--manual")}"]
+          lines = ["[CONFLICT] #{name}: #{path} (#{reason})", "  id: #{id}", "  action: #{SyncReport.resolve_action(pair, path)}"]
           Item.new(key: id, lines:, name: "#{path} in #{name}")
         end
       end
