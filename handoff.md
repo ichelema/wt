@@ -8,9 +8,8 @@ progetto in [memory/indice.md](memory/indice.md).
 
 - Ultimo merge su `master`: PR #14 (lotto 6b, ICH-779 `wt hook stop`, l'hook `Stop` di Claude
   Code), merge commit `b2393f4`. ICH-779 è Done su Linear.
-- Nessun lotto in corso: nessun worktree in `.claude/worktrees/`, nessuna PR aperta. Il branch
-  remoto `improvments/ICH-779` può essere ancora su `origin`, se la sua cancellazione non è stata
-  confermata: `git ls-remote --heads origin improvments/ICH-779` lo dice.
+- Nessun lotto in corso: nessun worktree in `.claude/worktrees/`, nessuna PR aperta, nessun branch
+  di lotto sul remote.
 - Fase 6 «Consolidamento MVP»: restano i lotti 6c ICH-732 + ICH-723, 6d ICH-738 + ICH-704, 6e
   ICH-703 + ICH-782 (decisione del 2026-12-18 in `memory/decisioni.md`).
 - I tre hook di Claude Code della v1 ora esistono tutti: `wt hooks install` non scrive più un hook
