@@ -196,7 +196,16 @@ controllale di nuovo prima di usarle in una decisione.
 ## Git e altri strumenti
 
 - Git 2.56.1. `flock` è in `/usr/bin/flock`.
-- Claude Code 2.1.346: i fatti provati sugli hook sono nelle sezioni 9 e 14 di `WT_PLAN.md`.
+- Claude Code 2.1.346, poi 2.1.353 dal 2026-12-19: i fatti provati sugli hook sono nelle sezioni 9
+  e 14 di `WT_PLAN.md`.
+- Claude Code interattivo in una cartella nuova chiede «Trust this folder?»; la risposta «Yes»
+  scrive in `~/.claude.json`, la configurazione dell'utente (2.1.353, 2026-12-19). `claude -p` non
+  chiede. Un verify interattivo in una cartella temporanea serve quindi la conferma dell'utente
+  (regola «Azioni esterne»); senza, resta non verificato.
+- `mise -C <dir> exec -- <comando>` avvia il comando dentro `<dir>`, non nella directory corrente
+  (2026-12-19: un `wt init` per un repository temporaneo, lanciato con `mise -C <worktree> exec`,
+  è partito nel progetto `wt` ed è stato rifiutato perché i percorsi condivisi sono tracciati). Per
+  avviare `exe/wt` in un'altra cartella usa il Ruby per percorso, `$(mise which ruby)`.
 - `litellm-bridge:reviewer` (review con un modello non-Claude) rifiutava `git fetch` e
   `git worktree add` (visto il 2026-12-12 e il 2026-12-13, la seconda volta senza nemmeno provare
   i comandi): il prompt dell'agente in Trinity vietava ogni operazione Git che cambia stato, e GPT
