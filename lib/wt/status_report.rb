@@ -64,7 +64,7 @@ module Wt
       last = last_text(report, missing.last)
       details = (report.results && missing.last.is_a?(Pairs::Result)) ? detail_lines(name, missing.last) : []
       deletion = missing.orphan ? "; #{SyncReport::NEXT_SYNC_DELETES}" : ""
-      ["[MISSING] #{name}: pair #{missing.id} has no usable worktree (removed, prunable or created again); #{last}#{deletion}",
+      ["[MISSING] #{name}: pair #{missing.id} has no usable worktree (removed, prunable, moved or created again); #{last}#{deletion}",
         *details]
     end
 

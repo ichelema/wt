@@ -374,10 +374,10 @@ class StatusTest < Minitest::Test
 
     assert_equal [0, ""], [code, err], out
     assert_equal [last_line(kept, "ok"), "[OK] #{kept}: nothing to synchronize",
-      "[MISSING] #{gone}: pair #{ids[0]} has no usable worktree (removed, prunable or created again); " \
+      "[MISSING] #{gone}: pair #{ids[0]} has no usable worktree (removed, prunable, moved or created again); " \
       "last result #{results.fetch(ids[0])["time"]} conflict; the next wt sync deletes it",
       "[LAST CONFLICT] #{gone}: memory/a.md (merge conflict)",
-      "[MISSING] #{pruned}: pair #{ids[1]} has no usable worktree (removed, prunable or created again); " \
+      "[MISSING] #{pruned}: pair #{ids[1]} has no usable worktree (removed, prunable, moved or created again); " \
       "last result #{results.fetch(ids[1])["time"]} ok",
       "[MISSING] #{never}: missing or prunable worktree, not registered"], out.lines(chomp: true)
   end
@@ -388,7 +388,7 @@ class StatusTest < Minitest::Test
     id = pair_id(tree)
     git(@main, "worktree", "remove", "--force", tree)
 
-    assert_equal [0, "[MISSING] #{tree}: pair #{id} has no usable worktree (removed, prunable or created again); " \
+    assert_equal [0, "[MISSING] #{tree}: pair #{id} has no usable worktree (removed, prunable, moved or created again); " \
                      "no result yet; the next wt sync deletes it\n", ""], status
   end
 
@@ -434,7 +434,7 @@ class StatusTest < Minitest::Test
     # The paths of the last conflict come with it, without effect on the code (finding #8 of the
     # review of PR #5).
     assert_equal [0, ""], [code, err]
-    assert_equal ["[MISSING] #{gone}: pair #{id} has no usable worktree (removed, prunable or created again); " \
+    assert_equal ["[MISSING] #{gone}: pair #{id} has no usable worktree (removed, prunable, moved or created again); " \
                   "last result #{results.fetch(id)["time"]} conflict; the next wt sync deletes it",
       "[LAST CONFLICT] #{gone}: memory/a.md (merge conflict)"], out.lines(chomp: true)
   end
@@ -449,7 +449,7 @@ class StatusTest < Minitest::Test
     link = File.join(sandbox, "link")
     File.symlink(sandbox, link)
     git(@main, "worktree", "remove", "--force", gone)
-    missing = "[MISSING] #{gone}: pair #{id} has no usable worktree (removed, prunable or created again); " \
+    missing = "[MISSING] #{gone}: pair #{id} has no usable worktree (removed, prunable, moved or created again); " \
               "last result #{results.fetch(id)["time"]} ok; the next wt sync deletes it"
 
     [File.join(link, "gone"), "#{link}/gone/", "../link/gone", File.join(link, "kept", "..", "gone")].each do |path|
@@ -475,7 +475,7 @@ class StatusTest < Minitest::Test
 
     refute_match BACKTRACE, err.b
     assert_equal [0, ""], [code, err.b]
-    assert_equal "[MISSING] #{gone}: pair #{id} has no usable worktree (removed, prunable or created again); " \
+    assert_equal "[MISSING] #{gone}: pair #{id} has no usable worktree (removed, prunable, moved or created again); " \
                  "last result #{results.fetch(id)["time"]} ok; the next wt sync deletes it\n".b, out.b
   end
 
@@ -730,7 +730,7 @@ class StatusTest < Minitest::Test
     code, out, err = status
 
     assert_equal [0, ""], [code, err]
-    assert_includes out, "[MISSING] #{gone}: pair #{id} has no usable worktree (removed, prunable or created again); " \
+    assert_includes out, "[MISSING] #{gone}: pair #{id} has no usable worktree (removed, prunable, moved or created again); " \
                           "last result not valid; the next wt sync deletes it\n"
 
     # ICH-729: the sync deletes the orphan pair with its entry, as the line said.

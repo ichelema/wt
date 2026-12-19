@@ -177,7 +177,12 @@ module Wt
         record_refusal(worktree, e)
         raise
       end
-      target = resolve(worktree, manifests)
+      target = begin
+        resolve(worktree, manifests)
+      rescue Pairs::RecoveryNeeded => e
+        # The [ERROR] line of the worktree, as for a pair in recovery and as `wt sync --all` reports it.
+        return finish(pairs: [unreadable_report(worktree, e.message)], unregistered: [], skipped: [])
+      end
       return finish(pairs: [], unregistered: [target], skipped: []) if target.is_a?(Unregistered)
 
       report = target.is_a?(PairReport) ? target : sync_pair(*target.first(2))
@@ -403,10 +408,13 @@ module Wt
     # registered only when every shared file it holds is in the hub as it is (D14); otherwise it
     # comes back as Unregistered and is not touched. A pair that never saved archives (registered,
     # then stopped before its first run) has no base either: it gets the same check. A simulation
-    # registers nothing: it comes back as the PairReport of what the registration would copy.
+    # registers nothing: it comes back as the PairReport of what the registration would copy. A
+    # worktree with a marker but no pair had a base: D14 never registers it (Pairs#check_instance).
     def resolve(worktree, manifests)
       pair = @pairs.find(worktree)
       return [pair, false, false] if pair && @pairs.synchronized?(pair)
+
+      @pairs.check_instance(worktree) unless pair
 
       paths, permissions = divergences(worktree, manifests.fetch(main), manifests.fetch(worktree))
       if paths.any? || permissions.any?
@@ -420,8 +428,8 @@ module Wt
     end
 
     # The shared entries of the worktree that are not in the hub as they are: the ones that differ
-    # in type, content or presence, and the ones that differ only in their permissions, which Unison
-    # compares too (section 14, E32; decision of the user of 2026-12-13). A directory that the hub
+    # in type, content or presence, and the ones that differ only in the permissions that Unison
+    # compares (section 14, E32 and E50; decision of the user of 2026-12-13). A directory that the hub
     # does not have is not a difference: what it holds is checked on its own.
     def divergences(worktree, hub, tree)
       paths = []
@@ -437,7 +445,7 @@ module Wt
     end
 
     def same_permissions?(worktree, path)
-      [main, worktree].map { File.lstat(File.join(it.b, path)).mode & 0o7777 }.uniq.size == 1
+      [main, worktree].map { File.lstat(File.join(it.b, path)).mode & Unison::PERMISSIONS }.uniq.size == 1
     rescue SystemCallError
       false
     end

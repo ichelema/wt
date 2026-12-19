@@ -91,3 +91,15 @@ All notable changes to wt are listed here. The format follows
   pair: it no longer moves the leftovers of the hub or runs Unison on it while the helper may still
   write there. Each pair that did not run reports the same error, and the command exits with 20
   (ICH-754).
+- A worktree without a pair whose shared files differ from the hub only by a setuid or setgid bit
+  is registered by `wt sync --all`, and `wt status` no longer reports it: wt compares the
+  permissions as Unison does, with the mask `0o1777`. A different sticky bit still needs
+  `wt attach` (ICH-723).
+- A worktree moved after its registration (`git worktree move`, the main worktree moved with the
+  worktree inside it, a directory above it replaced by a link), a worktree whose marker names a
+  pair that `.git/unison/state/pairs.json` no longer holds, and a worktree whose marker is not the
+  one wt wrote are no longer registered again by `wt sync --all`: that registration was a union
+  without a base, which brought back the files deleted since the last synchronization. `wt sync`,
+  `wt sync --all`, `wt status` and `wt remove` now exit with 20 for such a worktree and name
+  `wt attach <path>`, the only way out, which deletes the old pair. Until then the old pair is no
+  longer deleted as an orphan (ICH-732).

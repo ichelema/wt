@@ -527,6 +527,44 @@ class SyncTest < Minitest::Test
     assert_unregistered("the permissions differ from the hub: memory/a.md")
   end
 
+  # Sets +mode+ on +relative+ in +dir+ and checks that it holds: without the group of the file the
+  # kernel drops the setgid bit with no error.
+  def set_mode(dir, relative, mode)
+    path = File.join(dir, relative)
+    File.chmod(mode, path)
+
+    assert_equal format("%o", mode), format("%o", File.lstat(path).mode & 0o7777), path
+  end
+
+  # ICH-723 and section 14, E50: Unison compares the permissions with the mask 0o1777, so a setgid
+  # or setuid bit on one side only is no difference, and Unison does not copy it.
+  def test_a_worktree_that_differs_from_the_hub_only_by_setgid_or_setuid_is_registered
+    write_files({"memory/d/a.md" => "a\n", "memory/b.md" => "b\n"}, @main, @tree)
+    set_mode(@main, "memory/d", 0o2755)
+    set_mode(@tree, "memory/d", 0o755)
+    set_mode(@main, "memory/b.md", 0o4644)
+    set_mode(@tree, "memory/b.md", 0o644)
+
+    status, stdout, stderr = wt("status", dir: @main)
+
+    assert_equal [0, ""], [status, stderr], stdout
+    refute_includes stdout, "[UNREGISTERED]"
+    status, stdout, stderr = wt("sync", "--all", dir: @main)
+
+    assert_equal [0, ""], [status, stderr], stdout
+    assert_registered(stdout)
+    assert_equal [0o2755, 0o755, 0o4644, 0o644],
+      [[@main, "memory/d"], [@tree, "memory/d"], [@main, "memory/b.md"], [@tree, "memory/b.md"]].map { File.lstat(File.join(*it)).mode & 0o7777 }
+  end
+
+  # The sticky bit is in the mask of Unison: on one side only it stays a difference.
+  def test_a_worktree_that_differs_from_the_hub_by_the_sticky_bit_is_not_registered
+    write_files({"memory/d/a.md" => "a\n"}, @main, @tree)
+    set_mode(@main, "memory/d", 0o1755)
+    set_mode(@tree, "memory/d", 0o755)
+    assert_unregistered("the permissions differ from the hub: memory/d")
+  end
+
   def test_dry_run_on_a_clean_worktree_without_a_pair_registers_nothing
     write_files({"CLAUDE.md" => "rules\n", "memory/a.md" => "a\n"}, @main)
     hub = shared(@main)

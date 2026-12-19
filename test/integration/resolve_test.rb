@@ -225,7 +225,7 @@ class ResolveTest < Minitest::Test
     pair = pair_id
     git(@main, "worktree", "remove", "--force", @tree)
     message = "wt: the conflict of memory/a.md (#{id}) belongs to pair #{pair}, which has no usable worktree " \
-              "(removed, prunable or created again)\n"
+              "(removed, prunable, moved or created again)\n"
 
     assert_equal [20, "", message], resolve("memory/a.md", "--worktree", @tree, dir: @main)
     assert_equal [20, "", message], resolve("memory/a.md", "--worktree", @tree, "--manual", dir: @main)

@@ -64,7 +64,7 @@ class ListTest < Minitest::Test
 
   def missing_line(worktree, id, orphan:)
     entry = results.fetch(id)
-    "[MISSING] #{short(worktree)}: pair #{id} has no usable worktree (removed, prunable or created again); " \
+    "[MISSING] #{short(worktree)}: pair #{id} has no usable worktree (removed, prunable, moved or created again); " \
       "last result #{entry["time"]} #{entry["outcome"]}#{"; the next wt sync deletes it" if orphan}"
   end
 
@@ -253,7 +253,7 @@ class ListTest < Minitest::Test
     code, out, err = list
 
     assert_equal [0, ""], [code, err]
-    assert_includes out, "[MISSING] #{short(gone)}: pair #{id} has no usable worktree (removed, prunable or created again); " \
+    assert_includes out, "[MISSING] #{short(gone)}: pair #{id} has no usable worktree (removed, prunable, moved or created again); " \
                          "last result not valid; the next wt sync deletes it\n"
   end
 
@@ -402,8 +402,11 @@ class ListTest < Minitest::Test
     code, out, err = list_with_patch(<<~RUBY)
       Wt::Pairs.prepend(Module.new do
         private def marker(worktree)
-          register(worktree) unless $renewed
-          $renewed = true
+          # Set first: #register reads the marker too.
+          unless $renewed
+            $renewed = true
+            register(worktree)
+          end
           super
         end
       end)

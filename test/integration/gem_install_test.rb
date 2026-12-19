@@ -12,9 +12,13 @@ class GemInstallTest < Minitest::Test
       gem_file = File.join(tmp, "wt-sync.gem")
       gem_home = File.join(tmp, "gem_home")
       bin_dir = File.join(tmp, "bin")
+      # RubyGems signs the gem with ~/.gem/gem-private_key.pem when the user has one, and asks for
+      # its pass phrase: the build must not depend on the HOME of the user.
+      home = {"HOME" => File.join(tmp, "home")}
+      Dir.mkdir(home["HOME"])
 
-      run!("gem", "build", "wt-sync.gemspec", "--output", gem_file, chdir: ROOT)
-      run!("gem", "install", "--local", "--no-document",
+      run!(home, "gem", "build", "wt-sync.gemspec", "--output", gem_file, chdir: ROOT)
+      run!(home, "gem", "install", "--local", "--no-document",
         "--install-dir", gem_home, "--bindir", bin_dir, gem_file, chdir: tmp)
 
       # Without Bundler's variables and with GEM_HOME pointing at the temporary
@@ -36,8 +40,8 @@ class GemInstallTest < Minitest::Test
 
   private
 
-  def run!(*command, chdir:)
-    output, status = unbundled { Open3.capture2e(*command, chdir: chdir) }
+  def run!(env, *command, chdir:)
+    output, status = unbundled { Open3.capture2e(env, *command, chdir: chdir) }
     assert status.success?, "#{command.join(" ")} failed:\n#{output}"
   end
 

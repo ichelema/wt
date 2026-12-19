@@ -27,6 +27,11 @@ module Wt
     PREFERENCES = ["-ui", "text", "-auto", "-batch", "-dumbtty", "-fastcheck", "false",
       "-backuplocation", "central", "-backupcurrent", "Name *", "-backup", "Name *"].freeze
 
+    # The permission bits that Unison compares and copies: the default of its preference perms, which
+    # wt does not set. A setuid or setgid bit on one side only is no difference to Unison, the sticky
+    # bit is (section 14, E50).
+    PERMISSIONS = 0o1777
+
     # Unison writes .unison.mergenewarch-<name> next to the file, 21 bytes more than its name: with
     # NAME_MAX 255 a longer name fails before the helper runs (section 14, E45). The merge takes the
     # names up to this many bytes; a longer one changed on both sides is a normal conflict (decision

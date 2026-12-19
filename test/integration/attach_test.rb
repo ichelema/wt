@@ -75,8 +75,8 @@ class AttachTest < Minitest::Test
 
   # The id of the new pair that the first line of +out+ reports for +tree+, after the [DELETED] lines
   # of the generations it replaced.
-  def registered(out, tree = @tree)
-    id = out[/\A(?:\[DELETED\] [^\n]*\n)*\[REGISTERED\] #{Regexp.escape(tree)}: new pair (\h{16})\n/, 1]
+  def registered(out, tree = @tree, shown: tree)
+    id = out[/\A(?:\[DELETED\] [^\n]*\n)*\[REGISTERED\] #{Regexp.escape(shown)}: new pair (\h{16})\n/, 1]
 
     assert id, out
     assert_equal "#{id}\n", File.read(marker(tree))
@@ -397,27 +397,165 @@ class AttachTest < Minitest::Test
     refute_path_exists File.join(foreign, "memory")
   end
 
-  # A worktree moved with `git worktree move` is usable at its new path, which has no pair yet; Git no
-  # longer lists the old path, so its pair is an orphan, deleted first (decision of the user of 2026-12-14).
-  def test_a_worktree_moved_by_git_gets_a_new_generation_at_its_new_path
-    write_file(@main, "memory/a.md", "a\n")
-    code, out, = attach
-    old = registered(out)
+  # +tree+ registered and synchronized, then a deletion in it that no wt sync propagated yet: the
+  # first run of a new generation, a union, would bring memory/gone.md back (ICH-732). The id of its pair.
+  def pending_deletion(tree = @tree)
+    write_files({"memory/keep.md" => "keep\n", "memory/gone.md" => "gone\n"}, @main)
+    code, out, = attach(tree, dir: @main)
 
-    assert_equal 0, code
-    moved = File.join(sandbox, "moved tree")
-    git(@main, "worktree", "move", @tree, moved)
-    write_file(@main, "memory/b.md", "b\n")
+    assert_equal 0, code, out
+    File.delete(File.join(tree, "memory/gone.md"))
+    pair_id(tree)
+  end
 
+  # The line of a worktree at +moved+ whose marker names pair +id+, registered at +old+. The report
+  # names a worktree under the hub relative to it (+shown+).
+  def moved_error(id, old, moved, shown = moved)
+    "[ERROR] #{shown}: pair #{id} (#{old}): its worktree moved to #{moved} since the last synchronization; recovery " \
+      "needed, nothing was synchronized; 'wt attach #{Shellwords.escape(moved)}' #{UNION}\n"
+  end
+
+  # ICH-732: no command that a hook or an agent runs takes the moved worktree out of recovery or
+  # deletes the pair that its marker names, and the deleted file does not come back.
+  def assert_stays_in_recovery(moved, error, id)
+    assert_equal [20, error, "wt: synchronization failed\n"], wt("sync", dir: moved)
+    2.times do
+      code, out, = wt("sync", "--all", dir: @main)
+
+      assert_equal 20, code, out
+      assert_includes out, error
+      refute_match(/^\[(REGISTERED|DELETED)\]/, out)
+    end
+    code, out, = wt("status", dir: @main)
+
+    assert_equal 20, code
+    assert_includes out, error
+    code, out, = wt("remove", moved, dir: @main)
+
+    assert_equal 20, code, out
+    assert_path_exists moved
+    refute_path_exists File.join(moved, "memory/gone.md")
+    assert_includes pair_dirs, id
+    assert_includes registry.map { it["id"] }, id
+  end
+
+  # `wt attach` at the new path leaves the recovery: a new generation, whose union brings the deleted
+  # file back, and the pair of the old path deleted at once as a retired generation.
+  def assert_attached_after_the_move(moved, old, id, shown = moved)
     code, out, err = attach(moved, dir: @main)
 
     assert_equal [0, ""], [code, err]
-    id = registered(out, moved)
+    new = registered(out, moved, shown:)
 
-    refute_equal old, id
-    assert_equal "[DELETED] #{@tree}: pair #{old} deleted (its worktree is no longer listed by Git)", out.lines(chomp: true).first
-    assert_equal [[[id, [moved].pack("m0")]], [id]], [registry.map { it.values_at("id", "worktree") }, pair_dirs]
-    assert_equal "b\n", read(moved, "memory/b.md")
+    assert_equal ["[DELETED] #{old}: pair #{id} deleted (replaced by a new registration)", "[REGISTERED] #{shown}: new pair #{new}"],
+      out.lines(chomp: true).first(2)
+    assert_equal [[[new, [moved].pack("m0")]], [new]], [registry.map { it.values_at("id", "worktree") }, pair_dirs]
+    assert_equal "gone\n", read(moved, "memory/gone.md")
+    assert_equal [0, "[OK] #{shown}: synchronization complete\n", ""], wt("sync", dir: moved)
+  end
+
+  # ICH-732: a pair in recovery, then `git worktree move`. The marker names the pair of the old path:
+  # D14 does not register the worktree at its new path, only `wt attach` does.
+  def test_a_moved_worktree_whose_pair_needs_recovery_stays_in_recovery
+    id = pending_deletion
+    dir = File.join(@state, "pairs", id)
+    Dir.children(dir).grep(ARCHIVE).each { File.delete(File.join(dir, it)) }
+    moved = File.join(sandbox, "moved tree")
+    git(@main, "worktree", "move", @tree, moved)
+
+    assert_stays_in_recovery(moved, moved_error(id, @tree, moved), id)
+    assert_attached_after_the_move(moved, @tree, id)
+  end
+
+  # ICH-732 and decision of the user of 2026-12-19: a healthy pair moved with `git worktree move` is
+  # in recovery too. Unison names its archives after the roots: at the new path it would find none and
+  # start from scratch with 0 (section 14, E51).
+  def test_a_worktree_moved_by_git_stays_in_recovery_until_attach
+    id = pending_deletion
+    moved = File.join(sandbox, "moved tree")
+    git(@main, "worktree", "move", @tree, moved)
+
+    assert_stays_in_recovery(moved, moved_error(id, @tree, moved), id)
+    assert_attached_after_the_move(moved, @tree, id)
+  end
+
+  # ICH-732: the hub moves with the worktree inside it (the layout .claude/worktrees/). Git lists the
+  # worktree at its new path once repaired, or at once with --relative-paths.
+  def assert_recovery_inside_a_moved_hub(*options)
+    git(@main, "worktree", "remove", "--force", @tree)
+    inner = add_worktree(@main, File.join(@main, ".claude", "worktrees", "inner"), "--detach", *options)
+    id = pending_deletion(inner)
+    hub = File.join(sandbox, "moved hub")
+    File.rename(@main, hub)
+    moved = File.join(hub, ".claude", "worktrees", "inner")
+    git(hub, "worktree", "repair", moved) if options.empty?
+    @main = hub
+    @state = File.join(hub, ".git", "unison")
+
+    shown = ".claude/worktrees/inner"
+
+    assert_stays_in_recovery(moved, moved_error(id, inner, moved, shown), id)
+    assert_attached_after_the_move(moved, inner, id, shown)
+  end
+
+  def test_a_worktree_inside_a_moved_hub_stays_in_recovery
+    assert_recovery_inside_a_moved_hub
+  end
+
+  def test_a_worktree_with_relative_paths_inside_a_moved_hub_stays_in_recovery
+    assert_recovery_inside_a_moved_hub("--relative-paths")
+  end
+
+  # ICH-732: a marker that is not the one wt wrote (here without its line break) is no new instance either.
+  def test_a_worktree_whose_marker_is_not_the_one_wt_wrote_stays_in_recovery
+    id = pending_deletion
+    File.write(marker, id)
+    error = "[ERROR] #{@tree}: pair #{id} (#{@tree}): the marker of its worktree is not the one wt wrote; recovery needed, " \
+            "nothing was synchronized; 'wt attach #{Shellwords.escape(@tree)}' #{UNION}\n"
+
+    assert_stays_in_recovery(@tree, error, id)
+    code, out, err = attach
+
+    assert_equal [0, ""], [code, err]
+    new = registered(out)
+
+    assert_equal "[DELETED] #{@tree}: pair #{id} deleted (replaced by a new registration)", out.lines(chomp: true).first
+    assert_equal [[new], [new]], [registry.map { it["id"] }, pair_dirs]
+  end
+
+  # A marker that holds no id names no pair to keep or to delete: the worktree stays in recovery,
+  # and `wt attach` replaces only the generation of its path.
+  def test_a_worktree_whose_marker_names_no_pair_stays_in_recovery
+    id = pending_deletion
+    File.write(marker, "not an id\n")
+    error = "[ERROR] #{@tree}: the marker of the worktree names no pair; recovery needed, nothing was synchronized; " \
+            "'wt attach #{Shellwords.escape(@tree)}' #{UNION}\n"
+
+    assert_stays_in_recovery(@tree, error, id)
+    code, out, err = attach
+
+    assert_equal [0, ""], [code, err]
+    new = registered(out)
+
+    assert_equal "[DELETED] #{@tree}: pair #{id} deleted (replaced by a new registration)", out.lines(chomp: true).first
+    assert_equal [[new], [new]], [registry.map { it["id"] }, pair_dirs]
+  end
+
+  # The hostile environment of CLAUDE.md: a new path that is not valid UTF-8, no locale, and the
+  # GIT_DIR of another repository, as a hook inherits it.
+  def test_a_worktree_moved_to_a_path_that_is_not_utf8_stays_in_recovery_without_a_locale
+    id = pending_deletion
+    moved = File.join(sandbox.b, "caf\xE9 moved".b)
+    git(@main, "worktree", "move", @tree, moved)
+    other = File.join(sandbox, "other")
+    git(sandbox, "init", "-q", "-b", "main", other)
+
+    code, out, err = wt("sync", "--all", dir: @main, env: {"LC_ALL" => "C", "GIT_DIR" => File.join(other, ".git")})
+
+    assert_equal [20, "wt: synchronization failed\n"], [code, err]
+    assert_includes out.b, "[ERROR] #{moved}: pair #{id} (#{@tree}): its worktree moved to #{moved} since the last".b
+    refute_path_exists File.join(moved, "memory/gone.md")
+    assert_includes pair_dirs, id
   end
 
   # T17: the checks of `wt sync`, before any write.

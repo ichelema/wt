@@ -117,11 +117,12 @@ module Wt
 
     # The pairs whose worktree Git no longer lists (WT_PLAN.md, section 8, «Rimozione» point 6). A
     # worktree that Git lists, prunable, locked or moved by hand, is not an orphan. Nor is a pair that
-    # the marker of a worktree whose directory is gone still names: Git may print another path for it
-    # (a link changed after the registration), and the directory may come back.
+    # the marker of a worktree that Git knows still names: the worktree moved (`git worktree move`, a
+    # moved hub, a link changed above it) and waits for `wt attach`, or its directory is gone and may
+    # come back (ICH-732). A marker that wt cannot read may name any pair: none is an orphan.
     # +registered+: the pairs of one read of the registry, which `wt list` uses for every row.
     def orphans(registered = all)
-      kept = markers_of_missing_worktrees
+      kept = markers or return []
       registered.reject { @repository.listed?(it.worktree) || kept.include?(it.id.b) }
     end
 
@@ -167,6 +168,27 @@ module Wt
     # compares it with its one read of the registry, as #find does with a read of its own.
     def marker_id(dir) = marker(linked_worktree(dir))&.chomp
 
+    # Raises RecoveryNeeded when +worktree+, which #find gives no pair, has a marker: it had a base,
+    # which its first run as a new generation would not have. The worktree moved (Unison finds no
+    # archive for the new root and starts from scratch, section 14, E51), the registry was lost, or
+    # the marker is not the one wt wrote. Only `wt attach` starts a new base there, never D14
+    # (WT_PLAN.md, sections 7 and 8; decisions of the user of 2026-12-19).
+    def check_instance(worktree)
+      worktree = linked_worktree(worktree)
+      content = marker(worktree) or return
+      id = content.b.chomp
+      problem = if !id.match?(ID)
+        "the marker of the worktree names no pair"
+      elsif (entry = read.find { it["id"].b == id }).nil?
+        "the marker of the worktree names pair #{id}, which the registry does not hold"
+      elsif entry["worktree"] == encode(worktree)
+        "pair #{id} (#{worktree}): the marker of its worktree is not the one wt wrote"
+      else
+        "pair #{id} (#{decode(entry["worktree"])}): its worktree moved to #{worktree} since the last synchronization"
+      end
+      raise recovery_error(problem, worktree)
+    end
+
     # Whether a run of Unison with an exit status saved the archives of +pair+. Without them the
     # next run is a first synchronization: a union with no base (section 14, E6d).
     def synchronized?(pair)
@@ -187,15 +209,34 @@ module Wt
     # Registers a new generation for +worktree+ and returns its pair. The writes go in this order:
     # the directory, the registry, the marker. A failed write takes back the directory and the
     # entry; an interruption leaves at most a directory that no entry names, never a generation
-    # that a new instance reuses. The generation it replaces is deleted after it (decision of the user
-    # of 2026-12-13): a failure there leaves a directory without an entry, which the next command deletes.
+    # that a new instance reuses. The generations it replaces are deleted after it (decision of the
+    # user of 2026-12-13): the one registered on its path, and the one its old marker named (a moved
+    # worktree, a lost registry: ICH-732). A failure there leaves a directory without an entry, which
+    # the next command deletes. A generation that the marker of another worktree names keeps its
+    # directory: it is the base of that worktree, which waits for `wt attach` (section 8, «Rimozione»
+    # point 5). A marker that is not the id of a pair names nothing.
     def register(worktree)
       worktree = linked_worktree(worktree)
       raise Error, "wt is not initialized in this repository: run 'wt init'" unless File.directory?(pairs_dir)
 
       previous = read
+      # Read before #new_generation writes the new id in the marker.
+      named = marker(worktree)&.b&.chomp
       pair = new_generation(worktree, previous)
-      previous.each { discard(it["id"], worktree, "retired", entry: false) if it["worktree"] == encode(worktree) }
+      # The id of every generation to retire => the worktree of its line in the report.
+      same_path = previous.select { it["worktree"] == encode(worktree) }.map { it["id"].b }
+      replaced = same_path.to_h { [it, worktree] }
+      if named&.match?(ID) && !replaced.key?(named)
+        old = previous.find { it["id"].b == named }
+        replaced[named] = old ? decode(old["worktree"]) : worktree
+      end
+      kept = markers || replaced.keys
+      replaced.each do |id, path|
+        next if kept.include?(id)
+
+        # #new_generation already dropped the entries of the same path.
+        discard(id.dup.force_encoding(Encoding::UTF_8), path, "retired", entry: !same_path.include?(id))
+      end
       pair
     end
 
@@ -325,23 +366,6 @@ module Wt
       nil
     end
 
-    # The ids in the markers of the worktrees whose directory is gone: their private Git directory
-    # names, in gitdir, a .git file that does not exist. After `git worktree move` it names the new
-    # place, which exists: the pair of the old path stays an orphan (decision of the user of 2026-12-14).
-    def markers_of_missing_worktrees
-      admin = File.join(@repository.git_common_dir.b, "worktrees")
-      Dir.children(admin).filter_map do |name|
-        dir = File.join(admin, name.b)
-        next if File.exist?(File.expand_path(File.read(File.join(dir, "gitdir")).b.chomp, dir))
-
-        File.read(File.join(dir, MARKER)).b.chomp
-      rescue SystemCallError
-        nil
-      end
-    rescue SystemCallError
-      []
-    end
-
     # The ids that the markers of the worktrees that Git knows hold, one per private Git directory, or
     # nil when wt cannot read one of them.
     def markers
@@ -446,9 +470,11 @@ module Wt
 
     # The message names the way out and what it costs: without a base the union cannot tell a change
     # made on one side from a conflict (section 14, E30).
-    def recovery(pair, reason)
-      RecoveryNeeded.new("pair #{pair.id} (#{pair.worktree}): #{reason}; recovery needed, nothing was synchronized; " \
-        "'#{Output.attach_command(pair.worktree)}' starts a new base: a union, where a file deleted since the last " \
+    def recovery(pair, reason) = recovery_error("pair #{pair.id} (#{pair.worktree}): #{reason}", pair.worktree)
+
+    def recovery_error(problem, worktree)
+      RecoveryNeeded.new("#{problem}; recovery needed, nothing was synchronized; " \
+        "'#{Output.attach_command(worktree)}' starts a new base: a union, where a file deleted since the last " \
         "synchronization comes back and a file changed on one side only becomes a conflict")
     end
 
