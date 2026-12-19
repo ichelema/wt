@@ -367,7 +367,7 @@ module Wt
       (@deleted << Deleted.new(id:, worktree:, reason:, error: nil, kept:, kept_dir: (kept_dir if kept.any?))).last
     rescue Error, SystemCallError => e
       message = e.is_a?(Error) ? e.message : "cannot delete #{dir}: #{e.message}"
-      (@deleted << Deleted.new(id:, worktree:, reason:, error: message, kept:, kept_dir: (kept_dir if kept&.any?))).last
+      (@deleted << Deleted.new(id:, worktree:, reason:, error: message, kept:, kept_dir: (kept_dir if kept.any?))).last
     end
 
     # The files of the hub under +paths+ that are not directories, as bytes: the files that a run
@@ -433,25 +433,18 @@ module Wt
     # a backup that is no longer there is skipped (A5).
     def keep_copies(dir, id, kept, kept_dir)
       hub_deletions(dir).each do |path|
-        next if in_hub?(path)
+        next if present?(File.join(@repository.main_worktree.b, path.b))
 
         backup = File.join(dir.b, "backup", path.b)
         next unless present?(backup)
 
-        target = File.join(kept_dir.b, path.b).force_encoding(Encoding::UTF_8)
-        FileUtils.mkdir_p(File.dirname(target.b), mode: 0o700)
-        File.rename(backup, target.b)
+        target = File.join(kept_dir.b, path.b)
+        FileUtils.mkdir_p(File.dirname(target), mode: 0o700)
+        File.rename(backup, target)
         kept << path
       end
     rescue SystemCallError => e
       raise Error, "cannot keep the copies of pair #{id}: #{e.message}"
-    end
-
-    def in_hub?(path)
-      File.lstat(File.join(@repository.main_worktree.b, path.b))
-      true
-    rescue Errno::ENOENT
-      false
     end
 
     def present?(path)
