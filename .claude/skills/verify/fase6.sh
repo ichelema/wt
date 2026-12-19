@@ -1,7 +1,9 @@
 #!/usr/bin/env bash
 # Verify of the phase 6 batches on the installed gem. Batch 6a (ICH-778, ICH-781): the hooks of
 # Claude Code `wt hook session-start` and `wt hook pre-tool-use`, `wt hooks install [--local]` and the
-# hook checks of `wt doctor`. Batch 6b (ICH-779): `wt hook stop`. Real Claude Code is not driven
+# hook checks of `wt doctor`. Batch 6b (ICH-779): `wt hook stop`. Batch 6c (ICH-732, ICH-723): a
+# moved worktree or a lost registry stays in recovery, and D14 compares the permissions with the
+# mask of Unison. Real Claude Code is not driven
 # here: see section 9 of SKILL.md.
 # Usage: fase6.sh <temporary dir with bin/ and gh/> <dir of the ruby binary>
 # One line per proof; the full capture only on a mismatch. See section 9 of SKILL.md.
@@ -323,6 +325,101 @@ stop "GIT_DIR di un altro repository: sync del repository del cwd" 0 "" "$C2" "$
 WTX=()
 expect "GIT_DIR: la modifica è nell'hub del cwd" test "$(cat "$C2/CLAUDE.md")" = "stop con GIT_DIR"
 stop "cwd in un submodule senza wt init: 0" 0 "" "$SUB/sub" "$SUB/sub" s1; quiet "stop nel submodule"
+
+section "J. Worktree spostato o registro perso: recovery fino a wt attach (lotto 6c, ICH-732)"
+# A hub with two shared files; +1 a worktree registered by wt sync --all, then a deletion in it
+# that no sync propagated: a union without a base would bring memory/gone.md back.
+moverepo() { newrepo "$1"; mkdir -p "$1/memory"; echo keep > "$1/memory/keep.md"; echo gone > "$1/memory/gone.md"; ( cd "$1" && wtenv wt init ) >/dev/null 2>&1; }
+M="$F/move"; moverepo "$M"; nohook "$M" --detach "$F/mv-a"
+check "sync --all registra il worktree" 0 "[REGISTERED] $REAL/f6/mv-a: new pair" "$M" sync --all
+ID=$(cat "$M/.git/worktrees/mv-a/wt-pair-id"); rm "$F/mv-a/memory/gone.md"
+git -C "$M" worktree move "$F/mv-a" "$F/mv b"
+check "git worktree move, poi sync --all: 20" 20 "[ERROR] $REAL/f6/mv b: pair $ID ($REAL/f6/mv-a): its worktree moved to $REAL/f6/mv b since the last synchronization" "$M" sync --all
+CMD=$(grep -o "'wt attach [^']*'" "$V/out" | head -1 | tr -d "'")
+expect "sync --all: nessun [REGISTERED] né [DELETED]" sh -c "! grep -qE '^\[(REGISTERED|DELETED)\]' '$V/out'"
+expect "sync --all: gone.md non torna" test ! -e "$F/mv b/memory/gone.md"
+check "secondo sync --all: ancora 20" 20 "recovery needed" "$M" sync --all
+expect "pairs/<id> della coppia spostata conservata" test -d "$M/.git/unison/pairs/$ID"
+check "sync nel worktree spostato: 20 con [ERROR]" 20 "wt: synchronization failed" "$F/mv b" sync
+expect "sync nel worktree: riga [ERROR]" grep -qF "[ERROR] $REAL/f6/mv b: pair $ID" "$V/out"
+check "sync --dry-run: 20" 20 "its worktree moved to" "$M" sync --all --dry-run
+check "status: 20" 20 "its worktree moved to" "$M" status
+expect "status: [MISSING] della coppia vecchia, senza cancellazione" sh -c "grep -qF '(removed, prunable, moved or created again)' '$V/out' && ! grep -qF 'the next wt sync deletes it' '$V/out'"
+check "status --worktree del percorso nuovo: 20" 20 "[ERROR] $REAL/f6/mv b" "$M" status --worktree "$F/mv b"
+check "status --json: 20, JSON valido" 20 "" "$M" status --json
+expect "status --json: un documento" "$RB/ruby" -rjson -e 'JSON.parse(File.read(ARGV[0]))' "$V/out"
+check "list: 0, sola lettura" 0 "[MISSING]" "$M" list
+check "remove del worktree spostato: 20" 20 "recovery needed" "$M" remove "$F/mv b"
+expect "remove: worktree e gone.md come prima" sh -c "test -d '$F/mv b' && test ! -e '$F/mv b/memory/gone.md'"
+pre "pre-tool-use: git worktree remove bloccata (2)" 2 "recovery needed" "$M" "$M" "git worktree remove '$F/mv b'"
+expect "pre-tool-use: il worktree resta" test -d "$F/mv b"
+stop "stop: 20 diventa una riga per l'utente (0)" 0 "systemMessage" "$M" "$M" j1
+expect "comando stampato trovato" test -n "$CMD"
+run "il comando wt attach stampato, eseguito da sh: 0" 0 "[DELETED] $REAL/f6/mv-a: pair $ID deleted (replaced by a new registration)" "$M" sh -c "$CMD"
+expect "attach: pairs/<id> vecchia cancellata" test ! -e "$M/.git/unison/pairs/$ID"
+expect "attach: l'unione riporta gone.md (effetto accettato)" test -e "$F/mv b/memory/gone.md"
+check "dopo attach: sync --all 0" 0 "" "$M" sync --all
+
+# The hub moves with the worktree inside it (.claude/worktrees/), then git worktree repair.
+moverepo "$F/hub1"; nohook "$F/hub1" --detach "$F/hub1/.claude/worktrees/in"
+check "hub: sync --all registra" 0 "[REGISTERED]" "$F/hub1" sync --all
+IDH=$(cat "$F/hub1/.git/worktrees/in/wt-pair-id"); rm "$F/hub1/.claude/worktrees/in/memory/gone.md"
+mv "$F/hub1" "$F/hub2"; git -C "$F/hub2" worktree repair "$F/hub2/.claude/worktrees/in" 2>/dev/null
+check "hub spostato con repair: 20" 20 "pair $IDH ($REAL/f6/hub1/.claude/worktrees/in): its worktree moved to $REAL/f6/hub2/.claude/worktrees/in" "$F/hub2" sync --all
+expect "hub spostato: gone.md non torna" test ! -e "$F/hub2/.claude/worktrees/in/memory/gone.md"
+expect "hub spostato: pairs/<id> conservata" test -d "$F/hub2/.git/unison/pairs/$IDH"
+
+# state/pairs.json lost: every worktree with a marker stays in recovery, also without its directory.
+LR="$F/lost"; moverepo "$LR"; nohook "$LR" --detach "$F/lost-a"; nohook "$LR" --detach "$F/lost-b"
+check "registro: sync --all registra due worktree" 0 "" "$LR" sync --all
+IDA=$(cat "$LR/.git/worktrees/lost-a/wt-pair-id"); IDB=$(cat "$LR/.git/worktrees/lost-b/wt-pair-id")
+rm "$F/lost-a/memory/gone.md" "$LR/.git/unison/state/pairs.json"; rm -r "$LR/.git/unison/pairs/$IDB"
+check "registro perso: sync --all 20" 20 "[ERROR] $REAL/f6/lost-a: the marker of the worktree names pair $IDA, which the registry does not hold" "$LR" sync --all
+expect "registro perso: anche il worktree senza directory della coppia" grep -qF "[ERROR] $REAL/f6/lost-b: the marker of the worktree names pair $IDB" "$V/out"
+check "registro perso, secondo sync --all: 20" 20 "" "$LR" sync --all
+expect "registro perso: nessun [DELETED], directory conservata, gone.md assente" sh -c "! grep -qF '[DELETED]' '$V/out' && test -d '$LR/.git/unison/pairs/$IDA' && test ! -e '$F/lost-a/memory/gone.md'"
+check "registro perso: wt attach esce dal recovery" 0 "[DELETED] $REAL/f6/lost-a: pair $IDA deleted (replaced by a new registration)" "$LR" attach "$F/lost-a"
+
+# The old path reused by git worktree add, with the real post-checkout hook of wt: the hook
+# attaches the new worktree and keeps the directory of the moved one, which its marker names.
+RU="$F/reuse"; moverepo "$RU"; nohook "$RU" --detach "$F/ru-a"
+check "riuso: sync --all registra" 0 "" "$RU" sync --all
+IDR=$(cat "$RU/.git/worktrees/ru-a/wt-pair-id")
+git -C "$RU" worktree move "$F/ru-a" "$F/ru-b"
+( cd "$RU" && wtenv git worktree add -q --detach "$F/ru-a" ) >"$V/out" 2>"$V/err"
+expect "git worktree add con l'hook: 0, nuovo worktree registrato" sh -c "grep -qF '[REGISTERED] $REAL/f6/ru-a: new pair' '$V/err'"
+expect "hook: la directory della coppia spostata resta" test -d "$RU/.git/unison/pairs/$IDR"
+check "riuso: il worktree spostato resta a 20" 20 "[ERROR] $REAL/f6/ru-b: the marker of the worktree names pair $IDR, which the registry does not hold" "$RU" sync --all
+
+# Hostile environment: no locale (env -i), a new path that is not UTF-8, GIT_DIR of another repository.
+HR="$F/hostile"; moverepo "$HR"; nohook "$HR" --detach "$F/ho-a"
+check "ostile: sync --all registra" 0 "" "$HR" sync --all
+IDO=$(cat "$HR/.git/worktrees/ho-a/wt-pair-id"); rm "$F/ho-a/memory/gone.md"
+git -C "$HR" worktree move "$F/ho-a" "$F/$(printf 'caf\xe9 mv')"
+WTX=(GIT_DIR="$R/.git")
+check "ostile: nome non UTF-8 senza locale e con GIT_DIR: 20" 20 "$(printf "its worktree moved to $REAL/f6/caf\xe9 mv")" "$HR" sync --all
+WTX=()
+expect "ostile: gone.md non torna" test ! -e "$F/$(printf 'caf\xe9 mv')/memory/gone.md"
+check "ostile: --json con U+FFFD" 20 "" "$HR" sync --all --json
+expect "ostile: --json valido" "$RB/ruby" -rjson -e 'JSON.parse(File.read(ARGV[0]))' "$V/out"
+
+section "L. D14 con la maschera dei permessi di Unison (lotto 6c, ICH-723)"
+PR_="$F/perm"; newrepo "$PR_"; mkdir -p "$PR_/memory/d"; echo a > "$PR_/memory/d/a.md"; echo b > "$PR_/memory/b.md"
+( cd "$PR_" && wtenv wt init ) >/dev/null 2>&1
+nohook "$PR_" --detach "$PR_/.claude/worktrees/g"; PG="$PR_/.claude/worktrees/g"
+mkdir -p "$PG/memory/d"; echo a > "$PG/memory/d/a.md"; echo b > "$PG/memory/b.md"
+chmod 2755 "$PR_/memory/d"; chmod 755 "$PG/memory/d"; chmod 4644 "$PR_/memory/b.md"; chmod 644 "$PG/memory/b.md"
+expect "setgid e setuid davvero impostati nell'hub" test "$(stat -c %a "$PR_/memory/d") $(stat -c %a "$PR_/memory/b.md")" = "2755 4644"
+check "status: solo setgid e setuid diversi, 0" 0 "" "$PR_" status
+expect "status: nessun [UNREGISTERED]" sh -c "! grep -qF '[UNREGISTERED]' '$V/out'"
+check "sync --all registra con 0" 0 "[REGISTERED] .claude/worktrees/g: new pair" "$PR_" sync --all
+expect "i bit restano dove erano (Unison non li copia)" test "$(stat -c %a "$PG/memory/d") $(stat -c %a "$PG/memory/b.md")" = "755 644"
+check "sync --all di nuovo: 0" 0 "" "$PR_" sync --all
+nohook "$PR_" --detach "$PR_/.claude/worktrees/s"; PS="$PR_/.claude/worktrees/s"
+mkdir -p "$PS/memory/d"; echo a > "$PS/memory/d/a.md"; echo b > "$PS/memory/b.md"; chmod 4644 "$PS/memory/b.md"; chmod 3755 "$PS/memory/d"
+expect "sticky davvero impostato nel worktree" test "$(stat -c %a "$PS/memory/d")" = 3755
+check "sticky diverso: 10 con wt attach" 10 "the permissions differ from the hub: memory/d" "$PR_" sync --all
+check "status con lo sticky diverso: 10" 10 "[UNREGISTERED] .claude/worktrees/s" "$PR_" status
 
 section "H. Costo di avvio dell'hook"
 bash_json "git status" "$R"
