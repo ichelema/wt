@@ -35,7 +35,12 @@ class ClaudeHookUnitTest < Minitest::Test
     lines = Array.new(200) { "é" * 50 }
 
     assert_equal [*lines.first(79), "... 121 more lines: run 'wt status'"], limit(lines)
-    assert_equal ["... 2 more lines: run 'wt status'"], limit(["x" * 8000, "y"])
+  end
+
+  # One line longer than 2000 bytes is cut, and the lines after it stay.
+  def test_a_long_line_is_cut_and_the_next_one_stays
+    assert_equal ["#{"x" * 2000}... (6000 more bytes)", "y"], limit(["x" * 8000, "y"])
+    assert_equal ["x" * 2000, "y"], limit(["x" * 2000, "y"])
   end
 
   def test_a_closed_stdin_is_no_command
@@ -58,9 +63,12 @@ class ClaudeHookUnitTest < Minitest::Test
     stderr&.close
   end
 
-  # The lines of a stop end with the command that lists the conflicts.
-  def test_the_lines_of_a_stop_name_wt_conflicts
-    assert_equal ["... 2 more lines: run 'wt conflicts --all'"], Wt::ClaudeHook.send(:limit, ["x" * 8000, "y"], more: "wt conflicts --all")
+  # The lines of a stop end with the commands that list what they leave out.
+  def test_the_lines_of_a_stop_name_the_commands_that_list_them
+    lines = Array.new(81) { "x" * 99 }
+
+    assert_equal [*lines.first(80), "... 1 more lines: run 'wt conflicts --all' and 'wt status'"],
+      Wt::ClaudeHook.send(:limit, lines, more: "'wt conflicts --all' and 'wt status'")
   end
 
   # Stop never exits with 2 for a failure (readings approved with the plan of ICH-779, R8): Ctrl-C

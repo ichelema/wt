@@ -306,7 +306,7 @@ class StopHookTest < Minitest::Test
     assert_equal [0, "", ""], stop(session: "in-a", cwd: other)
     assert_equal [2, "", lines(*stopped(1), *told)], stop(session: "in-main")
     assert_equal [2, "", lines(*stopped(1), *told)], stop(session: "in-u", cwd: own)
-    assert_equal [0, reminder(entries(1, ".claude/worktrees/u to attach")), ""], stop(session: "in-main")
+    assert_equal [0, reminder(entries(1, ".claude/worktrees/u to attach", run: "'wt status'")), ""], stop(session: "in-main")
     assert_equal [["in-main", key], ["in-u", key]], marks
     refute_path_exists File.join(@main, "memory/x.md")
 
@@ -329,9 +329,28 @@ class StopHookTest < Minitest::Test
     key = "attach:#{[own.b].pack("m0")}"
 
     assert_equal 2, stop.first
-    assert_equal [0, reminder(entries(1, ".claude/worktrees/u to attach")), ""], stop
+    assert_equal [0, reminder(entries(1, ".claude/worktrees/u to attach", run: "'wt status'")), ""], stop
     assert_equal [0, ""], stop.values_at(0, 2)
     assert_equal [["s", key]], marks
+  end
+
+  # A worktree to attach with many files of its own: the line of its paths is cut, and the model
+  # still reads the worktree and the wt attach command. A conflict beside it names both commands.
+  def test_a_long_list_of_files_to_attach_keeps_the_command
+    conflicted = tree("w")
+    conflict(conflicted)
+    own = tree("u")
+    names = Array.new(400) { |index| format("memory/own-%03d.md", index) }
+    names.each { write_file(own, it, "mine\n") }
+
+    code, out, err = stop
+
+    assert_equal [2, ""], [code, out]
+    assert_includes err, "[UNREGISTERED] .claude/worktrees/u: its shared files differ from the hub: memory/own-000.md, memory/own-001.md"
+    assert_match(/\.\.\. \(\d+ more bytes\)\n  action: wt attach #{Regexp.escape(Shellwords.escape(own))}\n/, err)
+    shown = "memory/a.md in .claude/worktrees/w, .claude/worktrees/u to attach"
+
+    assert_equal [0, reminder(entries(2, shown, run: "'wt conflicts --all' and 'wt status'")), ""], stop
   end
 
   # A worktree that Git no longer lists leaves the registry too.
@@ -617,7 +636,7 @@ class StopHookTest < Minitest::Test
       "  action: wt resolve #{path} --worktree #{Shellwords.escape(tree)} --manual"]
   end
 
-  def entries(count, names) = "wt: #{count} open #{(count == 1) ? "entry" : "entries"} in the shared files: #{names}; run 'wt conflicts --all'."
+  def entries(count, names, run: "'wt conflicts --all'") = "wt: #{count} open #{(count == 1) ? "entry" : "entries"} in the shared files: #{names}; run #{run}."
 
   def reminder(text) = "#{JSON.generate("systemMessage" => text)}\n"
 

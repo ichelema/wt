@@ -29,6 +29,10 @@ module Wt
     # before, after the heading and the next step.
     REPORT_LIMIT = 8000
 
+    # A longer line, such as the paths of a worktree to attach, is cut: whole, it would leave out
+    # every line after it, and with them the command of its entry.
+    LINE_LIMIT = 2000
+
     NEXT = {
       EXIT_CONFLICT => "run the 'action:' command of each line below ('wt resolve ... --manual' for a conflict, " \
                        "'wt attach' for a worktree to attach); 'wt conflicts' lists the open conflicts. " \
@@ -129,7 +133,7 @@ module Wt
         write(stderr, ["wt: the shared files have #{result.fresh.size} open #{plural(result.fresh.size, "entry", "entries")} " \
                        "that this session was not told about ('wt sync --all' exited with #{result.code} in #{result.main}).",
           "Next: #{next_step(EXIT_CONFLICT)} wt stops the turn once for each of them.",
-          *limit(result.fresh.flat_map(&:lines), more: "wt conflicts --all")])
+          *limit(result.fresh.flat_map(&:lines), more: commands(result.fresh))])
         return EXIT_BLOCK
       end
 
@@ -155,7 +159,7 @@ module Wt
       if told.any?
         names = told.first(3).map(&:name).join(", ")
         names += " and #{told.size - 3} more" if told.size > 3
-        parts << "wt: #{told.size} open #{plural(told.size, "entry", "entries")} in the shared files: #{names}; run 'wt conflicts --all'."
+        parts << "wt: #{told.size} open #{plural(told.size, "entry", "entries")} in the shared files: #{names}; run #{commands(told)}."
       end
       parts << "wt could not tell the model: #{result.unsent}." if result.unsent
       if result.code == EXIT_ERROR
@@ -174,6 +178,9 @@ module Wt
     end
 
     def self.plural(count, one, many) = (count == 1) ? one : many
+
+    # The commands that list +items+, quoted.
+    def self.commands(items) = items.map(&:command).uniq.map { "'#{it}'" }.join(" and ")
 
     # [session_id, cwd] of the input of Stop, nil when missing. Without a session_id the hook never
     # stops the turn (R13).
@@ -251,10 +258,11 @@ module Wt
       common if result.success? && File.file?(File.join(common, "unison", "config.yml"))
     end
 
-    def self.limit(lines, more: "wt status")
+    def self.limit(lines, more: "'wt status'")
+      lines = lines.map { (it.bytesize > LINE_LIMIT) ? "#{it.byteslice(0, LINE_LIMIT)}... (#{it.bytesize - LINE_LIMIT} more bytes)" : it }
       size = 0
       kept = lines.take_while { (size += it.bytesize + 1) <= REPORT_LIMIT }
-      (kept.size == lines.size) ? kept : [*kept, "... #{lines.size - kept.size} more lines: run '#{more}'"]
+      (kept.size == lines.size) ? kept : [*kept, "... #{lines.size - kept.size} more lines: run #{more}"]
     end
 
     def self.next_step(code) = NEXT.fetch(code, "run 'wt sync --all' and read its output.")
@@ -268,7 +276,7 @@ module Wt
       nil
     end
 
-    private_class_method :read, :pre_tool_use, :session_start, :stop, :reminder, :remind, :plural, :stop_fields, :fields, :session_dir, :synchronize, :common_dir,
+    private_class_method :read, :pre_tool_use, :session_start, :stop, :reminder, :remind, :plural, :commands, :stop_fields, :fields, :session_dir, :synchronize, :common_dir,
       :limit, :next_step, :write
   end
 end

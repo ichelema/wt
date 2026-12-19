@@ -12,7 +12,10 @@ module Wt
   class StopHook
     # +key+ names the entry in Notified; +lines+ are what the model reads; +name+ is the short form
     # of the reminder for the user.
-    Item = Data.define(:key, :lines, :name)
+    Item = Data.define(:key, :lines, :name) do
+      # The command that lists the entry: `wt conflicts` knows only the registry of the conflicts.
+      def command = key.start_with?(Notified::ATTACH) ? "wt status" : "wt conflicts --all"
+    end
 
     # +fresh+: the entries that this session was not told yet; +known+: the ones it was told.
     # +unsent+ is nil when the marks of +fresh+ are written, otherwise the message of the failure.
