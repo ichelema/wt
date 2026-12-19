@@ -10,9 +10,14 @@ module Wt
     # Returns { relative path => entry }, with the paths as bytes: a name may not be valid UTF-8.
     # An entry is ["file", SHA-256], ["directory"], ["link", target] or ["other"]. A shared path that
     # does not exist has no entry.
-    def self.of(root, paths)
+    def self.of(root, paths) = scan(root, paths, true)
+
+    # The same entries, with ["file"] for a file: only the names count, and no file is read.
+    def self.names(root, paths) = scan(root, paths, false)
+
+    def self.scan(root, paths, digest)
       entries = {}
-      paths.each { add(entries, root.b, it.b) }
+      paths.each { add(entries, root.b, it.b, digest) }
       entries
     end
 
@@ -21,7 +26,7 @@ module Wt
       manifest.keys.select { File.basename(it).casecmp?(".git") }
     end
 
-    def self.add(entries, root, relative)
+    def self.add(entries, root, relative, digest)
       # The temporary files of a transfer: Unison never propagates them (section 14, E32).
       name = File.basename(relative)
       return if name.start_with?(".unison.") && name.end_with?(".unison.tmp")
@@ -30,11 +35,11 @@ module Wt
       stat = File.lstat(full)
       entry = if stat.symlink? then ["link", File.readlink(full).b]
       elsif stat.directory? then ["directory"]
-      elsif stat.file? then ["file", Digest::SHA256.file(full).hexdigest]
+      elsif stat.file? then digest ? ["file", Digest::SHA256.file(full).hexdigest] : ["file"]
       else ["other"]
       end
       entries[relative] = entry
-      Dir.children(full).sort.each { add(entries, root, File.join(relative, it.b)) } if stat.directory?
+      Dir.children(full).sort.each { add(entries, root, File.join(relative, it.b), digest) } if stat.directory?
     rescue Errno::ENOENT, Errno::ENOTDIR
       # Removed while wt reads it: the next comparison sees the replica as it is then.
     rescue SystemCallError => e
@@ -44,6 +49,6 @@ module Wt
 
     def self.utf8(text) = text.dup.force_encoding(Encoding::UTF_8).scrub
 
-    private_class_method :add, :utf8
+    private_class_method :scan, :add, :utf8
   end
 end

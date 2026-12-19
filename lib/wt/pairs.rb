@@ -373,7 +373,7 @@ module Wt
     # The files of the hub under +paths+ that are not directories, as bytes: the files that a run
     # of Unison deletes in the hub are the ones present before it and missing after it.
     def hub_files(paths)
-      Manifest.of(@repository.main_worktree, paths).filter_map { |path, entry| path unless entry == ["directory"] }
+      Manifest.names(@repository.main_worktree, paths).filter_map { |path, entry| path unless entry == ["directory"] }
     end
 
     # A worktree that lost .git or its marker is no longer the one Git lists for +pair+: Unison must
