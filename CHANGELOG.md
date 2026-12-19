@@ -91,3 +91,7 @@ All notable changes to wt are listed here. The format follows
   pair: it no longer moves the leftovers of the hub or runs Unison on it while the helper may still
   write there. Each pair that did not run reports the same error, and the command exits with 20
   (ICH-754).
+- A worktree without a pair whose shared files differ from the hub only by a setuid or setgid bit
+  is registered by `wt sync --all`, and `wt status` no longer reports it: wt compares the
+  permissions as Unison does, with the mask `0o1777`. A different sticky bit still needs
+  `wt attach` (ICH-723).

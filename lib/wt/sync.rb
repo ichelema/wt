@@ -420,8 +420,8 @@ module Wt
     end
 
     # The shared entries of the worktree that are not in the hub as they are: the ones that differ
-    # in type, content or presence, and the ones that differ only in their permissions, which Unison
-    # compares too (section 14, E32; decision of the user of 2026-12-13). A directory that the hub
+    # in type, content or presence, and the ones that differ only in the permissions that Unison
+    # compares (section 14, E32 and E50; decision of the user of 2026-12-13). A directory that the hub
     # does not have is not a difference: what it holds is checked on its own.
     def divergences(worktree, hub, tree)
       paths = []
@@ -437,7 +437,7 @@ module Wt
     end
 
     def same_permissions?(worktree, path)
-      [main, worktree].map { File.lstat(File.join(it.b, path)).mode & 0o7777 }.uniq.size == 1
+      [main, worktree].map { File.lstat(File.join(it.b, path)).mode & Unison::PERMISSIONS }.uniq.size == 1
     rescue SystemCallError
       false
     end
