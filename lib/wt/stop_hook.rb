@@ -17,7 +17,8 @@ module Wt
       def command = key.start_with?(Notified::ATTACH) ? "wt status" : "wt conflicts --all"
     end
 
-    # +fresh+: the entries that this session was not told yet; +known+: the ones it was told.
+    # +fresh+: the entries that this session was not told yet and that the report shows whole;
+    # +known+: the ones it was told, or every entry for a session without an id.
     # +unsent+ is nil when the marks of +fresh+ are written, otherwise the message of the failure.
     # +code+ and +message+ are the ones of the synchronization; +main+ is its main worktree.
     Result = Data.define(:fresh, :known, :unsent, :code, :message, :main)
@@ -43,10 +44,12 @@ module Wt
       notified = Notified.new(repository)
       before = notified.read
       marks = before.select { alive?(it.key, repository) }
-      fresh = @session ? items.reject { |item| marks.any? { it.session == @session && it.key == item.key } } : []
+      known, untold = items.partition { |item| marks.any? { it.session == @session && it.key == item.key } }
+      fresh = @session ? shown(untold) : []
+      known = items unless @session
       marks += fresh.map { Notified::Mark.new(session: @session, key: it.key, time: Pairs.now) }
       unsent = write(notified, marks, before, fresh)
-      Result.new(fresh:, known: items - fresh, unsent:, code: report.code, message: report.message, main: report.main)
+      Result.new(fresh:, known:, unsent:, code: report.code, message: report.message, main: report.main)
     end
 
     # The entries of the scope of the session, which is the worktree of its directory. The report
@@ -69,6 +72,17 @@ module Wt
         Item.new(key: Notified.attach_key(entry.worktree), lines: attach_lines(report, entry), name: "#{name} to attach")
       end
       conflicts + unregistered
+    end
+
+    # The new entries that the report of a stop shows whole, at least the first: an entry that the
+    # model does not read must not be marked (R12). The others stay new, and the next end of the
+    # turn shows them, so every stop shows one more entry and the stops end.
+    def shown(untold)
+      size = 0
+      untold.take_while.with_index do |item, index|
+        size += item.lines.sum { ClaudeHook.cut(it).bytesize + 1 }
+        index.zero? || size <= ClaudeHook::REPORT_LIMIT
+      end
     end
 
     def attach_lines(report, entry) = SyncReport.unregistered_lines(report.with(unregistered: [entry]))

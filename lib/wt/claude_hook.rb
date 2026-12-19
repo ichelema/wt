@@ -258,8 +258,11 @@ module Wt
       common if result.success? && File.file?(File.join(common, "unison", "config.yml"))
     end
 
+    # +line+ as a report shows it: cut after LINE_LIMIT bytes. StopHook counts the lines with it.
+    def self.cut(line) = (line.bytesize > LINE_LIMIT) ? "#{line.byteslice(0, LINE_LIMIT)}... (#{line.bytesize - LINE_LIMIT} more bytes)" : line
+
     def self.limit(lines, more: "'wt status'")
-      lines = lines.map { (it.bytesize > LINE_LIMIT) ? "#{it.byteslice(0, LINE_LIMIT)}... (#{it.bytesize - LINE_LIMIT} more bytes)" : it }
+      lines = lines.map { cut(it) }
       size = 0
       kept = lines.take_while { (size += it.bytesize + 1) <= REPORT_LIMIT }
       (kept.size == lines.size) ? kept : [*kept, "... #{lines.size - kept.size} more lines: run #{more}"]

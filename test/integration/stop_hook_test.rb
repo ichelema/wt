@@ -334,6 +334,38 @@ class StopHookTest < Minitest::Test
     assert_equal [["s", key]], marks
   end
 
+  # More entries than the report holds: an entry that the model does not read is not marked, and the
+  # next end of the turn shows it (R12). Every stop shows at least one entry, so the stops end.
+  def test_an_entry_left_out_of_the_report_stops_the_next_turn
+    tree = tree("w")
+    names = Array.new(40) { |index| format("memory/c%02d.md", index) }
+    names.each { write_file(@main, it, "base\n") }
+    registered(@main)
+    names.each do |path|
+      write_file(@main, path, "hub\n")
+      write_file(tree, path, "worktree\n")
+    end
+    assert_equal 10, wt("sync", "--all", dir: @main).first
+    own = tree("u")
+    write_file(own, "memory/x.md", "mine\n")
+    key = "attach:#{[own.b].pack("m0")}"
+
+    code, _, err = stop
+
+    assert_equal 2, code
+    refute_includes marks.map(&:last), key
+    refute_includes err, "[UNREGISTERED]"
+    shown = marks.size
+
+    code, _, err = stop(active: true)
+
+    assert_equal 2, code
+    assert_includes err, "[UNREGISTERED] .claude/worktrees/u: its shared files differ from the hub: memory/x.md\n" \
+                         "  action: wt attach #{Shellwords.escape(own)}\n"
+    assert_equal 41, marks.size, "the first stop marked #{shown}"
+    assert_equal 0, stop(active: true).first
+  end
+
   # A worktree that Git lists but that is not usable (its directory removed by hand) is not one to
   # attach, as wt sync skips it: its mark leaves, and a new worktree at the same path stops again.
   def test_the_mark_of_a_worktree_that_is_not_usable_leaves
