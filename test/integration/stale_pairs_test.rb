@@ -865,6 +865,26 @@ class StalePairsTest < Minitest::Test
     refute_path_exists File.join(pairs_dir, id)
   end
 
+  # A noted path whose parent is no longer a directory in the hub is missing there too: lstat says
+  # ENOTDIR, not ENOENT. The copy is kept and the orphan goes (finding 1 of the review of PR #16).
+  def test_a_noted_path_under_a_parent_that_became_a_file_is_kept
+    tree = trees("w1").first
+    write_file(@main, "memory/x.md", "x\n")
+    write_file(@main, "memory/keep.md", "keep\n")
+    synchronized
+    propagate_deletions(tree, "memory/x.md")
+    id = remove_with_git(tree)
+    FileUtils.rm_r(File.join(@main, "memory"))
+    write_file(@main, "memory", "now a file\n")
+
+    code, out, err = wt("sync", "--all", dir: @main)
+
+    assert_equal [0, ""], [code, err], out
+    assert_includes out.lines(chomp: true), kept_line(tree, "memory/x.md", id)
+    assert_equal "x\n", File.read(kept_path(id, "memory/x.md"))
+    refute_path_exists File.join(pairs_dir, id)
+  end
+
   # The note of the last run with deletions is not replaced by a later run with nothing to do (A1).
   def test_a_later_run_without_deletions_does_not_erase_the_note
     tree = trees("w1").first

@@ -447,10 +447,11 @@ module Wt
       raise Error, "cannot keep the copies of pair #{id}: #{e.message}"
     end
 
+    # A parent that is not a directory leaves no entry at +path+ either (ENOTDIR), as Manifest reads it.
     def present?(path)
       File.lstat(path)
       true
-    rescue Errno::ENOENT
+    rescue Errno::ENOENT, Errno::ENOTDIR
       false
     end
 
