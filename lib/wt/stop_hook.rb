@@ -87,8 +87,9 @@ module Wt
       true
     end
 
+    # wt sync looks only at the usable worktrees: one that Git lists without its directory is skipped.
     def attachable?(worktree, repository)
-      return false unless repository.linked_worktrees.any? { it.path.b == worktree.b }
+      return false unless repository.linked_worktrees.find { it.path.b == worktree.b }&.usable?
 
       pair = pairs(repository).find(worktree)
       !(pair && pairs(repository).synchronized?(pair))

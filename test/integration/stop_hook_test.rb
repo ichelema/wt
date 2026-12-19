@@ -334,6 +334,25 @@ class StopHookTest < Minitest::Test
     assert_equal [["s", key]], marks
   end
 
+  # A worktree that Git lists but that is not usable (its directory removed by hand) is not one to
+  # attach, as wt sync skips it: its mark leaves, and a new worktree at the same path stops again.
+  def test_the_mark_of_a_worktree_that_is_not_usable_leaves
+    registered(@main)
+    own = tree("u")
+    write_file(own, "memory/x.md", "mine\n")
+
+    assert_equal 2, stop.first
+    FileUtils.rm_rf(own)
+
+    assert_equal [0, "", ""], stop
+    assert_empty marks
+    git(@main, "worktree", "prune")
+    tree("u")
+    write_file(own, "memory/x.md", "mine again\n")
+
+    assert_equal 2, stop.first
+  end
+
   # A worktree to attach with many files of its own: the line of its paths is cut, and the model
   # still reads the worktree and the wt attach command. A conflict beside it names both commands.
   def test_a_long_list_of_files_to_attach_keeps_the_command
