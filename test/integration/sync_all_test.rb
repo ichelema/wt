@@ -632,7 +632,90 @@ class SyncAllTest < Minitest::Test
       [first, second].map { results["pairs"][pair_id(it)].values_at("outcome", "code") }
   end
 
+  # ICH-738: the first run of Unison for w1 stops on confirmbigdel (handoff.md), and the retry with
+  # confirmbigdel=false finds the worktree without .git and without memory/b.md. It does not run
+  # Unison again: the pair is an error and memory/b.md stays in the hub and in the other worktree.
+  def test_the_retry_after_confirmbigdel_does_not_run_on_a_worktree_that_lost_its_git
+    first, second = trees("w1", "w2")
+    synchronized_with_files(first, second)
+    id = pair_id(first)
+    env = unison_after(first, 1, %w[.git memory/b.md])
+    File.delete(File.join(first, "handoff.md"))
+
+    code, out, err = wt("sync", "--all", dir: @main, env:)
+
+    assert_equal 20, code, out
+    assert_equal "wt: synchronization failed\n", err
+    assert_equal ["error", 20], results["pairs"][id].values_at("outcome", "code")
+    assert_includes out, "[ERROR] #{first}: pair #{id} (#{first}): the worktree is no longer one that Git can use " \
+                         "(it may be being removed); Unison did not start"
+    assert_equal "b\n", File.read(File.join(@main, "memory/b.md"))
+    assert_equal "b\n", File.read(File.join(second, "memory/b.md"))
+  end
+
+  # The same after the successful run of w1, before the second pass of `wt sync --all`: the pass
+  # stops with the error of the pair and memory/b.md stays in the hub and in the other worktree.
+  def test_the_second_pass_does_not_run_on_a_worktree_that_lost_its_git
+    first, second = trees("w1", "w2")
+    synchronized_with_files(first, second)
+    id = pair_id(first)
+    env = unison_after(first, 2, %w[.git memory/b.md])
+    File.delete(File.join(first, "handoff.md"))
+
+    code, out, err = wt("sync", "--all", dir: @main, env:)
+
+    assert_equal 20, code, out
+    assert_equal "wt: synchronization failed\n", err
+    assert_equal ["error", 20], results["pairs"][id].values_at("outcome", "code")
+    assert_includes out, "[ERROR] #{first}: pair #{id} (#{first}): the worktree is no longer one that Git can use " \
+                         "(it may be being removed); Unison did not start"
+    refute_path_exists File.join(first, "memory/b.md")
+    assert_equal "b\n", File.read(File.join(@main, "memory/b.md"))
+    assert_equal "b\n", File.read(File.join(second, "memory/b.md"))
+  end
+
   private
+
+  # The hub with memory/a.md, memory/b.md and handoff.md, registered and copied to +trees+.
+  def synchronized_with_files(*trees)
+    write_file(@main, "memory/a.md", "a\n")
+    write_file(@main, "memory/b.md", "b\n")
+    write_file(@main, "handoff.md", "handoff\n")
+    code, out, err = wt("sync", "--all", dir: @main)
+
+    assert_equal [0, ""], [code, err], out
+    trees.each { assert_equal "b\n", File.read(File.join(it, "memory/b.md")), it }
+  end
+
+  # The real unison, before a wrapper of the PATH of a command replaces it.
+  def unison_program
+    ENV.fetch("PATH").split(File::PATH_SEPARATOR).map { File.join(it, "unison") }.find { File.executable?(it) } or
+      flunk "unison not found in PATH"
+  end
+
+  # The environment of a command whose PATH runs the real Unison and, after the +run+th invocation
+  # with +tree+ as a root, removes +paths+ from +tree+, as `git worktree remove` would do.
+  def unison_after(tree, run, paths)
+    bin = FileUtils.mkdir_p(File.join(sandbox, "bin-#{run}")).first
+    count = File.join(sandbox, "unison-count-#{run}")
+    removes = paths.map { Shellwords.escape(File.join(tree, it)) }.join(" ")
+    File.write(File.join(bin, "unison"), <<~SH, perm: 0o755)
+      #!/bin/sh
+      #{Shellwords.escape(unison_program)} "$@"
+      code=$?
+      for arg in "$@"; do
+        if [ "$arg" = #{Shellwords.escape("#{tree}/")} ]; then
+          echo x >> #{Shellwords.escape(count)}
+          if [ "$(wc -l < #{Shellwords.escape(count)})" -eq #{run} ]; then
+            rm -f #{removes}
+          fi
+          break
+        fi
+      done
+      exit "$code"
+    SH
+    {"PATH" => [bin, clean_env.fetch("PATH")].join(File::PATH_SEPARATOR)}
+  end
 
   def wait_until(seconds = 20)
     deadline = Process.clock_gettime(Process::CLOCK_MONOTONIC) + seconds

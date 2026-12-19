@@ -6,6 +6,7 @@ require "open3"
 require_relative "../support/git_sandbox"
 require_relative "../support/wt_command"
 require_relative "../support/conflict_entries"
+require_relative "../support/hostile_paths"
 
 # The deletion of the state of the pairs that ended (ICH-729; WT_PLAN.md, sections 6, 7 and 8): the
 # orphans, whose worktree Git no longer lists, the generations retired by a new registration and the
@@ -14,6 +15,7 @@ class StalePairsTest < Minitest::Test
   include GitSandbox
   include WtCommand
   include ConflictEntries
+  include HostilePaths
 
   ARCHIVE = /\Aar\h{32}\z/
   UNNAMED = "0123456789abcdef"
@@ -81,6 +83,20 @@ class StalePairsTest < Minitest::Test
   end
 
   def deleted_line(tree, id, reason = ORPHAN) = "[DELETED] #{tree}: pair #{id} deleted (#{reason})"
+
+  def kept_path(id, relative) = File.join(@state, "state", "kept", id, relative)
+
+  def kept_line(tree, path, id)
+    "[KEPT] #{tree}: #{path}: deleted in the hub by the last run of its pair; copy in #{kept_path(id, path)}"
+  end
+
+  # Propagates the deletions of +paths+ in +tree+ to the hub with `wt sync --all`.
+  def propagate_deletions(tree, *paths)
+    paths.each { File.delete(File.join(tree, it)) }
+    code, out, err = wt("sync", "--all", dir: @main)
+
+    assert_equal [0, ""], [code, err], out
+  end
 
   def missing_line(tree, id, last, deletes: true)
     "[MISSING] #{tree}: pair #{id} has no usable worktree (removed, prunable, moved or created again); #{last}" \
@@ -197,7 +213,7 @@ class StalePairsTest < Minitest::Test
 
     assert_equal [0, ""], [code, err]
     assert_equal [true, 0, nil], document.values_at("ok", "code", "message")
-    assert_equal [{"worktree" => first, "id" => id, "reason" => "orphan", "error" => nil}], document["deleted"]
+    assert_equal [{"worktree" => first, "id" => id, "reason" => "orphan", "error" => nil, "kept" => []}], document["deleted"]
     assert_equal [], document["orphans"]
     assert_equal [[kept, "ok"]], document["pairs"].map { it.values_at("worktree", "outcome") }
 
@@ -507,7 +523,8 @@ class StalePairsTest < Minitest::Test
     code, out, = wt("sync", "--json", dir: tree)
 
     assert_equal 0, code
-    assert_equal [{"worktree" => nil, "id" => UNNAMED, "reason" => "unnamed", "error" => nil}], JSON.parse(out)["deleted"]
+    assert_equal [{"worktree" => nil, "id" => UNNAMED, "reason" => "unnamed", "error" => nil, "kept" => []}],
+      JSON.parse(out)["deleted"]
   end
 
   # Without the registry every directory would have no entry: the markers name them (decision of
@@ -631,7 +648,7 @@ class StalePairsTest < Minitest::Test
     document = JSON.parse(out)
 
     assert_equal [20, 20, false], [code, *document.values_at("code", "ok")]
-    assert_equal [{"worktree" => gone, "id" => id, "reason" => "orphan", "error" => nil}], document["deleted"]
+    assert_equal [{"worktree" => gone, "id" => id, "reason" => "orphan", "error" => nil, "kept" => []}], document["deleted"]
   end
 
   # pairs/ that wt may enter but not list: the orphan is deleted, then the directories without an
@@ -824,6 +841,239 @@ class StalePairsTest < Minitest::Test
     assert_equal [*gone.zip(ids).map { deleted_line(*it).b }, "[OK] #{kept}: synchronization complete"],
       out.b.lines(chomp: true)
     assert_equal [[pair_id(kept)], [pair_id(kept)]], [registered_ids, pair_dirs]
+  end
+
+  # ICH-738: the files that the last run of a pair with deletions took from the hub stay as copies in
+  # state/kept/<id>/ when the worktree is removed with Git and the next command deletes the orphan.
+  def test_the_copies_of_the_deletions_of_a_removed_worktree_are_kept
+    tree = trees("w1").first
+    write_file(@main, "handoff.md", "next\n")
+    write_file(@main, "memory/x.md", "x\n")
+    synchronized
+    propagate_deletions(tree, "handoff.md", "memory/x.md")
+    id = remove_with_git(tree)
+
+    code, out, err = wt("sync", "--all", dir: @main)
+
+    assert_equal [0, ""], [code, err], out
+    lines = out.lines(chomp: true)
+
+    assert_equal deleted_line(tree, id), lines.first
+    assert_equal [kept_line(tree, "handoff.md", id), kept_line(tree, "memory/x.md", id)], lines[1, 2]
+    assert_equal ["next\n", "x\n"],
+      [File.read(kept_path(id, "handoff.md")), File.read(kept_path(id, "memory/x.md"))]
+    refute_path_exists File.join(pairs_dir, id)
+  end
+
+  # The note of the last run with deletions is not replaced by a later run with nothing to do (A1).
+  def test_a_later_run_without_deletions_does_not_erase_the_note
+    tree = trees("w1").first
+    write_file(@main, "handoff.md", "next\n")
+    write_file(@main, "memory/x.md", "x\n")
+    synchronized
+    propagate_deletions(tree, "handoff.md", "memory/x.md")
+
+    assert_equal [0, ""], wt("sync", "--all", dir: @main).values_at(0, 2)
+    id = remove_with_git(tree)
+    code, out, err = wt("sync", "--all", dir: @main)
+
+    assert_equal [0, ""], [code, err], out
+    assert_equal [kept_line(tree, "handoff.md", id), kept_line(tree, "memory/x.md", id)],
+      out.lines(chomp: true).grep(/\A\[KEPT\]/)
+    assert_equal "next\n", File.read(kept_path(id, "handoff.md"))
+    assert_equal "x\n", File.read(kept_path(id, "memory/x.md"))
+  end
+
+  # A worktree created again on the same path gets a new generation: the old one is a retired pair,
+  # and its copies stay (A2).
+  def test_a_retired_pair_keeps_its_copies
+    tree = trees("w1").first
+    write_file(@main, "handoff.md", "next\n")
+    synchronized
+    propagate_deletions(tree, "handoff.md")
+    old = remove_with_git(tree)
+    add_worktree(@main, tree, "--detach")
+
+    code, out, err = wt("attach", tree, dir: @main)
+
+    assert_equal [0, ""], [code, err], out
+    assert_equal [deleted_line(tree, old, "replaced by a new registration"), kept_line(tree, "handoff.md", old)],
+      out.lines(chomp: true).first(2)
+    refute_equal old, pair_id(tree)
+    assert_equal "next\n", File.read(kept_path(old, "handoff.md"))
+    refute_path_exists File.join(pairs_dir, old)
+  end
+
+  # `wt remove` has checked that the worktree and the hub are equal: it keeps no copies (A2).
+  def test_wt_remove_does_not_keep_copies
+    tree = trees("w1").first
+    write_file(@main, "handoff.md", "next\n")
+    write_file(@main, "memory/x.md", "x\n")
+    synchronized
+    propagate_deletions(tree, "handoff.md", "memory/x.md")
+    id = pair_id(tree)
+
+    code, out, err = wt("remove", tree, dir: @main)
+
+    assert_equal [0, ""], [code, err], out
+    refute_includes out, "[KEPT]"
+    assert_includes out, deleted_line(tree, id, "its worktree was removed")
+    refute_path_exists File.join(@state, "state", "kept")
+    refute_path_exists File.join(pairs_dir, id)
+  end
+
+  # A file that the hub has again is not a deletion to keep.
+  def test_a_file_the_hub_has_again_is_not_kept
+    tree = trees("w1").first
+    write_file(@main, "handoff.md", "next\n")
+    write_file(@main, "memory/x.md", "x\n")
+    synchronized
+    propagate_deletions(tree, "handoff.md", "memory/x.md")
+    write_file(@main, "handoff.md", "back\n")
+    id = remove_with_git(tree)
+
+    code, out, err = wt("sync", "--all", dir: @main)
+
+    assert_equal [0, ""], [code, err], out
+    assert_equal [kept_line(tree, "memory/x.md", id)], out.lines(chomp: true).grep(/\A\[KEPT\]/)
+    refute_path_exists kept_path(id, "handoff.md")
+    assert_equal "x\n", File.read(kept_path(id, "memory/x.md"))
+    assert_equal "back\n", File.read(File.join(@main, "handoff.md"))
+  end
+
+  def test_json_reports_the_kept_copies
+    tree = trees("w1").first
+    write_file(@main, "handoff.md", "next\n")
+    write_file(@main, "memory/x.md", "x\n")
+    synchronized
+    propagate_deletions(tree, "handoff.md", "memory/x.md")
+    id = remove_with_git(tree)
+
+    code, out, err = wt("sync", "--all", "--json", dir: @main)
+
+    assert_equal [0, ""], [code, err], out
+    assert_equal [{"worktree" => tree, "id" => id, "reason" => "orphan", "error" => nil,
+                   "kept" => [{"path" => "handoff.md", "copy" => kept_path(id, "handoff.md")},
+                     {"path" => "memory/x.md", "copy" => kept_path(id, "memory/x.md")}]}], JSON.parse(out)["deleted"]
+  end
+
+  # A move that fails is an error of the pair, which stays; the next command after the permission is
+  # back completes the deletion (A5).
+  def test_a_failed_move_keeps_the_pair_and_the_next_sync_completes
+    tree = trees("w1").first
+    write_file(@main, "handoff.md", "next\n")
+    synchronized
+    propagate_deletions(tree, "handoff.md")
+    id = remove_with_git(tree)
+    kept = File.join(@state, "state", "kept")
+    FileUtils.mkdir_p(kept)
+    File.chmod(0o500, kept)
+
+    code, out, err = wt("sync", "--all", dir: @main)
+
+    assert_equal 20, code, out
+    assert_includes err, "Permission denied"
+    assert_includes out, "[ERROR] #{tree}: "
+    refute_includes out, "[DELETED]"
+    assert_equal [id], registered_ids
+    assert_path_exists File.join(pairs_dir, id, "backup", "handoff.md")
+
+    File.chmod(0o700, kept)
+    code, out, err = wt("sync", "--all", dir: @main)
+
+    assert_equal [0, ""], [code, err], out
+    assert_equal [deleted_line(tree, id), kept_line(tree, "handoff.md", id)], out.lines(chomp: true).first(2)
+    assert_equal "next\n", File.read(kept_path(id, "handoff.md"))
+    refute_path_exists File.join(pairs_dir, id)
+  ensure
+    File.chmod(0o700, kept) if kept && File.exist?(kept)
+  end
+
+  # An interruption after some moves leaves the others to the next command: the copies already moved
+  # are not listed again (A5).
+  def test_a_partial_move_is_completed_by_the_next_sync
+    tree = trees("w1").first
+    write_file(@main, "handoff.md", "next\n")
+    write_file(@main, "memory/x.md", "x\n")
+    synchronized
+    propagate_deletions(tree, "handoff.md", "memory/x.md")
+    id = remove_with_git(tree)
+    moved = kept_path(id, "handoff.md")
+    FileUtils.mkdir_p(File.dirname(moved))
+    File.rename(File.join(pairs_dir, id, "backup", "handoff.md"), moved)
+
+    code, out, err = wt("sync", "--all", dir: @main)
+
+    assert_equal [0, ""], [code, err], out
+    assert_equal [deleted_line(tree, id), kept_line(tree, "memory/x.md", id)], out.lines(chomp: true).first(2)
+    assert_equal ["next\n", "x\n"], [File.read(moved), File.read(kept_path(id, "memory/x.md"))]
+    refute_path_exists File.join(pairs_dir, id)
+  end
+
+  # An annotation that is not what wt wrote keeps the pair and is an error: a path outside the hub
+  # could move a file out of the backup (A5).
+  def test_an_invalid_note_keeps_the_pair_and_is_an_error
+    tree = trees("w1").first
+    synchronized
+    id = remove_with_git(tree)
+    note = File.join(pairs_dir, id, "hub-deletions.json")
+    ["not JSON\n", JSON.generate("version" => 1, "paths" => ["../outside"].pack("m0"))].each do |text|
+      File.write(note, text)
+      code, out, err = wt("sync", "--all", dir: @main)
+
+      assert_equal 20, code, out
+      assert_includes err, "invalid hub deletions"
+      assert_includes out, "[ERROR] #{tree}: "
+      assert_includes registered_ids, id
+      assert_path_exists File.join(pairs_dir, id)
+    end
+
+    File.delete(note)
+    code, out, err = wt("sync", "--all", dir: @main)
+
+    assert_equal [0, ""], [code, err], out
+    assert_equal deleted_line(tree, id), out.lines(chomp: true).first
+    refute_path_exists File.join(pairs_dir, id)
+  end
+
+  # The hostile environment of CLAUDE.md: a name of a file that is not valid UTF-8, in a repository
+  # and a worktree with a name that is not UTF-8, without a locale.
+  def test_kept_copies_with_a_name_that_is_not_utf8_are_deleted_without_a_locale
+    hostile = hostile_case(:not_utf8)
+    main = hostile.main
+    tree = hostile.dir
+    assert_equal 0, wt("init", dir: main).first
+    state = File.join(main, ".git", "unison")
+    name = "memory/caf\xE9.md".b
+    hostile_file = File.join(main.b, name)
+    FileUtils.mkdir_p(File.dirname(hostile_file))
+    File.binwrite(hostile_file, "e\n")
+    write_file(main, "memory/keep.md", "keep\n")
+    write_file(main, "handoff.md", "next\n")
+    code, out, err = wt("sync", "--all", dir: main, env: {"LC_ALL" => "C"})
+
+    assert_equal [0, ""], [code, err], out
+    File.delete(File.join(tree.b, "handoff.md"))
+    File.delete(File.join(tree.b, name))
+    code, out, err = wt("sync", "--all", dir: main, env: {"LC_ALL" => "C"})
+
+    assert_equal [0, ""], [code, err], out
+    id = File.read(File.join(git(tree, "rev-parse", "--absolute-git-dir").chomp, "wt-pair-id")).chomp
+    git(main, "worktree", "remove", "--force", tree)
+    code, out, err = wt("sync", "--all", dir: main, env: {"LC_ALL" => "C"})
+
+    assert_equal [0, ""], [code, err], out
+    kept = File.join(state.b, "state", "kept", id.b, name)
+    assert_equal "e\n", File.binread(kept)
+    assert_equal "next\n", File.binread(File.join(state.b, "state", "kept", id, "handoff.md"))
+    prefix = "[KEPT] ".b + tree.b + ": ".b
+    expected = [
+      "[DELETED] ".b + tree.b + ": pair ".b + id.b + " deleted (its worktree is no longer listed by Git)".b,
+      prefix + "handoff.md: deleted in the hub by the last run of its pair; copy in ".b +
+        File.join(state.b, "state", "kept", id, "handoff.md").b,
+      prefix + name + ": deleted in the hub by the last run of its pair; copy in ".b + kept.b
+    ]
+    assert_equal expected, out.b.lines(chomp: true).first(3)
   end
 
   def wait_until(seconds = 20)

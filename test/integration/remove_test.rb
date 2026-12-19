@@ -583,7 +583,8 @@ class RemoveTest < Minitest::Test
     assert_equal({"ok" => true, "code" => 0, "message" => nil, "worktree" => @tree, "removed" => true},
       document.slice("ok", "code", "message", "worktree", "removed"))
     assert_equal [[@tree, id, "ok"]], document["pairs"].map { it.values_at("worktree", "id", "outcome") }
-    assert_equal [{"worktree" => @tree, "id" => id, "reason" => "removed", "error" => nil}], document["deleted"]
+    assert_equal [{"worktree" => @tree, "id" => id, "reason" => "removed", "error" => nil, "kept" => []}],
+      document["deleted"]
 
     code, out, err = remove(@main, "--json")
     document = JSON.parse(out)

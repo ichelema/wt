@@ -103,3 +103,11 @@ All notable changes to wt are listed here. The format follows
   `wt sync --all`, `wt status` and `wt remove` now exit with 20 for such a worktree and name
   `wt attach <path>`, the only way out, which deletes the old pair. Until then the old pair is no
   longer deleted as an orphan (ICH-732).
+- A worktree that Git is removing while another session runs `wt sync --all` no longer makes its
+  deleted files disappear for good. Before every run of Unison, also in a second pass and in the
+  run again without `confirmbigdel`, wt checks that the worktree still has its `.git` and its
+  marker; otherwise the pair exits with 20 and Unison does not run. wt records the files that a
+  run of Unison deletes in the hub, and when it deletes a pair whose worktree Git removed directly,
+  or that a new registration replaced, it keeps the copies of the files that the last run with
+  deletions deleted in the hub, and that the hub still lacks, in `.git/unison/state/kept/<pair-id>/`,
+  with a `[KEPT]` line and a `kept` field in the JSON (ICH-738).
