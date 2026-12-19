@@ -177,9 +177,10 @@ module Wt
       worktree = linked_worktree(worktree)
       content = marker(worktree) or return
       id = content.b.chomp
-      entry = read.find { it["id"].b == id } if id.match?(ID)
-      problem = if entry.nil?
-        "the marker of the worktree names #{id.match?(ID) ? "pair #{id}, which the registry does not hold" : "no pair"}"
+      problem = if !id.match?(ID)
+        "the marker of the worktree names no pair"
+      elsif (entry = read.find { it["id"].b == id }).nil?
+        "the marker of the worktree names pair #{id}, which the registry does not hold"
       elsif entry["worktree"] == encode(worktree)
         "pair #{id} (#{worktree}): the marker of its worktree is not the one wt wrote"
       else
