@@ -111,3 +111,9 @@ All notable changes to wt are listed here. The format follows
   or that a new registration replaced, it keeps the copies of the files that the last run with
   deletions deleted in the hub, and that the hub still lacks, in `.git/unison/state/kept/<pair-id>/`,
   with a `[KEPT]` line and a `kept` field in the JSON (ICH-738).
+- `wt remove <path>` exits with 20, without synchronizing or removing anything, when the worktree
+  holds a `.git` file that points to a worktree of the repository, also one that Git still lists at
+  its old path after `git worktree move`, or to a directory that does not exist: `git worktree
+  remove` would delete that worktree with its shared files. A directory that wt cannot read inside
+  the worktree also exits with 20, and the list of the worktrees is read again just before
+  `git worktree remove` (ICH-790).

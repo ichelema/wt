@@ -60,7 +60,9 @@ module Wt
     # The linked worktree that +argument+ names, by the rule of `wt status --worktree` (section 14,
     # E36). Git must list it as a usable worktree, and no other worktree may live inside it: Git would
     # delete that one too, with its shared files, when the inner one is ignored (decision of the user
-    # of 2026-12-14).
+    # of 2026-12-14). Git no longer lists a worktree that moved with its outer one or whose Git
+    # directory was pruned at the old path: the .git files inside the directory name those worktrees
+    # (decision of the user of 2026-12-19, ICH-790).
     def target(argument)
       given = Repository.real_path(argument.b)
       shown = argument.dup.force_encoding(Encoding::UTF_8)
@@ -71,16 +73,102 @@ module Wt
         raise Error, "not a linked worktree of #{main}: #{shown}"
       raise Error, "cannot remove #{linked.path}: #{unusable(linked)}" unless linked.usable?
 
-      inner = @repository.worktrees.find { it != linked && it.path.b.start_with?("#{linked.path}/".b) }
-      if inner&.path == main
-        raise Error, "cannot remove #{linked.path}: the main worktree #{main} is inside it, and 'git worktree remove' " \
-                     "would delete it too"
-      elsif inner
-        raise Error, "cannot remove #{linked.path}: the worktree #{inner.path} is inside it, and " \
-                     "'git worktree remove' would delete it too; remove that worktree first"
-      end
+      nested_worktree(@repository, linked.path)
+      scan_git_files(linked)
       linked.path
     end
+
+    # The worktree that Git lists inside +path+, if any: Git would delete it with +path+. The main
+    # worktree comes first in the list of Git and has its own message.
+    def nested_worktree(repository, path)
+      prefix = "#{path.b}/".b
+      inner = repository.worktrees.find { it.path.b != path.b && it.path.b.start_with?(prefix) } or return
+      if inner.path.b == repository.main_worktree.b
+        raise Error, "cannot remove #{utf8(path)}: the main worktree #{utf8(repository.main_worktree)} is inside it, " \
+                     "and 'git worktree remove' would delete it too"
+      end
+
+      raise Error, "cannot remove #{utf8(path)}: the worktree #{utf8(inner.path)} is inside it, and " \
+                   "'git worktree remove' would delete it too; remove that worktree first"
+    end
+
+    # The .git files inside +linked+ whose Git directory is in <common dir>/worktrees of the
+    # repository: a worktree that Git does not list at that path (another depth with relative paths,
+    # a pruned worktree, an outer one moved by hand) and that `git worktree remove` would delete with
+    # +linked+. Not a test of the path prefix: a submodule points under worktrees/<name>/modules. A
+    # directory that wt cannot read stops the removal: it may hold such a worktree (decision of the
+    # user of 2026-12-19, ICH-790).
+    def scan_git_files(linked)
+      top = linked.path.b
+      walk(linked, top, top, File.join(@repository.git_common_dir.b, "worktrees".b))
+    end
+
+    # Walks +dir+ as bytes, without following symbolic links except for a .git entry, and never
+    # descends into a directory named .git (the Git directory of a nested repository).
+    def walk(linked, top, dir, admin)
+      names = begin
+        Dir.children(dir)
+      rescue SystemCallError => e
+        unreadable(linked, dir, e)
+      end
+      names.map(&:b).sort.each do |name|
+        entry = File.join(dir, name)
+        if name == ".git".b
+          check_git_file(linked, entry, dir, admin) unless dir == top
+          next
+        end
+        stat = begin
+          File.lstat(entry)
+        rescue SystemCallError => e
+          unreadable(linked, entry, e)
+        end
+        walk(linked, top, entry, admin) if stat.directory?
+      end
+    end
+
+    # A .git that is a regular file with a gitdir line names the Git directory of a worktree. A
+    # directory is a nested repository; another Git directory (a submodule, another repository) is
+    # not one of this repository. A target that does not exist may have been one: wt cannot tell
+    # whether Git would delete it too.
+    def check_git_file(linked, entry, dir, admin)
+      stat = begin
+        File.stat(entry)
+      rescue SystemCallError => e
+        unreadable(linked, entry, e)
+      end
+      return unless stat.file?
+
+      line = begin
+        File.open(entry, "rb", &:gets)
+      rescue SystemCallError => e
+        unreadable(linked, entry, e)
+      end
+      text = line&.b&.chomp
+      return unless text&.start_with?("gitdir: ")
+
+      target = text.delete_prefix("gitdir: ")
+      resolved = File.expand_path(target.start_with?("/") ? target : File.join(dir, target)).b
+      real = begin
+        File.realpath(resolved).b
+      rescue Errno::ENOENT, Errno::ENOTDIR
+        raise Error, "cannot remove #{utf8(linked.path)}: wt cannot tell whether #{utf8(dir)} is a worktree of this " \
+                     "repository: its .git points to #{utf8(resolved)}, which does not exist; move or delete " \
+                     "#{utf8(dir)}, or run 'git worktree repair'"
+      rescue SystemCallError => e
+        unreadable(linked, resolved, e)
+      end
+      return unless File.directory?(real) && File.dirname(real).b == admin
+
+      raise Error, "cannot remove #{utf8(linked.path)}: the worktree #{utf8(dir)} is inside it, and " \
+                   "'git worktree remove' would delete it too; remove that worktree first"
+    end
+
+    def unreadable(linked, path, error)
+      raise Error, "cannot remove #{utf8(linked.path)}: cannot read #{utf8(path)}: #{utf8(error.message)}; " \
+                   "wt cannot tell whether a worktree is inside it"
+    end
+
+    def utf8(bytes) = bytes.dup.force_encoding(Encoding::UTF_8)
 
     # Why Git lists +worktree+ but wt cannot synchronize it, with the command that comes first.
     # The directory decides first: where it is still there, prune would drop a worktree that repair fixes.
@@ -119,6 +207,14 @@ module Wt
     # The pair is deleted only when Git no longer lists the worktree: Git may stop with an error after
     # it removed the worktree from its list (a directory it cannot delete), and the pair is then an orphan.
     def git_remove(report, worktree)
+      repository = Repository.discover(@repository.main_worktree, runner: @repository.runner)
+      begin
+        # A `git worktree move X A/x` during the synchronization: Git would delete X with A. The .git
+        # files do not change (decision of the user of 2026-12-19, ICH-790).
+        nested_worktree(repository, worktree)
+      rescue Error => e
+        return blocked(report, worktree, e.exit_code, e.message)
+      end
       result = @repository.git("worktree", "remove", "--", worktree)
       listed = Repository.discover(@repository.main_worktree, runner: @repository.runner).listed?(worktree)
       if listed
