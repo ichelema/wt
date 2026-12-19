@@ -125,7 +125,7 @@ module Wt
       return EXIT_OK unless common_dir(dir)
 
       result = StopHook.new(dir:, session:).run
-      if result.fresh.any? && result.saved == true
+      if result.fresh.any? && result.unsent.nil?
         write(stderr, ["wt: the shared files have #{result.fresh.size} open #{plural(result.fresh.size, "entry", "entries")} " \
                        "that this session was not told about ('wt sync --all' exited with #{result.code} in #{result.main}).",
           "Next: #{next_step(EXIT_CONFLICT)} wt stops the turn once for each of them.",
@@ -151,13 +151,13 @@ module Wt
     # told, and a synchronization that failed.
     def self.reminder(result)
       parts = []
-      told = result.known + ((result.saved == true) ? [] : result.fresh)
+      told = result.known + (result.unsent ? result.fresh : [])
       if told.any?
         names = told.first(3).map(&:name).join(", ")
         names += " and #{told.size - 3} more" if told.size > 3
         parts << "wt: #{told.size} open #{plural(told.size, "entry", "entries")} in the shared files: #{names}; run 'wt conflicts --all'."
       end
-      parts << "wt could not tell the model: #{result.saved}." if result.saved != true
+      parts << "wt could not tell the model: #{result.unsent}." if result.unsent
       if result.code == EXIT_ERROR
         parts << "wt: 'wt sync --all' exited with 20 at the end of the turn: #{result.message}; run 'wt status'."
       end

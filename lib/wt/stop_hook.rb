@@ -15,9 +15,9 @@ module Wt
     Item = Data.define(:key, :lines, :name)
 
     # +fresh+: the entries that this session was not told yet; +known+: the ones it was told.
-    # +saved+ is true when the marks of +fresh+ are written, otherwise the message of the failure.
+    # +unsent+ is nil when the marks of +fresh+ are written, otherwise the message of the failure.
     # +code+ and +message+ are the ones of the synchronization; +main+ is its main worktree.
-    Result = Data.define(:fresh, :known, :saved, :code, :message, :main)
+    Result = Data.define(:fresh, :known, :unsent, :code, :message, :main)
 
     # +session+ is the session_id of Claude Code, or nil: a session without an id is never stopped.
     def initialize(dir:, session:)
@@ -42,8 +42,8 @@ module Wt
       marks = before.select { alive?(it.key, repository) }
       fresh = @session ? items.reject { |item| marks.any? { it.session == @session && it.key == item.key } } : []
       marks += fresh.map { Notified::Mark.new(session: @session, key: it.key, time: Pairs.now) }
-      saved = write(notified, marks, before, fresh)
-      Result.new(fresh:, known: items - fresh, saved:, code: report.code, message: report.message, main: report.main)
+      unsent = write(notified, marks, before, fresh)
+      Result.new(fresh:, known: items - fresh, unsent:, code: report.code, message: report.message, main: report.main)
     end
 
     # The entries of the scope of the session, which is the worktree of its directory. The report
@@ -105,13 +105,14 @@ module Wt
 
     def pairs(repository) = (@pairs ||= Pairs.new(repository))
 
-    # Writes the marks when they changed, or when the file held what is not valid. A mark of +fresh+ that is not written must not stop the
-    # turn: the next turn would find the entry new again, and stop again (R8).
+    # Writes the marks when they changed, or when the file held what is not valid. Returns the
+    # failure of a write that leaves a mark of +fresh+ out: that entry must not stop the turn, or the
+    # next turn would find it new again, and stop again (R8).
     def write(notified, marks, before, fresh)
       notified.write(marks) if marks != before || notified.discarded?
-      true
+      nil
     rescue Error => e
-      fresh.empty? || e.message
+      e.message if fresh.any?
     end
   end
 end
