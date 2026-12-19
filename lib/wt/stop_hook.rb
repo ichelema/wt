@@ -85,7 +85,7 @@ module Wt
     end
 
     def attachable?(worktree, repository)
-      repository.linked_worktrees.any? { it.path.b == worktree.b } && pairs(repository).all.none? { it.worktree.b == worktree.b }
+      repository.linked_worktrees.any? { it.path.b == worktree.b } && registered(repository).none? { it.worktree.b == worktree.b }
     end
 
     # The open entries of the registry of the conflicts. An entry that wt cannot read may be the one
@@ -99,10 +99,13 @@ module Wt
     end
 
     def current_pairs(repository)
-      @current_pairs ||= Status.current_pairs(repository, pairs(repository), pairs(repository).all)
+      @current_pairs ||= Status.current_pairs(repository, pairs(repository), registered(repository))
     end
 
     def pairs(repository) = (@pairs ||= Pairs.new(repository))
+
+    # The registry of the pairs, read once for every mark.
+    def registered(repository) = (@registered ||= pairs(repository).all)
 
     # Writes the marks when they changed, or when the file held what is not valid. Returns the
     # failure of a write that leaves a mark of +fresh+ out: that entry must not stop the turn, or the
