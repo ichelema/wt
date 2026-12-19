@@ -1,0 +1,117 @@
+# frozen_string_literal: true
+
+module Wt
+  # The work of `wt hook stop` under the lock (WT_PLAN.md, section 9): `wt sync --all`, then the
+  # entries of the scope of the session against the registry of what the hook already told it.
+  #
+  # The scope (decisions of the user of 2026-12-18 and 2026-12-19): from the main worktree every
+  # pair, from a linked worktree its own pair. An entry is a conflict with an id in the report of
+  # the synchronization, whatever its exit code, or a worktree with its own shared files that wt
+  # did not register (D14). A pair without a worktree is not in the report: its open conflicts,
+  # [MISSING] in `wt conflicts --all`, are never told.
+  class StopHook
+    # +key+ names the entry in Notified; +lines+ are what the model reads; +name+ is the short form
+    # of the reminder for the user.
+    Item = Data.define(:key, :lines, :name)
+
+    # +fresh+: the entries that this session was not told yet; +known+: the ones it was told.
+    # +saved+ is true when the marks of +fresh+ are written, otherwise the message of the failure.
+    # +code+ and +message+ are the ones of the synchronization; +main+ is its main worktree.
+    Result = Data.define(:fresh, :known, :saved, :code, :message, :main)
+
+    # +session+ is the session_id of Claude Code, or nil: a session without an id is never stopped.
+    def initialize(dir:, session:)
+      @dir = dir
+      @session = session
+    end
+
+    # Raises the Error of a synchronization that did not run: the lock (11), the configuration (20).
+    def run
+      Sync.locked(@dir) { |repository, config| locked(repository, config) }
+    rescue SystemCallError => e
+      raise Error, "cannot synchronize: #{e.message}"
+    end
+
+    private
+
+    def locked(repository, config)
+      report = Sync.new(all: true, dir: @dir).run_locked(repository, config)
+      items = items(report, repository)
+      notified = Notified.new(repository)
+      before = notified.read
+      marks = before.select { alive?(it.key, repository) }
+      fresh = @session ? items.reject { |item| marks.any? { it.session == @session && it.key == item.key } } : []
+      marks += fresh.map { Notified::Mark.new(session: @session, key: it.key, time: Pairs.now) }
+      saved = write(notified, marks, before, fresh)
+      Result.new(fresh:, known: items - fresh, saved:, code: report.code, message: report.message, main: report.main)
+    end
+
+    # The entries of the scope of the session, which is the worktree of its directory. The report
+    # names the worktrees as Git lists them, and so does the repository: they compare as bytes.
+    def items(report, repository)
+      session = repository.toplevel.b
+      everything = session == repository.main_worktree.b
+      pairs = report.pairs.select { everything || it.worktree.b == session }
+      conflicts = pairs.flat_map do |pair|
+        name = SyncReport.short_name(report, pair.worktree)
+        pair.conflicts.filter_map do |path, reason, id|
+          next unless id
+
+          lines = ["[CONFLICT] #{name}: #{path} (#{reason})", "  id: #{id}",
+            "  action: #{Output.resolve_command(path, pair.worktree, "--manual")}"]
+          Item.new(key: id, lines:, name: "#{path} in #{name}")
+        end
+      end
+      unregistered = report.unregistered.select { everything || it.worktree.b == session }.map do |entry|
+        name = SyncReport.short_name(report, entry.worktree)
+        Item.new(key: Notified.attach_key(entry.worktree), lines: attach_lines(report, entry), name: "#{name} to attach")
+      end
+      conflicts + unregistered
+    end
+
+    def attach_lines(report, entry) = SyncReport.unregistered_lines(report.with(unregistered: [entry]))
+
+    # Whether the mark of +key+ still names something open (reading approved with the plan of
+    # ICH-779, R7): a conflict whose entry is open and whose pair has its worktree; a worktree that
+    # Git lists and that has no pair. When wt cannot read what decides it, the mark stays: losing it
+    # would stop every session once more.
+    def alive?(key, repository)
+      worktree = Notified.worktree(key)
+      return attachable?(worktree, repository) if worktree
+
+      entry = open_entries(repository).find { it.id == key }
+      entry ? current_pairs(repository).key?(entry.pair) : !@open_complete
+    rescue Error
+      true
+    end
+
+    def attachable?(worktree, repository)
+      repository.linked_worktrees.any? { it.path.b == worktree.b } && pairs(repository).all.none? { it.worktree.b == worktree.b }
+    end
+
+    # The open entries of the registry of the conflicts. An entry that wt cannot read may be the one
+    # of a mark: then a mark without an open entry stays.
+    def open_entries(repository)
+      @open_entries ||= begin
+        valid, invalid = ConflictRegistry.new(repository).entries
+        @open_complete = invalid.empty?
+        valid.select { it.status == "open" }
+      end
+    end
+
+    def current_pairs(repository)
+      @current_pairs ||= Status.current_pairs(repository, pairs(repository), pairs(repository).all)
+    end
+
+    def pairs(repository) = (@pairs ||= Pairs.new(repository))
+
+    # Writes the marks when they changed, or when the file held what is not valid. A mark of +fresh+ that is not written must not stop the
+    # turn: the next turn would find the entry new again, and stop again (R8).
+    def write(notified, marks, before, fresh)
+      notified.write(marks) if marks != before || notified.discarded?
+      true
+    rescue Error => e
+      fresh.empty? || e.message
+    end
+  end
+end

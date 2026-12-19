@@ -356,9 +356,9 @@ class ClaudeHookTest < Minitest::Test
   end
 
   def test_an_unknown_or_missing_event_is_a_usage_error
-    usage = "Usage: wt hook <session-start|pre-tool-use>\n"
+    usage = "Usage: wt hook <session-start|pre-tool-use|stop>\n"
 
-    assert_equal [64, "", "wt: unknown hook event 'stop'\n#{usage}"], wt("hook", "stop", dir: @main)
+    assert_equal [64, "", "wt: unknown hook event 'session-end'\n#{usage}"], wt("hook", "session-end", dir: @main)
     assert_equal [64, "", "wt: missing hook event\n#{usage}"], wt("hook", dir: @main)
     code, out, err = wt("hook", "pre-tool-use", "extra", dir: @main)
 

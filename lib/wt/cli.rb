@@ -76,7 +76,9 @@ module Wt
     # The hooks of Claude Code (WT_PLAN.md, section 9; decisions of the user of 2026-12-18).
     HOOKS_NOTE = ["wt hooks install writes three hooks, which run 'wt hook <event>' from the PATH: SessionStart",
       "synchronizes every pair when a session starts, PreToolUse on Bash synchronizes before 'git worktree",
-      "remove' and blocks it when the synchronization fails, Stop synchronizes at the end of a turn. It",
+      "remove' and blocks it when the synchronization fails, Stop synchronizes at the end of a turn and",
+      "stops it once for each session and each new conflict of the worktree of the session (of every",
+      "worktree from the main worktree); a conflict still open is then only a line for the user. It",
       "writes $CLAUDE_CONFIG_DIR/settings.json, or ~/.claude/settings.json without it; with --local",
       ".claude/settings.local.json of the main worktree, which it adds to .git/info/exclude. It keeps",
       "every other setting and hook, and leaves the settings file as it is when the hooks are already",
@@ -85,8 +87,7 @@ module Wt
       "Known limits: a session started in a linked worktree may not read the file of --local; nothing",
       "removes the hooks but an edit by hand; a hook that fails, for example without wt in the PATH,",
       "does not block the command, so 'git worktree remove' runs without a synchronization; Claude",
-      "Code may write the same file at the same time, and one of the two changes is lost; until wt has",
-      "'wt hook stop', the Stop hook reports a failure at the end of every turn."].freeze
+      "Code may write the same file at the same time, and one of the two changes is lost."].freeze
 
     MAIN_USAGE = "wt <command> [options]"
 

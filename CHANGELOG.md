@@ -16,6 +16,14 @@ All notable changes to wt are listed here. The format follows
   the report when the synchronization does not exit with 0, or when the hook itself fails. Any
   other command passes at once, without loading the rest of wt. Outside a repository where
   `wt init` ran the hooks do nothing (ICH-778).
+- `wt hook stop`, the `Stop` hook of Claude Code, runs `wt sync --all` at the end of a turn. For a
+  new conflict, or a worktree with its own shared files to attach, it stops the end of the turn
+  once for each session (exit code 2) and gives the model the conflict, the worktree and the
+  `wt resolve` or `wt attach` command; it records what it told each session in
+  `.git/unison/state/notified.json`. An entry still open after that, and a synchronization that
+  exits with 20, become one line for the user (`systemMessage`), never for the model. A session in
+  a linked worktree sees the entries of its worktree only, a session in the main worktree the
+  entries of every worktree (ICH-779).
 - `wt hooks install [--local]` writes the three hooks of Claude Code (`SessionStart`,
   `PreToolUse` on `Bash`, `Stop`) into `~/.claude/settings.json`, or
   `$CLAUDE_CONFIG_DIR/settings.json`, or with `--local` into `.claude/settings.local.json` of the

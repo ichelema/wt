@@ -112,7 +112,7 @@ class CLITest < Minitest::Test
     assert_includes out, "every other setting and hook, and leaves the settings file as it is when the hooks are already\n"
     assert_includes out, "there; with --local it still adds the line of .git/info/exclude when it is missing.\n"
     assert_includes out, "Known limits: a session started in a linked worktree may not read the file of --local; nothing\n"
-    assert_includes out, "'wt hook stop', the Stop hook reports a failure at the end of every turn.\n"
+    assert_includes out, "stops it once for each session and each new conflict of the worktree of the session (of every\n"
     assert_equal [0, out, ""], wt("hooks", "--help")
   end
 
