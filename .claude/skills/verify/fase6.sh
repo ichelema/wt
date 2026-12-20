@@ -5,7 +5,8 @@
 # moved worktree or a lost registry stays in recovery, and D14 compares the permissions with the
 # mask of Unison. Batch 6d (ICH-738, ICH-790): copies kept when a pair goes without wt remove,
 # Unison not run again on a worktree that lost .git, wt remove over an inner worktree that Git lists
-# elsewhere. Real Claude Code is not driven
+# elsewhere. Batch 6e (ICH-791): wt hook pre-tool-use blocks a removal while a worktree lives inside
+# another one. Real Claude Code is not driven
 # here: see section 9 of SKILL.md.
 # Usage: fase6.sh <temporary dir with bin/ and gh/> <dir of the ruby binary>
 # One line per proof; the full capture only on a mismatch. See section 9 of SKILL.md.
@@ -555,6 +556,43 @@ git -C "$H" worktree move "$F/ho" "$F/ho2"
 check "ostile: attach" 0 "" "$H" attach "$F/ho2"
 check "ostile: remove con un interno non UTF-8: 20" 20 "is inside it" "$H" remove "$F/ho2"
 expect "ostile: nome in byte nel messaggio" grep -qF "$REAL/f6/ho2/$IN" "$V/err"
+
+section "O. wt hook pre-tool-use con un worktree dentro un altro (lotto 6e, ICH-791)"
+# The case of the issue: hk-o and hk-o/inner registered, inner ignored, hk-o moved to hk-o2, a file
+# only in inner. Before the fix the hook exited with 0 and Git deleted inner (E54).
+P="$F/hk"; keeprepo "$P"; printf '%s\n' /inner /locked >> "$P/.git/info/exclude"
+nohook "$P" --detach "$F/hk-o"; nohook "$P" --detach "$F/hk-o/inner"; nohook "$P" --detach "$F/hk-t"
+check "hk: registrati" 0 "" "$P" sync --all
+echo only > "$F/hk-o/inner/memory/only.md"
+git -C "$P" worktree move "$F/hk-o" "$F/hk-o2"
+check "hk: wt attach hk-o2" 0 "" "$P" attach "$F/hk-o2"
+pre "caso della issue: rimozione di hk-o2 bloccata" 2 "Git does not list it at this path" "$P" "$P" "git -C $P worktree remove $F/hk-o2"
+expect "il messaggio nomina git worktree repair dell'interno" grep -qF "git worktree repair $REAL/f6/hk-o2/inner" "$V/err"
+expect "hk-o2/inner/memory/only.md resta" test -e "$F/hk-o2/inner/memory/only.md"
+pre "D9: anche la rimozione di un terzo worktree è bloccata" 2 "is inside the worktree" "$P" "$P" "git worktree remove $F/hk-t"
+expect "hk-t resta" test -e "$F/hk-t/.git"
+WTX=(LC_ALL=C GIT_DIR="$P/.git"); pre "senza locale e con GIT_DIR: 2" 2 "Git does not list it at this path" "$P" "$P" "git -C $P worktree remove $F/hk-o2"; WTX=()
+pre "un comando che non è una rimozione: 0" 0 "" "$P" "$P" "git status"; quiet "un comando che non è una rimozione"
+
+# The way out of the message: repair, attach, then wt remove of the inner worktree.
+git -C "$P" worktree repair "$F/hk-o2/inner" >/dev/null 2>&1
+check "dopo repair: sync --all 20 (recovery)" 20 "" "$P" sync --all
+check "wt attach dell'interno: 0" 0 "" "$P" attach "$F/hk-o2/inner"
+expect "only.md arriva nell'hub" test -e "$P/memory/only.md"
+pre "interno elencato lì: 2 con wt remove dell'interno" 2 "wt remove $REAL/f6/hk-o2/inner" "$P" "$P" "git worktree remove $F/hk-o2"
+check "wt remove dell'interno: 0" 0 "[REMOVED]" "$P" remove "$F/hk-o2/inner"
+pre "senza interni la rimozione passa: 0" 0 "" "$P" "$P" "git worktree remove $F/hk-o2"; quiet "rimozione senza interni"
+
+# A directory that the hook cannot read blocks a removal and nothing else.
+mkdir -p "$F/hk-t/locked"; chmod 000 "$F/hk-t/locked"
+pre "cartella illeggibile: 2" 2 "cannot read" "$P" "$P" "git worktree remove $F/hk-o2"
+pre "cartella illeggibile, comando che non è una rimozione: 0" 0 "" "$P" "$P" "ls"
+chmod 700 "$F/hk-t/locked"
+
+# A worktree that Git lists inside another one but whose directory is gone: Git deletes nothing.
+nohook "$P" --detach "$F/hk-t/inner"; check "hk-t/inner registrato" 0 "" "$P" sync --all
+rm -rf "$F/hk-t/inner"
+pre "interno elencato senza cartella: 0" 0 "" "$P" "$P" "git worktree remove $F/hk-o2"
 
 section "H. Costo di avvio dell'hook"
 bash_json "git status" "$R"

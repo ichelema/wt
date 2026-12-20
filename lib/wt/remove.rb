@@ -16,6 +16,107 @@ module Wt
     # The warning of a removal that did not run.
     UNSAFE = "the worktree was not removed: 'git worktree remove' deletes the shared files that are not synchronized"
 
+    # A .git entry inside a linked worktree that Git would delete with it. +type+ is :worktree (a
+    # gitdir line that names a worktree of this repository), :dangling (a gitdir line that leads to
+    # no existing directory; +detail+ says why and +target+ is the resolved path) or :unreadable
+    # (+detail+ is the error of wt). +outer+ is the visited worktree; +inner+ the folder that holds
+    # the .git entry, or the entry that wt could not read. Paths inside +outer+ are bytes.
+    Finding = Data.define(:type, :outer, :inner, :target, :detail)
+
+    # The first finding of the visit of +linked+, a linked worktree of +repository+, nil when there
+    # is none. The .git files whose Git directory is in <common dir>/worktrees of the repository
+    # name a worktree that Git does not list at that path (another depth with relative paths, a
+    # pruned worktree, an outer one moved by hand) and that `git worktree remove` would delete with
+    # +linked+. Not a test of the path prefix: a submodule points under worktrees/<name>/modules. A
+    # directory that wt cannot read is a finding too: it may hold such a worktree (decision of the
+    # user of 2026-12-19, ICH-790).
+    def self.scan(repository, linked)
+      outer = linked.path
+      top = outer.b
+      walk(outer, top, top, File.join(repository.git_common_dir.b, "worktrees".b))
+    end
+
+    # Walks +dir+ as bytes, without following symbolic links except for a .git entry, and never
+    # descends into a directory named .git (the Git directory of a nested repository).
+    def self.walk(outer, top, dir, admin)
+      names = begin
+        Dir.children(dir)
+      rescue SystemCallError => e
+        return unreadable_finding(outer, dir, e)
+      end
+      names.map(&:b).sort.each do |name|
+        entry = File.join(dir, name)
+        if name == ".git".b
+          next if dir == top
+
+          finding = check_git_file(outer, entry, dir, admin)
+          return finding if finding
+          next
+        end
+        stat = begin
+          File.lstat(entry)
+        rescue SystemCallError => e
+          return unreadable_finding(outer, entry, e)
+        end
+        if stat.directory?
+          finding = walk(outer, top, entry, admin)
+          return finding if finding
+        end
+      end
+      nil
+    end
+
+    # A .git that is a regular file with a gitdir line names the Git directory of a worktree. A
+    # directory is a nested repository; another Git directory (a submodule, another repository) is
+    # not one of this repository. A target that does not exist may have been one: wt cannot tell
+    # whether Git would delete it too.
+    def self.check_git_file(outer, entry, dir, admin)
+      stat = begin
+        File.stat(entry)
+      rescue SystemCallError => e
+        return unreadable_finding(outer, entry, e)
+      end
+      return unless stat.file?
+
+      line = begin
+        File.open(entry, "rb", &:gets)
+      rescue SystemCallError => e
+        return unreadable_finding(outer, entry, e)
+      end
+      text = line&.b&.chomp
+      return unless text&.start_with?("gitdir: ")
+
+      target = text.delete_prefix("gitdir: ")
+      # No path holds a NUL, and Ruby refuses one in a file name: the target is shown escaped, as a
+      # path that does not exist (finding 3 of the review of PR #16).
+      shown = target.gsub("\0") { "\\0" }
+      resolved = File.expand_path(shown.start_with?("/") ? shown : File.join(dir, shown)).b
+      real = begin
+        raise Errno::ENOENT if target.include?("\0")
+
+        File.realpath(resolved).b
+      rescue Errno::ENOENT, Errno::ENOTDIR
+        return dangling_finding(outer, dir, resolved, "does not exist")
+      rescue SystemCallError => e
+        return unreadable_finding(outer, resolved, e)
+      end
+      # Git deletes the worktree whose Git directory lies in <common dir>/worktrees, whatever that
+      # entry has become; any other target that is not a directory is no Git directory that wt knows
+      # (finding 2 of the review of PR #16).
+      return Finding.new(type: :worktree, outer:, inner: dir, target: nil, detail: nil) if File.dirname(real).b == admin
+      return dangling_finding(outer, dir, resolved, "is not a directory") unless File.directory?(real)
+
+      nil
+    end
+
+    def self.dangling_finding(outer, dir, target, why) = Finding.new(type: :dangling, outer:, inner: dir, target:, detail: why)
+
+    def self.unreadable_finding(outer, path, error)
+      Finding.new(type: :unreadable, outer:, inner: path, target: nil, detail: error.message)
+    end
+
+    private_class_method :walk, :check_git_file, :dangling_finding, :unreadable_finding
+
     def initialize(path)
       @path = path
     end
@@ -92,92 +193,28 @@ module Wt
                    "'git worktree remove' would delete it too; remove that worktree first"
     end
 
-    # The .git files inside +linked+ whose Git directory is in <common dir>/worktrees of the
-    # repository: a worktree that Git does not list at that path (another depth with relative paths,
-    # a pruned worktree, an outer one moved by hand) and that `git worktree remove` would delete with
-    # +linked+. Not a test of the path prefix: a submodule points under worktrees/<name>/modules. A
-    # directory that wt cannot read stops the removal: it may hold such a worktree (decision of the
-    # user of 2026-12-19, ICH-790).
+    # The .git files inside +linked+ that `git worktree remove` would delete with it, with the
+    # message of `wt remove` (ICH-790).
     def scan_git_files(linked)
-      top = linked.path.b
-      walk(linked, top, top, File.join(@repository.git_common_dir.b, "worktrees".b))
-    end
-
-    # Walks +dir+ as bytes, without following symbolic links except for a .git entry, and never
-    # descends into a directory named .git (the Git directory of a nested repository).
-    def walk(linked, top, dir, admin)
-      names = begin
-        Dir.children(dir)
-      rescue SystemCallError => e
-        unreadable(linked, dir, e)
-      end
-      names.map(&:b).sort.each do |name|
-        entry = File.join(dir, name)
-        if name == ".git".b
-          check_git_file(linked, entry, dir, admin) unless dir == top
-          next
-        end
-        stat = begin
-          File.lstat(entry)
-        rescue SystemCallError => e
-          unreadable(linked, entry, e)
-        end
-        walk(linked, top, entry, admin) if stat.directory?
-      end
-    end
-
-    # A .git that is a regular file with a gitdir line names the Git directory of a worktree. A
-    # directory is a nested repository; another Git directory (a submodule, another repository) is
-    # not one of this repository. A target that does not exist may have been one: wt cannot tell
-    # whether Git would delete it too.
-    def check_git_file(linked, entry, dir, admin)
-      stat = begin
-        File.stat(entry)
-      rescue SystemCallError => e
-        unreadable(linked, entry, e)
-      end
-      return unless stat.file?
-
-      line = begin
-        File.open(entry, "rb", &:gets)
-      rescue SystemCallError => e
-        unreadable(linked, entry, e)
-      end
-      text = line&.b&.chomp
-      return unless text&.start_with?("gitdir: ")
-
-      target = text.delete_prefix("gitdir: ")
-      # No path holds a NUL, and Ruby refuses one in a file name: the target is shown escaped, as a
-      # path that does not exist (finding 3 of the review of PR #16).
-      shown = target.gsub("\0") { "\\0" }
-      resolved = File.expand_path(shown.start_with?("/") ? shown : File.join(dir, shown)).b
-      real = begin
-        raise Errno::ENOENT if target.include?("\0")
-
-        File.realpath(resolved).b
-      rescue Errno::ENOENT, Errno::ENOTDIR
-        cannot_tell(linked, dir, resolved, "does not exist")
-      rescue SystemCallError => e
-        unreadable(linked, resolved, e)
-      end
-      # Git deletes the worktree whose Git directory lies in <common dir>/worktrees, whatever that
-      # entry has become; any other target that is not a directory is no Git directory that wt knows
-      # (finding 2 of the review of PR #16).
-      if File.dirname(real).b == admin
-        raise Error, "cannot remove #{utf8(linked.path)}: the worktree #{utf8(dir)} is inside it, and " \
+      finding = Remove.scan(@repository, linked) or return
+      case finding.type
+      when :worktree
+        raise Error, "cannot remove #{utf8(finding.outer)}: the worktree #{utf8(finding.inner)} is inside it, and " \
                      "'git worktree remove' would delete it too; remove that worktree first"
+      when :dangling then cannot_tell(finding)
+      else unreadable(finding)
       end
-      cannot_tell(linked, dir, resolved, "is not a directory") unless File.directory?(real)
     end
 
-    def cannot_tell(linked, dir, target, why)
-      raise Error, "cannot remove #{utf8(linked.path)}: wt cannot tell whether #{utf8(dir)} is a worktree of this " \
-                   "repository: its .git points to #{utf8(target)}, which #{why}; move or delete #{utf8(dir)}, or run " \
-                   "'git worktree repair'"
+    def cannot_tell(finding)
+      dir = utf8(finding.inner)
+      raise Error, "cannot remove #{utf8(finding.outer)}: wt cannot tell whether #{dir} is a worktree of this " \
+                   "repository: its .git points to #{utf8(finding.target)}, which #{finding.detail}; move or delete " \
+                   "#{dir}, or run 'git worktree repair'"
     end
 
-    def unreadable(linked, path, error)
-      raise Error, "cannot remove #{utf8(linked.path)}: cannot read #{utf8(path)}: #{utf8(error.message)}; " \
+    def unreadable(finding)
+      raise Error, "cannot remove #{utf8(finding.outer)}: cannot read #{utf8(finding.inner)}: #{utf8(finding.detail)}; " \
                    "wt cannot tell whether a worktree is inside it"
     end
 

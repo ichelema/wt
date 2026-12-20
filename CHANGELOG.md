@@ -117,3 +117,12 @@ All notable changes to wt are listed here. The format follows
   remove` would delete that worktree with its shared files. A directory that wt cannot read inside
   the worktree also exits with 20, and the list of the worktrees is read again just before
   `git worktree remove` (ICH-790).
+- `wt hook pre-tool-use` no longer lets a `git worktree remove` delete a worktree that lives inside
+  another one, with its shared files. After `wt sync --all` exits with 0, the hook searches every
+  usable linked worktree, with the same search as `wt remove`, and blocks the command (exit code 2)
+  when it finds a `.git` file that points to a worktree of the repository (also one that Git lists
+  at its old path after `git worktree move`) or to a directory that does not exist, a directory
+  that it cannot read, or the main worktree inside a linked worktree. The message names both
+  worktrees and the way out for each case, and `wt remove <path>` stays available. As before, the
+  hook does not read which worktree the command removes, so such a worktree blocks every
+  `git worktree remove` until it moves (ICH-791).

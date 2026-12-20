@@ -19,7 +19,12 @@ class ClaudeHookTest < Minitest::Test
 
   EVENTS = %w[pre-tool-use session-start].freeze
   DO_NOT = "Do not remove the worktree in another way (rm, git worktree prune, --force); ask the user if you cannot fix it."
+  DELETE_ONLY = "Delete that folder only if the user asks."
+  REMOVE_NOW = "To remove a worktree now, run 'wt remove <path>': this hook does not stop it, and it has its own checks. " \
+               "A command that only quotes 'git worktree remove' (a commit message, a search) is blocked too: write that " \
+               "text in another way."
   CONFLICT_MESSAGE = "unresolved conflict: the conflicting paths were left as they are"
+  BACKTRACE = /\.rb:\d+:in /
 
   # Decisions of the user of 2026-12-18: <root> is the main worktree, <w> the worktree to remove.
   RECOGNIZED = [
@@ -224,11 +229,13 @@ class ClaudeHookTest < Minitest::Test
     assert_equal [0, ""], [code, err]
     assert(out.lines(chomp: true).any? { it.end_with?("/wt/claude_hook.rb") }, out)
     refute(out.lines(chomp: true).any? { it.end_with?("/wt/sync.rb") }, out)
+    refute(out.lines(chomp: true).any? { it.end_with?("/wt/remove.rb") }, out)
     # A removal loads it: the check above can fail.
     code, out, = run_clean(*command, dir: @main, input: bash_input("git worktree remove w"))
 
     assert_equal 0, code
     assert(out.lines(chomp: true).any? { it.end_with?("/wt/sync.rb") }, out)
+    assert(out.lines(chomp: true).any? { it.end_with?("/wt/remove.rb") }, out)
   end
 
   # Text that is not JSON: the recognition runs on the whole text, with the escapes of JSON decoded.
@@ -438,10 +445,250 @@ class ClaudeHookTest < Minitest::Test
     hostile = hostile_case(:nested_worktree)
     assert_equal 0, wt("init", dir: hostile.main).first
     registered(hostile.main)
+    outer = File.dirname(hostile.dir)
 
-    EVENTS.each do |event|
-      assert_synchronizes(event, hostile.main, hostile.dir, hook_input(event, cwd: hostile.dir), dir: hostile.dir)
-    end
+    assert_synchronizes("session-start", hostile.main, hostile.dir, session_input(cwd: hostile.dir), dir: hostile.dir)
+
+    write_file(hostile.dir, "memory/session.md", "change\n")
+    code, out, err = pre_tool_use("git worktree remove w", cwd: hostile.dir, dir: hostile.dir)
+
+    assert_equal [2, ""], [code, out]
+    assert_equal "change\n", File.read(File.join(hostile.main, "memory/session.md"))
+    assert_includes err, "the worktree #{hostile.dir} is inside the worktree #{outer}"
+    assert_includes err, "Next: run 'wt remove #{hostile.dir}' first."
+  end
+
+  # ICH-791: the case of the issue, with `git worktree remove` of the moved outer worktree. The sync
+  # runs first and brings the change of the worktree to the hub, then the visit finds the inner
+  # worktree at the old path of Git: the removal is blocked and the file that only the inner
+  # worktree holds stays.
+  def test_a_moved_outer_worktree_with_a_worktree_inside_is_blocked_and_the_sync_runs
+    ignore_inner
+    outer = add_worktree(@main, File.join(sandbox, "outer"), "-b", "outer")
+    inner = add_worktree(@main, File.join(outer, "inner"), "--detach")
+    attach(outer)
+    attach(inner)
+    write_file(inner, "memory/only-inner.md", "only inner\n")
+    moved = File.join(sandbox, "outer2")
+    git(@main, "worktree", "move", outer, moved)
+    attach(moved)
+    moved_inner = File.join(moved, "inner")
+    write_file(moved, "memory/a.md", "a, changed\n")
+
+    code, out, err = pre_tool_use(%(git -C "#{@main}" worktree remove "#{moved}"))
+
+    assert_equal [2, ""], [code, out]
+    assert_includes err, "the worktree #{moved_inner} is inside the worktree #{moved}"
+    assert_includes err, "Git does not list it at this path."
+    assert_includes err, "Next: run 'git worktree repair #{moved_inner}', then 'wt attach #{moved_inner}' and " \
+                         "'wt remove #{moved_inner}'."
+    assert_includes err, DO_NOT
+    assert_equal "only inner\n", File.read(File.join(moved_inner, "memory/only-inner.md"))
+    assert_equal "a, changed\n", File.read(File.join(@main, "memory/a.md"))
+  end
+
+  # ICH-791: an inner worktree that Git lists at the path where it is (ignored in the outer one):
+  # the block names `wt remove <inner>`, and after that removal the hook lets the command run.
+  def test_an_inner_worktree_listed_at_its_path_is_removed_with_wt_remove
+    ignore_inner
+    outer = add_worktree(@main, File.join(sandbox, "a"), "-b", "outer")
+    inner = add_worktree(@main, File.join(outer, "inner"), "--detach")
+    other = add_worktree(@main, File.join(sandbox, "c"), "--detach")
+
+    code, out, err = pre_tool_use(%(git -C "#{@main}" worktree remove "#{other}"))
+
+    assert_equal [2, ""], [code, out]
+    assert_includes err, "the worktree #{inner} is inside the worktree #{outer}"
+    assert_includes err, "Next: run 'wt remove #{inner}' first."
+    refute_includes err, "Git does not list it at this path."
+
+    code, out, err = wt("remove", inner, dir: @main)
+
+    assert_equal [0, ""], [code, err], out
+    assert_equal [0, "", ""], pre_tool_use(%(git -C "#{@main}" worktree remove "#{other}"))
+  end
+
+  # ICH-791: a directory of <common dir>/worktrees without its gitdir file, which Git lists nowhere:
+  # the message does not claim another path, and 'git worktree repair <inner>' is still the way out
+  # (finding 2 of the review of PR #17).
+  def test_an_inner_worktree_that_git_lists_nowhere_is_not_said_to_be_elsewhere
+    File.write(File.join(@main, ".git", "info", "exclude"), "/fake/\n", mode: "a")
+    outer = add_worktree(@main, File.join(sandbox, "outer"), "--detach")
+    admin = FileUtils.mkdir_p(File.join(@main, ".git", "worktrees", "fake")).first
+    inner = FileUtils.mkdir_p(File.join(outer, "fake")).first
+    File.write(File.join(inner, ".git"), "gitdir: #{admin}\n")
+    refute_includes git(@main, "worktree", "list", "--porcelain"), inner
+
+    code, out, err = pre_tool_use(%(git -C "#{@main}" worktree remove "#{outer}"))
+
+    assert_equal [2, ""], [code, out]
+    assert_includes err, "the worktree #{inner} is inside the worktree #{outer}"
+    assert_includes err, "Git does not list it at this path."
+    refute_includes err, "another path"
+    assert_includes err, "Next: run 'git worktree repair #{inner}', then 'wt attach #{inner}' and 'wt remove #{inner}'."
+  end
+
+  # ICH-791: an inner worktree whose Git directory was pruned: its .git points to a directory that
+  # does not exist.
+  def test_a_pruned_worktree_inside_a_moved_worktree_is_blocked_as_dangling
+    outer = add_worktree(@main, File.join(sandbox, "outer"), "-b", "outer")
+    add_worktree(@main, File.join(outer, "inner"), "--detach")
+    moved = File.join(sandbox, "outer2")
+    git(@main, "worktree", "move", outer, moved)
+    git(@main, "worktree", "prune")
+    moved_inner = File.join(moved, "inner")
+    write_file(moved_inner, "memory/only-inner.md", "only inner\n")
+
+    code, out, err = pre_tool_use(%(git -C "#{@main}" worktree remove "#{moved}"))
+
+    assert_equal [2, ""], [code, out]
+    assert err.start_with?("wt: blocked this command: wt cannot tell whether #{moved_inner}, inside the worktree #{moved}, " \
+                           "is a worktree of this repository: its .git points to "), err
+    assert_includes err, ", which does not exist; 'git worktree remove' of #{moved} would delete it with its files.\n"
+    assert_includes err, "Next: move #{moved_inner} out of #{moved}. #{DELETE_ONLY} #{REMOVE_NOW}\n"
+    assert_equal "only inner\n", File.read(File.join(moved_inner, "memory/only-inner.md"))
+  end
+
+  # ICH-791: a directory that wt cannot read inside a linked worktree may hold a worktree.
+  def test_an_unreadable_directory_inside_a_linked_worktree_blocks_the_removal
+    tree = add_worktree(@main, File.join(sandbox, "w"), "--detach")
+    locked = FileUtils.mkdir_p(File.join(tree, "locked")).first
+    File.chmod(0o000, locked)
+
+    code, out, err = pre_tool_use(%(git -C "#{@main}" worktree remove "#{tree}"))
+
+    assert_equal [2, ""], [code, out]
+    assert err.start_with?("wt: blocked this command: wt cannot read #{locked} inside the worktree #{tree}: "), err
+    assert_includes err, "; it may hold a worktree that 'git worktree remove' of #{tree} would delete.\n"
+    assert_includes err, "Next: run the command again if a program was changing that folder; otherwise make it readable."
+    assert_equal [0, "", ""], pre_tool_use("ls")
+    assert_equal [0, "", ""], session_start
+  ensure
+    File.chmod(0o700, locked) if locked && File.exist?(locked)
+  end
+
+  # ICH-791: the main worktree inside a linked worktree: its .git is a directory, which the visit
+  # does not see; Git would delete the whole repository with the outer worktree.
+  def test_the_main_worktree_inside_a_linked_worktree_blocks_the_removal
+    outer = add_worktree(@main, File.join(sandbox, "outer"), "--detach")
+    main = File.join(outer, "hub")
+    File.rename(@main, main)
+    git(main, "worktree", "repair", outer)
+    File.write(File.join(main, ".git", "info", "exclude"), "/hub/\n", mode: "a")
+    @main = main
+    attach(outer)
+    assert_equal 0, wt("sync", "--all", dir: main).first
+
+    code, out, err = pre_tool_use(%(git -C "#{main}" worktree remove "#{outer}"), cwd: main, dir: main)
+
+    assert_equal [2, ""], [code, out]
+    assert_equal ["wt: blocked this command: the main worktree #{main} is inside the worktree #{outer}, and " \
+                  "'git worktree remove' of #{outer} would delete the whole repository.",
+      "Next: move the main worktree out of #{outer}, then run 'git worktree repair'. #{REMOVE_NOW}", DO_NOT],
+      err.lines(chomp: true)
+    assert File.directory?(File.join(main, ".git"))
+  end
+
+  # ICH-791: an inner worktree that Git lists but whose directory was deleted does not block the
+  # removal.
+  def test_a_listed_inner_worktree_deleted_with_rm_does_not_block
+    outer = add_worktree(@main, File.join(sandbox, "outer"), "-b", "outer")
+    inner = add_worktree(@main, File.join(outer, "inner"), "--detach")
+    FileUtils.rm_rf(inner)
+
+    assert_equal [0, "", ""], pre_tool_use(%(git -C "#{@main}" worktree remove "#{outer}"))
+  end
+
+  # ICH-791: a plain folder at a prunable path is not a usable worktree, so the visit does not look
+  # inside it.
+  def test_a_plain_folder_at_a_prunable_path_is_not_visited
+    gone = add_worktree(@main, File.join(sandbox, "gone"), "--detach")
+    FileUtils.rm_rf(gone)
+    plain = FileUtils.mkdir_p(gone).first
+    locked = FileUtils.mkdir_p(File.join(plain, "locked")).first
+    File.chmod(0o000, locked)
+    other = add_worktree(@main, File.join(sandbox, "other"), "--detach")
+
+    assert_equal [0, "", ""], pre_tool_use(%(git -C "#{@main}" worktree remove "#{other}"))
+  ensure
+    File.chmod(0o700, locked) if locked && File.exist?(locked)
+  end
+
+  # ICH-791: a non-ASCII outer path, an inner worktree with a name that is not UTF-8, LC_ALL=C and
+  # inherited Git variables: the block keeps the bytes and has no backtrace.
+  def test_a_moved_worktree_with_a_non_ascii_path_and_a_non_utf8_inner_under_lc_all_c_is_blocked
+    main = create_repo("main ñ")
+    assert_equal 0, wt("init", dir: main).first
+    @main = main
+    outer = add_worktree(main, File.join(sandbox, "outer ñ"), "-b", "outer")
+    inner_name = "in\xE9".b
+    inner = add_worktree(main, File.join(outer.b, inner_name), "--detach")
+    write_file(inner, "memory/only-inner.md", "only inner\n")
+    moved = File.join(sandbox, "outer2 ñ")
+    git(main, "worktree", "move", outer, moved)
+    other = create_repo("other")
+    add_worktree(other, File.join(sandbox, "other-tree"), "--detach")
+    before_other = snapshot(other)
+    moved_inner = File.join(moved.b, inner_name)
+
+    code, out, err = pre_tool_use(%(git -C "#{main}" worktree remove "#{moved}"), cwd: main, dir: main,
+      env: {"LC_ALL" => "C", "GIT_DIR" => File.join(other, ".git"), "GIT_WORK_TREE" => other})
+
+    refute_match BACKTRACE, err.b
+    assert_equal [2, ""], [code, out]
+    assert_includes err.b, "the worktree ".b + moved_inner + " is inside the worktree ".b + moved.b
+    assert_includes err.b, "Git does not list it at this path.".b
+    assert_includes err.b, "git worktree repair ".b + moved_inner
+    assert_equal "only inner\n", File.read(File.join(moved_inner, "memory/only-inner.md"))
+    assert_equal before_other, snapshot(other)
+  end
+
+  # ICH-791: a submodule inside a linked worktree points to the modules of the worktree, not to a
+  # worktree of this repository.
+  def test_a_submodule_inside_a_linked_worktree_does_not_block_the_removal
+    tree = add_worktree(@main, File.join(sandbox, "tree"), "--detach")
+    library = create_repo("library")
+    git(tree, "-c", "protocol.file.allow=always", "submodule", "add", "-q", library, "sub")
+    assert_match(%r{/\.git/worktrees/[^/]+/modules/sub\s*\z}, File.read(File.join(tree, "sub", ".git")))
+
+    assert_equal [0, "", ""], pre_tool_use(%(git -C "#{@main}" worktree remove "#{tree}"))
+  end
+
+  # ICH-791: an error of the search after a successful synchronization blocks the removal with its
+  # own message. A Git that fails after Unison leaves the search without the list of worktrees.
+  def test_an_error_of_the_search_after_the_sync_blocks_the_removal
+    tree = tree("w")
+    registered(@main)
+    bin = FileUtils.mkdir_p(File.join(sandbox, "bin")).first
+    flag = File.join(sandbox, "synced")
+    File.write(File.join(bin, "unison"), <<~SH, perm: 0o755)
+      #!/bin/sh
+      #{Shellwords.escape(find_program("unison"))} "$@"
+      status=$?
+      : > #{Shellwords.escape(flag)}
+      exit $status
+    SH
+    File.write(File.join(bin, "git"), <<~SH, perm: 0o755)
+      #!/bin/sh
+      if [ -e #{Shellwords.escape(flag)} ]; then
+        echo "git failed on purpose" >&2
+        exit 1
+      fi
+      exec #{Shellwords.escape(find_program("git"))} "$@"
+    SH
+    path = [bin, clean_path].join(File::PATH_SEPARATOR)
+    write_file(tree, "memory/x.md", "x\n")
+
+    code, out, err = pre_tool_use(%(git -C "#{@main}" worktree remove "#{tree}"), env: {"PATH" => path})
+
+    assert_equal [2, ""], [code, out]
+    assert err.start_with?("wt: blocked this command: wt could not look for a worktree inside another before " \
+                           "'git worktree remove': "), err
+    assert_includes err, "git failed on purpose"
+    assert err.end_with?("Next: run the command again; ask the user if it fails again.\n"), err
+    refute_includes err, "wt could not synchronize"
+    refute_includes err, "exited with 20"
+    assert_equal "x\n", File.read(File.join(@main, "memory/x.md"))
   end
 
   # The superproject has wt, its submodule does not: in the submodule there is nothing to protect.
@@ -460,6 +707,19 @@ class ClaudeHookTest < Minitest::Test
 
   # A linked worktree in the folder of the worktrees of Claude Code, without a pair.
   def tree(name) = add_worktree(@main, File.join(@main, ".claude", "worktrees", name), "--detach")
+
+  # Writes memory/a.md in the hub and registers +tree+ with a pair.
+  def attach(tree, main = @main)
+    write_file(main, "memory/a.md", "a\n") unless File.exist?(File.join(main, "memory/a.md"))
+    code, out, err = wt("attach", tree, dir: main)
+
+    assert_equal [0, ""], [code, err], out
+  end
+
+  # Ignores a worktree named inner in the outer one: Git then deletes it with the outer one.
+  def ignore_inner
+    File.write(File.join(@main, ".git", "info", "exclude"), "/inner/\n", mode: "a")
+  end
 
   # Every worktree of +main+ registered, with memory/a.md.
   def registered(main)
