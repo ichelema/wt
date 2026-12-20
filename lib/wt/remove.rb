@@ -103,7 +103,7 @@ module Wt
       # Git deletes the worktree whose Git directory lies in <common dir>/worktrees, whatever that
       # entry has become; any other target that is not a directory is no Git directory that wt knows
       # (finding 2 of the review of PR #16).
-      return finding(:worktree, outer, dir) if File.dirname(real).b == admin
+      return Finding.new(type: :worktree, outer:, inner: dir, target: nil, detail: nil) if File.dirname(real).b == admin
       return dangling_finding(outer, dir, resolved, "is not a directory") unless File.directory?(real)
 
       nil
@@ -115,11 +115,7 @@ module Wt
       Finding.new(type: :unreadable, outer:, inner: path, target: nil, detail: error.message)
     end
 
-    def self.finding(type, outer, inner)
-      Finding.new(type:, outer:, inner:, target: nil, detail: nil)
-    end
-
-    private_class_method :walk, :check_git_file, :dangling_finding, :unreadable_finding, :finding
+    private_class_method :walk, :check_git_file, :dangling_finding, :unreadable_finding
 
     def initialize(path)
       @path = path
