@@ -184,6 +184,17 @@ class DoctorTest < Minitest::Test
     assert_includes out, "failed   exclude: #{@exclude} has no /memory: run 'wt init'\n"
   end
 
+  # A duplicate in the block is a line that wt init removes, also when Git keeps the path hidden.
+  def test_a_duplicate_in_the_block_is_a_line_that_wt_init_removes
+    wt("init", dir: @main, env: @env)
+    File.write(@exclude, File.read(@exclude).sub("/memory\n", "/memory\n/memory\n"))
+
+    code, out, = wt("doctor", dir: @main, env: @env)
+
+    assert_equal 20, code
+    assert_includes out, "failed   exclude: #{@exclude} has lines that wt init removes: /memory: run 'wt init'\n"
+  end
+
   # wt init does not repair the markers: the message does not name it.
   def test_markers_of_the_block_that_wt_cannot_read_fail_without_naming_wt_init
     wt("init", dir: @main, env: @env)
