@@ -28,9 +28,10 @@ class AtomicFileTest < Minitest::Test
     assert_equal ["new\n", group, 0o664], [File.read(@file), stat.gid, stat.mode & 0o7777]
   end
 
-  def test_a_new_file_gets_the_group_of_the_process
+  def test_a_new_file_gets_the_owner_and_the_group_of_the_process
     assert Wt::AtomicFile.replace(@file, @file, "new\n")
 
-    assert_equal Process.egid, File.stat(@file).gid
+    stat = File.stat(@file)
+    assert_equal [Process.euid, Process.egid], [stat.uid, stat.gid]
   end
 end
