@@ -566,12 +566,12 @@ check "hk: registrati" 0 "" "$P" sync --all
 echo only > "$F/hk-o/inner/memory/only.md"
 git -C "$P" worktree move "$F/hk-o" "$F/hk-o2"
 check "hk: wt attach hk-o2" 0 "" "$P" attach "$F/hk-o2"
-pre "caso della issue: rimozione di hk-o2 bloccata" 2 "Git lists it at another path" "$P" "$P" "git -C $P worktree remove $F/hk-o2"
+pre "caso della issue: rimozione di hk-o2 bloccata" 2 "Git does not list it at this path" "$P" "$P" "git -C $P worktree remove $F/hk-o2"
 expect "il messaggio nomina git worktree repair dell'interno" grep -qF "git worktree repair $REAL/f6/hk-o2/inner" "$V/err"
 expect "hk-o2/inner/memory/only.md resta" test -e "$F/hk-o2/inner/memory/only.md"
 pre "D9: anche la rimozione di un terzo worktree è bloccata" 2 "is inside the worktree" "$P" "$P" "git worktree remove $F/hk-t"
 expect "hk-t resta" test -e "$F/hk-t/.git"
-WTX=(LC_ALL=C GIT_DIR="$P/.git"); pre "senza locale e con GIT_DIR: 2" 2 "Git lists it at another path" "$P" "$P" "git -C $P worktree remove $F/hk-o2"; WTX=()
+WTX=(LC_ALL=C GIT_DIR="$P/.git"); pre "senza locale e con GIT_DIR: 2" 2 "Git does not list it at this path" "$P" "$P" "git -C $P worktree remove $F/hk-o2"; WTX=()
 pre "un comando che non è una rimozione: 0" 0 "" "$P" "$P" "git status"; quiet "un comando che non è una rimozione"
 
 # The way out of the message: repair, attach, then wt remove of the inner worktree.

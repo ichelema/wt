@@ -479,7 +479,7 @@ class ClaudeHookTest < Minitest::Test
 
     assert_equal [2, ""], [code, out]
     assert_includes err, "the worktree #{moved_inner} is inside the worktree #{moved}"
-    assert_includes err, "Git lists it at another path."
+    assert_includes err, "Git does not list it at this path."
     assert_includes err, "Next: run 'git worktree repair #{moved_inner}', then 'wt attach #{moved_inner}' and " \
                          "'wt remove #{moved_inner}'."
     assert_includes err, DO_NOT
@@ -500,12 +500,32 @@ class ClaudeHookTest < Minitest::Test
     assert_equal [2, ""], [code, out]
     assert_includes err, "the worktree #{inner} is inside the worktree #{outer}"
     assert_includes err, "Next: run 'wt remove #{inner}' first."
-    refute_includes err, "Git lists it at another path."
+    refute_includes err, "Git does not list it at this path."
 
     code, out, err = wt("remove", inner, dir: @main)
 
     assert_equal [0, ""], [code, err], out
     assert_equal [0, "", ""], pre_tool_use(%(git -C "#{@main}" worktree remove "#{other}"))
+  end
+
+  # ICH-791: a directory of <common dir>/worktrees without its gitdir file, which Git lists nowhere:
+  # the message does not claim another path, and 'git worktree repair <inner>' is still the way out
+  # (finding 2 of the review of PR #17).
+  def test_an_inner_worktree_that_git_lists_nowhere_is_not_said_to_be_elsewhere
+    File.write(File.join(@main, ".git", "info", "exclude"), "/fake/\n", mode: "a")
+    outer = add_worktree(@main, File.join(sandbox, "outer"), "--detach")
+    admin = FileUtils.mkdir_p(File.join(@main, ".git", "worktrees", "fake")).first
+    inner = FileUtils.mkdir_p(File.join(outer, "fake")).first
+    File.write(File.join(inner, ".git"), "gitdir: #{admin}\n")
+    refute_includes git(@main, "worktree", "list", "--porcelain"), inner
+
+    code, out, err = pre_tool_use(%(git -C "#{@main}" worktree remove "#{outer}"))
+
+    assert_equal [2, ""], [code, out]
+    assert_includes err, "the worktree #{inner} is inside the worktree #{outer}"
+    assert_includes err, "Git does not list it at this path."
+    refute_includes err, "another path"
+    assert_includes err, "Next: run 'git worktree repair #{inner}', then 'wt attach #{inner}' and 'wt remove #{inner}'."
   end
 
   # ICH-791: an inner worktree whose Git directory was pruned: its .git points to a directory that
@@ -617,7 +637,7 @@ class ClaudeHookTest < Minitest::Test
     refute_match BACKTRACE, err.b
     assert_equal [2, ""], [code, out]
     assert_includes err.b, "the worktree ".b + moved_inner + " is inside the worktree ".b + moved.b
-    assert_includes err.b, "Git lists it at another path.".b
+    assert_includes err.b, "Git does not list it at this path.".b
     assert_includes err.b, "git worktree repair ".b + moved_inner
     assert_equal "only inner\n", File.read(File.join(moved_inner, "memory/only-inner.md"))
     assert_equal before_other, snapshot(other)

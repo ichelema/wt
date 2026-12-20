@@ -161,7 +161,7 @@ module Wt
       if repository.listed?(inner)
         [cause, bytes("Next: run 'wt remove ", inner, "' first. ", DELETE_ONLY, " ", REMOVE_NOW), DO_NOT]
       else
-        [bytes(cause, " Git lists it at another path."),
+        [bytes(cause, " Git does not list it at this path."),
           bytes("Next: run 'git worktree repair ", inner, "', then 'wt attach ", inner, "' and 'wt remove ", inner,
             "'. ", DELETE_ONLY, " ", REMOVE_NOW), DO_NOT]
       end
