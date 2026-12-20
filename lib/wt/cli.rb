@@ -77,7 +77,8 @@ module Wt
     # The hooks of Claude Code (WT_PLAN.md, section 9; decisions of the user of 2026-12-18).
     HOOKS_NOTE = ["wt hooks install writes three hooks, which run 'wt hook <event>' from the PATH: SessionStart",
       "synchronizes every pair when a session starts, PreToolUse on Bash synchronizes before 'git worktree",
-      "remove' and blocks it when the synchronization fails, Stop synchronizes at the end of a turn and",
+      "remove' and blocks it when the synchronization fails, when a linked worktree contains another",
+      "worktree, or when it contains the main worktree; Stop synchronizes at the end of a turn and",
       "stops it once for each session and each new conflict of the worktree of the session (of every",
       "worktree from the main worktree); a conflict still open is then only a line for the user. It",
       "writes $CLAUDE_CONFIG_DIR/settings.json, or ~/.claude/settings.json without it; with --local",

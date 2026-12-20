@@ -49,6 +49,13 @@ module Wt
     # The escapes of a JSON string that can hide the words of a command.
     JSON_ESCAPES = {"n" => "\n", "r" => "\r", "t" => "\t", '"' => '"', "\\" => "\\", "/" => "/"}.freeze
 
+    # The lines of a block that a worktree inside another would be deleted with (ICH-791).
+    DO_NOT = "Do not remove the worktree in another way (rm, git worktree prune, --force); ask the user if you cannot fix it."
+    DELETE_ONLY = "Delete that folder only if the user asks."
+    REMOVE_NOW = "To remove a worktree now, run 'wt remove <path>': this hook does not stop it, and it has its own checks. " \
+                 "A command that only quotes 'git worktree remove' (a commit message, a search) is blocked too: write that " \
+                 "text in another way."
+
     # The result of `wt sync --all` in +root+, the main worktree or the directory of the session.
     Outcome = Data.define(:code, :root, :lines)
 
@@ -82,24 +89,98 @@ module Wt
       command, cwd = fields(input)
       return EXIT_OK unless command && removal?(command)
 
-      lines = begin
-        outcome = synchronize(cwd, env)
-        return EXIT_OK if outcome.nil? || outcome.code == EXIT_OK
-
-        ["wt: blocked this command: 'wt sync --all' exited with #{outcome.code} in #{outcome.root}, and " \
-         "'git worktree remove' would delete the shared files that are not synchronized.",
-          "Next: #{next_step(outcome.code)}",
-          "Do not remove the worktree in another way (rm, git worktree prune, --force); ask the user if you cannot fix it.",
-          *outcome.lines]
+      outcome = begin
+        synchronize(cwd, env)
       rescue Exception => e # rubocop:disable Lint/RescueException
         # After a removal is recognized, any status but 2 lets Git run it without a synchronization:
         # every failure blocks (decision of the user of 2026-12-18).
-        ["wt: blocked this command: wt could not synchronize the shared files before 'git worktree remove': #{e.message}",
-          "Next: run 'wt sync --all' and read its output; ask the user if you cannot fix it."]
+        write(stderr, ["wt: blocked this command: wt could not synchronize the shared files before 'git worktree remove': #{e.message}",
+          "Next: run 'wt sync --all' and read its output; ask the user if you cannot fix it."])
+        return EXIT_BLOCK
       end
-      write(stderr, lines)
+      return EXIT_OK if outcome.nil?
+
+      if outcome.code == EXIT_OK
+        lines = nested_lines(outcome.root)
+        return EXIT_OK unless lines
+
+        write(stderr, lines)
+        return EXIT_BLOCK
+      end
+
+      write(stderr, ["wt: blocked this command: 'wt sync --all' exited with #{outcome.code} in #{outcome.root}, and " \
+       "'git worktree remove' would delete the shared files that are not synchronized.",
+        "Next: #{next_step(outcome.code)}", DO_NOT, *outcome.lines])
       EXIT_BLOCK
     end
+
+    # The message that blocks a removal for a worktree inside a linked worktree, or for the main
+    # worktree inside one, after a synchronization that succeeded; nil when there is none. The Git
+    # list is read again outside the lock (decision of the user of 2026-12-20). The main worktree is
+    # not visited: its .git is a directory, which the visit does not see.
+    def self.nested_lines(root)
+      repository = Repository.discover(root)
+      main = repository.main_worktree
+      repository.linked_worktrees.select(&:usable?).each do |linked|
+        outer = linked.path
+        return main_lines(main, outer) if main.b.start_with?(outer.b + "/".b)
+
+        finding = Remove.scan(repository, linked)
+        return finding_lines(repository, finding) if finding
+      end
+      nil
+    rescue Exception => e # rubocop:disable Lint/RescueException
+      [bytes("wt: blocked this command: wt could not look for a worktree inside another before 'git worktree remove': ", e.message),
+        "Next: run the command again; ask the user if it fails again."]
+    end
+
+    # The lines of a finding of the visit of a linked worktree.
+    def self.finding_lines(repository, finding)
+      outer = finding.outer
+      inner = finding.inner
+      case finding.type
+      when :worktree then worktree_lines(repository, outer, inner)
+      when :dangling
+        [bytes("wt: blocked this command: wt cannot tell whether ", inner, ", inside the worktree ", outer,
+          ", is a worktree of this repository: its .git points to ", finding.target, ", which ", finding.detail,
+          "; 'git worktree remove' of ", outer, " would delete it with its files."),
+          bytes("Next: move ", inner, " out of ", outer, ". ", DELETE_ONLY, " ", REMOVE_NOW), DO_NOT]
+      else
+        [bytes("wt: blocked this command: wt cannot read ", inner, " inside the worktree ", outer, ": ", finding.detail,
+          "; it may hold a worktree that 'git worktree remove' of ", outer, " would delete."),
+          bytes("Next: run the command again if a program was changing that folder; otherwise make it readable. ",
+            DELETE_ONLY, " ", REMOVE_NOW), DO_NOT]
+      end
+    end
+
+    # The lines for a worktree of this repository inside +outer+: the way out depends on whether Git
+    # lists it at the path it is at now.
+    def self.worktree_lines(repository, outer, inner)
+      cause = bytes("wt: blocked this command: the worktree ", inner, " is inside the worktree ", outer,
+        ", and 'git worktree remove' of ", outer, " would delete it with its shared files.")
+      if listed_at?(repository, inner)
+        [cause, bytes("Next: run 'wt remove ", inner, "' first. ", DELETE_ONLY, " ", REMOVE_NOW), DO_NOT]
+      else
+        [bytes(cause, " Git lists it at another path."),
+          bytes("Next: run 'git worktree repair ", inner, "', then 'wt attach ", inner, "' and 'wt remove ", inner,
+            "'. ", DELETE_ONLY, " ", REMOVE_NOW), DO_NOT]
+      end
+    end
+
+    def self.main_lines(main, outer)
+      [bytes("wt: blocked this command: the main worktree ", main, " is inside the worktree ", outer,
+        ", and 'git worktree remove' of ", outer, " would delete the whole repository."),
+        bytes("Next: move the main worktree out of ", outer, ", then run 'git worktree repair'. ", REMOVE_NOW), DO_NOT]
+    end
+
+    # Whether Git lists a worktree at +inner+, compared as bytes, also through Repository.real_path.
+    def self.listed_at?(repository, inner)
+      paths = repository.worktrees.map { it.path.b }
+      paths.include?(inner.b) || paths.include?(Repository.real_path(inner).b)
+    end
+
+    # Bytes, as a path that is not UTF-8 cannot join UTF-8 text.
+    def self.bytes(*parts) = parts.map(&:b).join
 
     # SessionStart never blocks: the model reads stdout, and only a failure writes there (decision of
     # the user of 2026-12-18).
@@ -282,6 +363,6 @@ module Wt
     end
 
     private_class_method :read, :pre_tool_use, :session_start, :stop, :reminder, :remind, :plural, :commands, :stop_fields, :fields, :session_dir, :synchronize, :common_dir,
-      :limit, :next_step, :write
+      :limit, :next_step, :write, :nested_lines, :finding_lines, :worktree_lines, :main_lines, :listed_at?, :bytes
   end
 end
