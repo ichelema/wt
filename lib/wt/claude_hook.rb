@@ -158,7 +158,7 @@ module Wt
     def self.worktree_lines(repository, outer, inner)
       cause = bytes("wt: blocked this command: the worktree ", inner, " is inside the worktree ", outer,
         ", and 'git worktree remove' of ", outer, " would delete it with its shared files.")
-      if listed_at?(repository, inner)
+      if repository.listed?(inner)
         [cause, bytes("Next: run 'wt remove ", inner, "' first. ", DELETE_ONLY, " ", REMOVE_NOW), DO_NOT]
       else
         [bytes(cause, " Git lists it at another path."),
@@ -171,12 +171,6 @@ module Wt
       [bytes("wt: blocked this command: the main worktree ", main, " is inside the worktree ", outer,
         ", and 'git worktree remove' of ", outer, " would delete the whole repository."),
         bytes("Next: move the main worktree out of ", outer, ", then run 'git worktree repair'. ", REMOVE_NOW), DO_NOT]
-    end
-
-    # Whether Git lists a worktree at +inner+, compared as bytes, also through Repository.real_path.
-    def self.listed_at?(repository, inner)
-      paths = repository.worktrees.map { it.path.b }
-      paths.include?(inner.b) || paths.include?(Repository.real_path(inner).b)
     end
 
     # Bytes, as a path that is not UTF-8 cannot join UTF-8 text.
@@ -363,6 +357,6 @@ module Wt
     end
 
     private_class_method :read, :pre_tool_use, :session_start, :stop, :reminder, :remind, :plural, :commands, :stop_fields, :fields, :session_dir, :synchronize, :common_dir,
-      :limit, :next_step, :write, :nested_lines, :finding_lines, :worktree_lines, :main_lines, :listed_at?, :bytes
+      :limit, :next_step, :write, :nested_lines, :finding_lines, :worktree_lines, :main_lines, :bytes
   end
 end
