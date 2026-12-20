@@ -318,6 +318,10 @@ Ricetta del 2026-12-18 (Claude Code 2.1.352):
 - Per un Ctrl-C a metà di `wt sync --all` serve lavoro vero: 3000 file nuovi finiscono in meno di
   1,2 s, 6000 file con tre worktree durano circa 5 s. Scrivi il codice di uscita in un file: la
   sessione tmux può chiudersi prima della cattura del pannello.
+- Un KO di un gruppo Ctrl-C (`fase3.sh` gruppo S, 2026-12-20) con `no server running on
+  /tmp/tmux-<uid>/wtverify` nel log e `exit=0` vuol dire che il server tmux non c'era quando è
+  partito `send-keys`: la sincronizzazione è finita senza segnale. È un problema dell'ambiente, non
+  di `wt`: riesegui lo script in una cartella `$V` nuova, con `gh/`, `bin/` e la gem collegati.
 
 - `fase3.sh` controlla il contenuto di `$V/wt-sync.gem`: se gli script girano in cartelle diverse
   da quella della gem, collega anche il file della gem, non solo `gh/` e `bin/`.
