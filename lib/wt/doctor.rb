@@ -83,13 +83,17 @@ module Wt
       config
     end
 
+    # Fails exactly when wt init would write info/exclude: both read the same plan.
     def check_excludes(repository, config)
-      missing = Excludes.missing(repository.exclude_path, config.paths)
-      if missing.empty?
-        add("exclude", "ok", repository.exclude_path)
-      else
-        add("exclude", "failed", "#{repository.exclude_path} has no #{missing.join(", ")}: run 'wt init'")
-      end
+      file = repository.exclude_path
+      plan = Excludes.plan(file, config.paths)
+      return add("exclude", "ok", file) unless plan.changed
+
+      problems = []
+      problems << "has no #{plan.added.join(", ")}" if plan.added.any?
+      problems << "has lines that wt init removes: #{plan.removed.join(", ")}" if plan.removed.any?
+      problems << "has no block of wt" if problems.empty?
+      add("exclude", "failed", "#{file} #{problems.join("; ")}: run 'wt init'")
     end
 
     # A warning: without the hook a new worktree gets its pair at the next `wt sync --all`.

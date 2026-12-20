@@ -5,11 +5,12 @@ require "yaml"
 
 module Wt
   # `wt init`: creates the shared state in <git-common-dir>/unison, the local Git exclusions and the
-  # hook post-checkout (Hook). It is idempotent: an existing config.yml is never changed.
+  # hook post-checkout (Hook). It is idempotent: an existing config.yml is never changed, and the block
+  # of info/exclude follows the shared paths of config.yml (Excludes).
   class Init
     STATE_DIRS = %w[pairs conflicts state].freeze
 
-    Result = Data.define(:state_dir, :created, :paths, :hook)
+    Result = Data.define(:state_dir, :created, :paths, :hook, :exclude_file, :removed)
 
     def run
       # Dir.pwd raises when the current directory was removed: it is read here, where the error is reported.
@@ -35,14 +36,17 @@ module Wt
       path = repository.config_path
       config = File.exist?(path) ? Config.load(path) : Config.default
       Allowlist.validate!(config.paths, repository)
+      # A block of info/exclude that wt cannot read stops wt init before the first write.
+      Excludes.plan(repository.exclude_path, config.paths)
       config
     end
 
     def write_state(repository, config)
       STATE_DIRS.each { private_dir(File.join(repository.state_dir, it)) }
       created = write_config(repository.config_path, config)
-      Excludes.add(repository.exclude_path, config.paths)
-      Result.new(state_dir: repository.state_dir, created:, paths: config.paths, hook: Hook.install(repository))
+      excludes = Excludes.update(repository.exclude_path, config.paths)
+      Result.new(state_dir: repository.state_dir, created:, paths: config.paths, hook: Hook.install(repository),
+        exclude_file: repository.exclude_path, removed: excludes.removed)
     end
 
     # Writes config.yml only when it is missing.
