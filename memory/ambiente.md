@@ -166,6 +166,12 @@ controllale di nuovo prima di usarle in una decisione.
   `FileUtils.rm_r` invece solleva `Errno::EACCES` al primo file che non può cancellare e lascia gli
   altri file della cartella; su un percorso che non esiste solleva `Errno::ENOENT` (provato il
   2026-12-14). `Wt::Pairs` cancella la directory di una coppia con `rm_r`, per poter segnalare l'errore.
+- Una scrittura atomica (temporaneo, `fsync`, `File.rename`) mette al posto del file un inode
+  nuovo, con il proprietario e il gruppo primario del processo: un file di un gruppo condiviso
+  perde il gruppo, e ACL, attributi estesi e hard link non restano. `IO#chown(-1, gid)` riesce
+  solo se l'utente fa parte di quel gruppo; solo root cambia il proprietario. `chown` può azzerare
+  i bit setuid e setgid, quindi `chmod` va dopo. Ogni scrittura di un file dell'utente passa da
+  `Wt::AtomicFile.replace` (finding MEDIUM della review della PR #18, lotto 6f).
 - `File.lstat` solleva `Errno::ENAMETOOLONG` in due casi diversi (provato il 2026-12-15 su ext4,
   `NAME_MAX` 255 e `PATH_MAX` 4096 con il NUL): un componente più lungo di `NAME_MAX`, che nessuna
   voce può avere, e un percorso assoluto più lungo di `PATH_MAX`, la cui voce può esistere ed è
