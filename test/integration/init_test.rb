@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require "test_helper"
+require "open3"
 require_relative "../support/git_sandbox"
 require_relative "../support/wt_command"
 
@@ -211,7 +212,40 @@ class InitTest < Minitest::Test
     assert_operator Process.clock_gettime(Process::CLOCK_MONOTONIC) - started, :>=, 0.5
   end
 
+  # ICH-704: a worktree created inside a shared path while wt init waits for the lock is seen by the
+  # check under the lock, which reads the list of worktrees again.
+  def test_a_worktree_created_while_init_waits_for_the_lock_is_rejected
+    exclude = File.read(@exclude)
+    FileUtils.mkdir_p(@state)
+    lock = File.join(@state, "sync.lock")
+
+    File.open(lock, File::RDWR | File::CREAT) do |file|
+      file.flock(File::LOCK_EX)
+      stdin, stdout, stderr, process = Open3.popen3(clean_env, *wt_command("init"), chdir: @main,
+        unsetenv_others: true)
+      stdin.close
+      wait_until { open_by?(process.pid, lock) }
+      add_worktree(@main, File.join(@main, "memory", "w1"), "--detach")
+      assert process.alive?, "wt init did not wait for the lock"
+      file.flock(File::LOCK_UN)
+
+      assert_equal [20, ""], [process.value.exitstatus, stdout.read]
+      assert_match(/memory: contains the worktree memory\/w1/, stderr.read)
+    end
+
+    assert_equal exclude, File.read(@exclude)
+    assert_equal ["sync.lock"], Dir.children(@state)
+  end
+
   private
+
+  def wait_until(seconds = 20)
+    deadline = Process.clock_gettime(Process::CLOCK_MONOTONIC) + seconds
+    until yield
+      flunk "timed out" if Process.clock_gettime(Process::CLOCK_MONOTONIC) > deadline
+      sleep 0.01
+    end
+  end
 
   def mode(*paths)
     paths.map { File.stat(File.expand_path(it, @state)).mode & 0o777 }

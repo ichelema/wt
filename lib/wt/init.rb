@@ -13,13 +13,16 @@ module Wt
 
     def run
       # Dir.pwd raises when the current directory was removed: it is read here, where the error is reported.
-      repository = Repository.discover(Dir.pwd)
+      dir = Dir.pwd
+      repository = Repository.discover(dir)
       Dependencies.unison_version(repository.runner)
       # Everything is checked once before the first write, so a rejected path leaves no state behind,
-      # and once more under the lock, which is the check the writes rely on.
+      # and once more under the lock, which is the check the writes rely on: the worktrees are listed
+      # again, because one may have been added while wt waited.
       config = checked_config(repository)
       private_dir(repository.state_dir)
       Lock.hold(repository.lock_path, timeout: config.lock_timeout_seconds) do
+        repository = Repository.discover(dir, runner: repository.runner)
         write_state(repository, checked_config(repository))
       end
     rescue SystemCallError => e

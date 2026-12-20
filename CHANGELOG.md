@@ -126,3 +126,6 @@ All notable changes to wt are listed here. The format follows
   worktrees and the way out for each case, and `wt remove <path>` stays available. As before, the
   hook does not read which worktree the command removes, so such a worktree blocks every
   `git worktree remove` until it moves (ICH-791).
+- `wt init` lists the worktrees again after it takes the lock: a worktree created inside a shared
+  path while it waited for another wt process now makes it exit with 20, without writing
+  `config.yml` or `.git/info/exclude` (ICH-704).
