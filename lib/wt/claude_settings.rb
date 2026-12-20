@@ -1,8 +1,6 @@
 # frozen_string_literal: true
 
-require "fileutils"
 require "json"
-require "securerandom"
 
 module Wt
   # `wt hooks install [--local]`: writes the three hooks of Claude Code of the v1 into a settings file
@@ -62,7 +60,7 @@ module Wt
       text = generate(file, settings) if written
       # Every run, also when the settings do not change: the line may be missing from an earlier run.
       exclude = exclude(repository) if local
-      replace(file, target, text) if written
+      AtomicFile.replace(file, target, text) if written
       Result.new(file:, written:, hooks:, exclude:, exclude_file: repository&.exclude_path)
     end
 
@@ -193,27 +191,7 @@ module Wt
       raise Error, "cannot write #{repository.exclude_path}: #{e.message}"
     end
 
-    # A temporary file with a name of its own, then a rename over the target: Claude Code never reads
-    # half a file, and the symbolic link that leads to the target stays a link.
-    def self.replace(file, target, text)
-      dir = File.dirname(target)
-      FileUtils.mkdir_p(dir)
-      mode = File.exist?(target) ? File.stat(target).mode & 0o7777 : 0o666 & ~File.umask
-      temporary = File.join(dir, ".#{File.basename(target)}.wt-#{Process.pid}-#{SecureRandom.hex(4)}.tmp")
-      File.open(temporary, File::WRONLY | File::CREAT | File::EXCL, 0o600) do |io|
-        io.write(text)
-        io.flush
-        io.fsync
-        io.chmod(mode)
-        File.rename(temporary, target)
-      ensure
-        FileUtils.rm_f(temporary)
-      end
-    rescue SystemCallError => e
-      raise Error, "cannot write #{file}: #{e.message}"
-    end
-
     private_class_method :global_file, :env, :absolute, :current_directory, :load, :check, :present?, :covers?,
-      :group, :generate, :exclude, :replace
+      :group, :generate, :exclude
   end
 end

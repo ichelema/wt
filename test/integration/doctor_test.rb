@@ -184,6 +184,49 @@ class DoctorTest < Minitest::Test
     assert_includes out, "failed   exclude: #{@exclude} has no /memory: run 'wt init'\n"
   end
 
+  # A duplicate in the block is a line that wt init removes, also when Git keeps the path hidden.
+  def test_a_duplicate_in_the_block_is_a_line_that_wt_init_removes
+    wt("init", dir: @main, env: @env)
+    File.write(@exclude, File.read(@exclude).sub("/memory\n", "/memory\n/memory\n"))
+
+    code, out, = wt("doctor", dir: @main, env: @env)
+
+    assert_equal 20, code
+    assert_includes out, "failed   exclude: #{@exclude} has lines that wt init removes: /memory: run 'wt init'\n"
+  end
+
+  # wt init does not repair the markers: the message does not name it.
+  def test_markers_of_the_block_that_wt_cannot_read_fail_without_naming_wt_init
+    wt("init", dir: @main, env: @env)
+    File.write(@exclude, File.read(@exclude).sub("# END wt-sync\n", ""))
+
+    code, out, = wt("doctor", dir: @main, env: @env)
+
+    assert_equal 20, code
+    assert_includes out, "failed   exclude: #{@exclude}: the lines of wt are not between one '# BEGIN wt-sync: " \
+                         "lines rewritten by wt init' line and one '# END wt-sync' line: fix the file by hand\n"
+  end
+
+  # A line of the block that is not UTF-8, in a repository whose path is not ASCII, without a UTF-8
+  # locale: the text output keeps its bytes, the JSON output is valid.
+  def test_a_line_of_the_block_that_is_not_utf8_is_reported_in_text_and_json
+    main = create_repo("repo ünï")
+    exclude = File.join(main, ".git", "info", "exclude")
+    wt("init", dir: main, env: @env)
+    File.binwrite(exclude, File.binread(exclude).sub("/memory\n", "/memory\n/old\xFF\n".b))
+
+    code, out, err = wt("doctor", dir: main, env: @env.merge("LC_ALL" => "C"))
+
+    assert_equal [20, ""], [code, err]
+    assert_includes out.b, "failed   exclude: #{exclude} has lines that wt init removes: /old\xFF: run 'wt init'\n".b
+
+    code, out, = wt("doctor", "--json", dir: main, env: @env.merge("LC_ALL" => "C"))
+
+    assert_equal 20, code
+    assert_equal "#{exclude} has lines that wt init removes: /old\uFFFD: run 'wt init'",
+      JSON.parse(out)["checks"].find { it["name"] == "exclude" }["message"]
+  end
+
   def test_missing_unison_fails_and_the_other_checks_still_run
     wt("init", dir: @main, env: @env)
 

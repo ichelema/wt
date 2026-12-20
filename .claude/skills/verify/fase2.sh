@@ -62,7 +62,7 @@ expect "doctor non crea lo stato" test ! -e "$U"
 check "init dal main worktree" 0 "Initialized wt in $REAL/repo/.git/unison" "$R" init
 expect "stato: cartelle 700, file 600" test "$(stat -c '%a' "$U" "$U/pairs" "$U/conflicts" "$U/state" "$U/config.yml" "$U/sync.lock" | tr '\n' ' ')" = "700 700 700 700 600 600 "
 expect "config.yml di default" test "$(cat "$U/config.yml")" = "$(printf 'version: 1\npaths:\n- CLAUDE.md\n- handoff.md\n- memory\nmax_passes: 5\nlock_timeout_seconds: 30\nauto_merge_text: true')"
-expect "info/exclude: tre righe ancorate" test "$(tail -3 "$X" | tr '\n' ' ')" = "/CLAUDE.md /handoff.md /memory "
+expect "info/exclude: tre righe ancorate nel blocco di wt (ICH-703)" test "$(tail -5 "$X" | tr '\n' '|')" = "# BEGIN wt-sync: lines rewritten by wt init|/CLAUDE.md|/handoff.md|/memory|# END wt-sync|"
 expect "git status: CLAUDE.md e memory nascosti, src/memory visibile" test "$(git -C "$R" status --short --untracked-files=all | tr '\n' ' ')" = "?? .claude/worktrees/feature/ ?? src/memory/c.rb "
 echo "# wt" > "$F/CLAUDE.md"; mkdir -p "$F/memory"; echo x > "$F/memory/x.md"
 expect "git status nel worktree: pulito" test -z "$(git -C "$F" status --short --untracked-files=all)"
@@ -121,7 +121,8 @@ printf 'version: 1\npaths: [link/x]\n' > "$U/config.yml"
 check "percorso dentro un symlink" 20 "link/x: is inside the symbolic link link" "$R" init
 cp "$V/config.saved" "$U/config.yml"
 grep -v '^/memory$' "$X" > "$V/exclude.new"; cp "$V/exclude.new" "$X"
-check "doctor segnala la riga mancante" 20 "has no /memory: run 'wt init'" "$R" doctor
+# Since ICH-703 the init with .claude/skills and .claude/rules took the default lines out of the block.
+check "doctor segnala righe mancanti e righe da togliere" 20 "has no /CLAUDE.md, /memory, /notes.md; has lines that wt init removes: /.claude/skills, /.claude/rules: run 'wt init'" "$R" doctor
 check "init ripara info/exclude" 0 "already initialized" "$R" init
 check "doctor dopo la riparazione" 0 "ok       exclude" "$R" doctor
 expect "una sola riga /memory" test "$(grep -c '^/memory$' "$X")" = 1
@@ -220,7 +221,7 @@ check ".git non scrivibile" 20 "wt: cannot initialize wt: Permission denied" "$Q
 chmod u+w "$Q/.git"; expect ".git non scrivibile: nessuno stato" test ! -e "$Q/.git/unison"
 NI="$V/noinfo"; newrepo "$NI"; mv "$NI/.git/info" "$V/noinfo.info.moved-away"
 check "cartella info mancante: init la crea" 0 "Initialized wt in" "$NI" init
-expect "exclude creato con tre righe" test "$(cat "$NI/.git/info/exclude" | tr '\n' ' ')" = "/CLAUDE.md /handoff.md /memory "
+expect "exclude creato con il blocco di tre righe" test "$(cat "$NI/.git/info/exclude" | tr '\n' '|')" = "# BEGIN wt-sync: lines rewritten by wt init|/CLAUDE.md|/handoff.md|/memory|# END wt-sync|"
 P2="$V/partial"; newrepo "$P2"; ( cd "$P2" && wtenv wt init >/dev/null 2>&1 )
 rmdir "$P2/.git/unison/pairs"
 check "stato parziale: doctor" 20 "has no pairs: run 'wt init'" "$P2" doctor

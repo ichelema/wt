@@ -6,7 +6,8 @@
 # mask of Unison. Batch 6d (ICH-738, ICH-790): copies kept when a pair goes without wt remove,
 # Unison not run again on a worktree that lost .git, wt remove over an inner worktree that Git lists
 # elsewhere. Batch 6e (ICH-791): wt hook pre-tool-use blocks a removal while a worktree lives inside
-# another one. Real Claude Code is not driven
+# another one. Batch 6f (ICH-703, ICH-704): the block of wt in info/exclude, and the worktrees
+# listed again under the lock by wt init. Real Claude Code is not driven
 # here: see section 9 of SKILL.md.
 # Usage: fase6.sh <temporary dir with bin/ and gh/> <dir of the ruby binary>
 # One line per proof; the full capture only on a mismatch. See section 9 of SKILL.md.
@@ -593,6 +594,96 @@ chmod 700 "$F/hk-t/locked"
 nohook "$P" --detach "$F/hk-t/inner"; check "hk-t/inner registrato" 0 "" "$P" sync --all
 rm -rf "$F/hk-t/inner"
 pre "interno elencato senza cartella: 0" 0 "" "$P" "$P" "git worktree remove $F/hk-o2"
+
+section "P. Blocco di wt in info/exclude (lotto 6f, ICH-703)"
+BEGINL='# BEGIN wt-sync: lines rewritten by wt init'
+X="$F/ex"; XE="$X/.git/info/exclude"
+newrepo "$X"; printf '/build\n' >>"$XE"
+check "init crea il blocco" 0 "" "$X" init
+expect "blocco in fondo, riga dell'utente prima" sh -c "tail -6 '$XE' | tr '\n' '|' | grep -qxF '/build|$BEGINL|/CLAUDE.md|/handoff.md|/memory|# END wt-sync|'"
+expect "blocco chiuso da # END wt-sync" sh -c "tail -1 '$XE' | grep -qxF '# END wt-sync'"
+INODE=$(stat -c %i "$XE"); check "init ripetuto" 0 "" "$X" init
+expect "init ripetuto non riscrive il file" test "$(stat -c %i "$XE")" = "$INODE"
+nohook "$X" --detach "$F/ex-a"; check "sync --all registra ex-a" 0 "" "$X" sync --all
+mkdir -p "$F/ex-a/memory"; echo nota > "$F/ex-a/memory/n.md"; check "sync --all porta memory/n.md" 0 "" "$X" sync --all
+printf 'version: 1\npaths:\n  - CLAUDE.md\n  - handoff.md\n' > "$X/.git/unison/config.yml"
+check "doctor con memory tolto: 20" 20 "has lines that wt init removes: /memory: run 'wt init'" "$X" doctor
+check "init toglie /memory" 0 "Removed from $REAL/f6/ex/.git/info/exclude: /memory. Git shows these paths again" "$X" init
+expect "/memory sparita, /build resta" sh -c "! grep -qx /memory '$XE' && grep -qx /build '$XE'"
+expect "memory/ visibile a Git nel worktree" sh -c "git -C '$F/ex-a' status --porcelain | grep -qF '?? memory/'"
+check "doctor dopo init: 0" 0 "ok       exclude:" "$X" doctor
+check "wt remove rifiuta ex-a con le copie di memory: 20" 20 "" "$X" remove "$F/ex-a"
+expect "memory/n.md di ex-a intatto" test -f "$F/ex-a/memory/n.md"
+check "init dal worktree non scrive" 0 "" "$F/ex-a" init
+expect "nessuna riga Removed la seconda volta" sh -c "! grep -q Removed '$V/out'"
+check "hooks install --local" 0 "" "$X" hooks install --local
+expect "riga di --local dopo il blocco" sh -c "tail -1 '$XE' | grep -qxF /.claude/settings.local.json"
+check "init dopo --local" 0 "" "$X" init
+expect "riga di --local conservata" grep -qxF /.claude/settings.local.json "$XE"
+# CRLF written by an editor: Git drops the CR (E55), and so does wt.
+sed -i 's/$/\r/' "$XE"; INODE=$(stat -c %i "$XE")
+check "init con CRLF" 0 "" "$X" init
+expect "CRLF: file non riscritto" test "$(stat -c %i "$XE")" = "$INODE"
+check "doctor con CRLF: 0" 0 "ok       exclude:" "$X" doctor
+
+# Adoption: lines of an earlier wt without the block, memory taken out before the upgrade.
+X2="$F/ex2"; newrepo "$X2"; mkdir -p "$X2/.git/unison"
+printf '# mine\n/CLAUDE.md\n*.log\n/handoff.md\n/memory\n!keep.log' > "$X2/.git/info/exclude"
+printf 'version: 1\npaths:\n  - CLAUDE.md\n  - handoff.md\n' > "$X2/.git/unison/config.yml"
+check "doctor prima dell'adozione: 20" 20 "has lines that wt init removes: /memory" "$X2" doctor
+check "init adotta e toglie /memory" 0 ": /memory. Git shows these paths again" "$X2" init
+expect "adozione: righe dell'utente prima, blocco in fondo" sh -c "tr '\n' '|' < '$X2/.git/info/exclude' | grep -qxF '# mine|*.log|!keep.log|$BEGINL|/CLAUDE.md|/handoff.md|# END wt-sync|'"
+echo /memory >> "$X2/.git/info/exclude"; check "init dopo l'adozione" 0 "" "$X2" init
+expect "riga /memory aggiunta dopo resta dell'utente" sh -c "tail -1 '$X2/.git/info/exclude' | grep -qx /memory"
+
+# Markers that wt cannot read: nothing is written.
+X3="$F/ex3"; newrepo "$X3"; printf '%s\n/memory\n' "$BEGINL" >> "$X3/.git/info/exclude"
+SUM=$(sha256sum < "$X3/.git/info/exclude")
+check "BEGIN senza END: 20" 20 "fix the file by hand" "$X3" init
+expect "nessuno stato e file identico" sh -c "test ! -e '$X3/.git/unison' && test \"\$(sha256sum < '$X3/.git/info/exclude')\" = '$SUM'"
+printf '# END wt-sync\n%s\n# END wt-sync\n' "$BEGINL" > "$X3/.git/info/exclude"
+check "END prima di BEGIN: 20" 20 "fix the file by hand" "$X3" init
+printf '%s\n# END wt-sync\n' "$BEGINL" > "$X3/.git/info/exclude"; check "blocco sistemato a mano: 0" 0 "" "$X3" init
+sed -i '/^# END wt-sync$/d' "$X3/.git/info/exclude"
+check "doctor con END cancellato: 20 senza run wt init" 20 "fix the file by hand" "$X3" doctor
+expect "doctor non nomina wt init per i confini" sh -c "! grep 'exclude:' '$V/out' | grep -q \"run 'wt init'\""
+
+# A link stays a link; a read-only file is refused.
+X4="$F/ex4"; newrepo "$X4"; mv "$X4/.git/info/exclude" "$F/shared-exclude"; chmod 640 "$F/shared-exclude"
+ln -s "$F/shared-exclude" "$X4/.git/info/exclude"
+check "init attraverso un link" 0 "" "$X4" init
+expect "il link resta un link" test -L "$X4/.git/info/exclude"
+expect "il bersaglio ha il blocco e il modo 640" sh -c "grep -qxF '$BEGINL' '$F/shared-exclude' && test \$(stat -c %a '$F/shared-exclude') = 640"
+expect "nessun temporaneo in info/" test "$(LC_ALL=C ls -A "$X4/.git/info")" = exclude
+X5="$F/ex5"; newrepo "$X5"; chmod 444 "$X5/.git/info/exclude"; SUM=$(sha256sum < "$X5/.git/info/exclude")
+check "info/exclude in sola lettura: 20" 20 "is not writable" "$X5" init
+expect "file in sola lettura identico" test "$(sha256sum < "$X5/.git/info/exclude")" = "$SUM"
+
+# Without a locale: a repository that is not ASCII, a line of the user that is not UTF-8.
+X6="$F/ex ünï"; newrepo "$X6"; printf 'caf\xe9\n' > "$X6/.git/info/exclude"
+check "init con una riga non UTF-8, senza locale" 0 "" "$X6" init
+expect "riga non UTF-8 conservata" sh -c "head -c 5 '$X6/.git/info/exclude' | od -An -tx1 | grep -q 'e9 0a'"
+printf 'version: 1\npaths:\n  - nötes.md\n' > "$X6/.git/unison/config.yml"
+check "init con un percorso non ASCII" 0 "Removed from" "$X6" init
+expect "/nötes.md nel blocco" grep -qxF /nötes.md "$X6/.git/info/exclude"
+printf '/old\xff\n' > "$V/bad"; sed -i "/^\/nötes.md$/r $V/bad" "$X6/.git/info/exclude"
+check "doctor con una riga non UTF-8 nel blocco: 20" 20 "has lines that wt init removes: /old" "$X6" doctor
+check "doctor --json con la stessa riga" 20 "" "$X6" doctor --json
+expect "JSON valido con U+FFFD" "$RB/ruby" -rjson -e 'c = JSON.parse(File.read(ARGV[0]))["checks"].find { _1["name"] == "exclude" }; exit(c["message"].include?("/old\uFFFD") ? 0 : 1)' "$V/out"
+
+section "Q. wt init rilegge i worktree sotto il lock (lotto 6f, ICH-704)"
+Q="$F/q"; newrepo "$Q"; mkdir -p "$Q/.git/unison"; SUM=$(sha256sum < "$Q/.git/info/exclude")
+flock "$Q/.git/unison/sync.lock" sleep 4 & HOLDER=$!
+sleep 0.5
+( cd "$Q" && wtenv wt init ) >"$V/out" 2>"$V/err" & WTPID=$!
+sleep 1.5
+nohook "$Q" --detach "$Q/memory/w1"
+wait "$WTPID"; QCODE=$?; wait "$HOLDER"
+N=$((N + 1))
+if [ "$QCODE" = 20 ] && grep -qF "memory: contains the worktree memory/w1" "$V/err"; then OKN=$((OKN + 1)); echo "ok  worktree creato durante l'attesa del lock: 20 (exit=$QCODE)"; else ko "worktree creato durante l'attesa del lock: exit=$QCODE, atteso 20"; fi
+expect "restano solo .git/unison e sync.lock" test "$(LC_ALL=C ls -A "$Q/.git/unison")" = sync.lock
+expect "info/exclude invariato" test "$(sha256sum < "$Q/.git/info/exclude")" = "$SUM"
+check "doctor senza config.yml: 20" 20 "run 'wt init'" "$Q" doctor
 
 section "H. Costo di avvio dell'hook"
 bash_json "git status" "$R"

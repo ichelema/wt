@@ -14,7 +14,7 @@ tema. Leggi questo indice, poi apri solo i file che servono. Le regole d'uso son
 ## Fuori da `memory/`
 
 - [WT_PLAN.md](../WT_PLAN.md): la specifica e la roadmap. La sezione 14 contiene i fatti provati su
-  Unison, Git e gli hook di Claude Code (prove E1–E54); una prova nuova va lì. La sezione 15
+  Unison, Git e gli hook di Claude Code (prove E1–E56); una prova nuova va lì. La sezione 15
   contiene le scelte fatte integrando il piano di progetto. La sezione 16 contiene le 23 decisioni
   e le 9 scelte tecniche della rifinitura del piano (revisione 4).
 - Il bank Hindsight `wt`: vedi [CLAUDE.md](../CLAUDE.md), sezione «Hindsight».

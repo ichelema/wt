@@ -29,7 +29,7 @@ All notable changes to wt are listed here. The format follows
   `$CLAUDE_CONFIG_DIR/settings.json`, or with `--local` into `.claude/settings.local.json` of the
   main worktree, which it adds to `.git/info/exclude`. It keeps every other setting and hook,
   writes nothing when the hooks are there, refuses a file that is not valid JSON, and writes
-  through a symbolic link with the permissions of the file. `wt doctor` warns when the hooks are
+  through a symbolic link with the permissions and the group of the file. `wt doctor` warns when the hooks are
   missing and when the `wt` in the `PATH` is not this version of wt (ICH-781).
 - `wt resolve <file>` closes an open conflict. Without an action it shows the conflict and writes
   nothing; `--manual` writes working copies of the hub, worktree, base and candidate versions in
@@ -75,6 +75,19 @@ All notable changes to wt are listed here. The format follows
   worktree Git no longer lists, of the generations that a new registration replaced, and the state
   directories that no pair names, with a `[DELETED]` line. `wt status` and `wt sync --dry-run` show
   such a pair as `[MISSING]` with "the next wt sync deletes it" (ICH-729).
+
+### Changed
+
+- `wt init` keeps its lines of `.git/info/exclude` in a block between `# BEGIN wt-sync: lines
+  rewritten by wt init` and `# END wt-sync`, and brings the block to the shared paths of
+  `config.yml`: the line of a path taken out of `config.yml` leaves the block, and `wt init` prints
+  the paths that Git shows again, those that `git check-ignore` no longer reports as ignored. Lines outside the block are never changed. The first
+  `wt init` on a file without the block moves into it the lines of the current paths and of the
+  default paths (`/CLAUDE.md`, `/handoff.md`, `/memory`), which an earlier wt wrote. Markers that
+  are not one BEGIN line followed by one END line stop `wt init` with exit code 20 before any
+  write. `wt init` replaces the file with a new one that keeps its mode and group; ACLs and hard
+  links are not kept. `wt doctor` fails whenever `wt init` would change the file, also for a line of
+  a path that is no longer shared (ICH-703).
 
 ### Fixed
 
@@ -126,3 +139,6 @@ All notable changes to wt are listed here. The format follows
   worktrees and the way out for each case, and `wt remove <path>` stays available. As before, the
   hook does not read which worktree the command removes, so such a worktree blocks every
   `git worktree remove` until it moves (ICH-791).
+- `wt init` lists the worktrees again after it takes the lock: a worktree created inside a shared
+  path while it waited for another wt process now makes it exit with 20, without writing
+  `config.yml` or `.git/info/exclude` (ICH-704).

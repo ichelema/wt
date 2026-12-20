@@ -142,6 +142,9 @@ module Wt
       result = Init.new.run
       @output.text("#{result.created ? "Initialized wt in" : "wt is already initialized in"} #{result.state_dir}")
       @output.text("Shared paths: #{result.paths.join(", ")}")
+      if result.removed.any?
+        @output.text("Removed from #{result.exclude_file}: #{result.removed.join(", ")}. Git shows these paths again")
+      end
       hook_lines(result.hook).each { @output.text(it) }
       EXIT_OK
     end

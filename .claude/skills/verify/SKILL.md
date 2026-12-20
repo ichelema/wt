@@ -259,7 +259,7 @@ due lati come `[PENDING] … merge` con 0 (`fase3.sh` e `fase4.sh` lo sanno già
 `fase6.sh` prova gli hook di Claude Code (`wt hook session-start`, `wt hook pre-tool-use`),
 `wt hooks install [--local]` e i controlli nuovi di `wt doctor` (lotto 6a, ICH-778 e ICH-781), e
 `wt hook stop` (lotto 6b, ICH-779), e il recovery dei worktree spostati e i permessi di D14 (lotto
-6c, ICH-732 e ICH-723), e le copie conservate e la ricerca dei `.git` interni (lotto 6d, ICH-738 e ICH-790), sulla gem installata. Lo stdin di un hook è il JSON che scrive Claude Code (`bash_json`, `start_json`).
+6c, ICH-732 e ICH-723), e le copie conservate e la ricerca dei `.git` interni (lotto 6d, ICH-738 e ICH-790), e l'hook `pre-tool-use` con un worktree dentro un altro (lotto 6e, ICH-791), e il blocco di `wt` in `info/exclude` e la rilettura dei worktree sotto il lock di `wt init` (lotto 6f, ICH-703 e ICH-704), sulla gem installata. Lo stdin di un hook è il JSON che scrive Claude Code (`bash_json`, `start_json`).
 La `HOME` dei comandi è `$V/f6/home`, mai quella dell'utente. Si esegue sulla stessa installazione,
 in una cartella `$V` senza `f6/`:
 
@@ -282,6 +282,8 @@ ugrep -a -v '^ok  ' "$V/fase6.log"   # atteso: i titoli dei gruppi, la riga info
 | L | Lotto 6c, ICH-723: setgid di una cartella e setuid di un file solo nell'hub: `wt status` 0 senza `[UNREGISTERED]`, `wt sync --all` registra con 0 e i bit restano dove erano; sticky diverso: 10 con `wt attach` |
 | M | Lotto 6d, ICH-738: cancellazioni propagate, annotazione conservata da un sync vuoto, `git worktree remove` diretto, poi `[DELETED]` e tre `[KEPT]` (anche un nome non UTF-8) con le copie in `state/kept/<id>/`; seconda sync senza `[KEPT]`; stesso percorso riusato, registrato da `wt sync --all --json` con `kept`; nessuna copia dopo `wt remove`; copia non spostabile (20, coppia conservata, poi completata); corsa vera con `git worktree remove` rallentato da `strace` (E52); `unison` di appoggio che toglie `.git` dopo la prima esecuzione: 20 e `b.md` intatto |
 | N | Lotto 6d, ICH-790: `git worktree move` dell'esterno, `wt attach`, `wt remove` con 20 e il file del worktree interno intatto, `--json`, `GIT_DIR`; interno tolto da `prune`; percorsi relativi spostati a un'altra profondità; cartella illeggibile; repository annidato con un suo worktree (0); nome interno non UTF-8 senza locale |
+| P | Lotto 6f, ICH-703: blocco in fondo con le righe dell'utente prima, `wt init` ripetuto senza riscrivere; percorso tolto da `config.yml`: `wt doctor` 20, `wt init` stampa `Removed from`, `memory/` visibile in `git status` del worktree, `wt remove` rifiuta con 20 e il file resta; riga di `wt hooks install --local` dopo il blocco e conservata; CRLF senza riscrittura; adozione delle righe vecchie con `/memory` tolta; confini malformati (20, nessuno stato), sistemati a mano, `wt doctor` senza `run 'wt init'`; link che resta link con il modo 640, nessun temporaneo; sola lettura con 20; senza locale: repository non ASCII, riga non UTF-8 conservata, percorso non ASCII, riga non UTF-8 nel blocco in testo e in JSON con U+FFFD |
+| Q | Lotto 6f, ICH-704: `flock` tiene `sync.lock`, `wt init` aspetta, un worktree nasce in `memory/w1`: 20, restano solo `.git/unison` e `sync.lock`, `info/exclude` invariato |
 | H | Mediana di 7 esecuzioni: l'hook senza rimozione costa meno di `wt version` (circa 65 contro 105 ms il 2026-12-18) |
 | Z | `~/.unison` e `~/.claude/settings.json` dell'utente invariati |
 
