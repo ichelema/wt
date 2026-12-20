@@ -96,6 +96,17 @@ class ExcludesTest < Minitest::Test
     refute Wt::Excludes.plan(@file, %w[CLAUDE.md]).changed
   end
 
+  # A file whose two markers the user deleted is a file that wt never adopted: a line of the user equal
+  # to a default pattern that is not shared leaves (limit accepted by the user on 2026-12-20).
+  def test_a_block_without_both_markers_is_adopted_again
+    write("/CLAUDE.md\n/memory\n")
+
+    plan = Wt::Excludes.update(@file, %w[CLAUDE.md])
+
+    assert_equal ["/memory"], plan.shown
+    assert_equal block("/CLAUDE.md"), File.binread(@file)
+  end
+
   # Git reads a line without its carriage return, and skips a byte order mark (E55): the markers and
   # the patterns are still found, and lines kept in the block keep their bytes.
   def test_carriage_returns_and_a_byte_order_mark_do_not_hide_the_block
