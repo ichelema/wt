@@ -46,7 +46,7 @@ module Wt
       created = write_config(repository.config_path, config)
       excludes = Excludes.update(repository.exclude_path, config.paths)
       Result.new(state_dir: repository.state_dir, created:, paths: config.paths, hook: Hook.install(repository),
-        exclude_file: repository.exclude_path, removed: excludes.removed)
+        exclude_file: repository.exclude_path, removed: excludes.shown)
     end
 
     # Writes config.yml only when it is missing.

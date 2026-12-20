@@ -16,8 +16,9 @@ module Wt
     ATTEMPTS = 3
 
     # What wt init writes: +text+ is the new content of the file, +added+ the patterns that no line
-    # had, +removed+ the lines that leave the block, +changed+ whether the file changes.
-    Plan = Data.define(:text, :added, :removed, :changed)
+    # had, +removed+ the lines that leave the block, +shown+ those of them that no line of +text+
+    # keeps, so the paths that Git shows again, +changed+ whether the file changes.
+    Plan = Data.define(:text, :added, :removed, :shown, :changed)
 
     # The leading slash anchors the pattern to the repository root: a bare "memory" would also hide
     # src/memory. Glob characters are escaped, and so is a trailing space, which Git ignores.
@@ -89,7 +90,9 @@ module Wt
           raise Error, "#{file}: the lines of wt are not between one '#{BEGIN_LINE}' line and one " \
                        "'#{END_LINE}' line: fix the file by hand"
         end
-      Plan.new(text:, added: added.map { utf8(it) }, removed: removed.map { utf8(it) }, changed: text != content)
+      left = text.b.lines.each_with_index.map { |line, index| key(line, index) }
+      Plan.new(text:, added: added.map { utf8(it) }, removed: removed.map { utf8(it) },
+        shown: (removed.uniq - left).map { utf8(it) }, changed: text != content)
     end
 
     # A file without the block: the lines of the current paths and of the default paths, which an

@@ -133,6 +133,13 @@ class InitTest < Minitest::Test
     assert File.read(@exclude).end_with?("#{block("/CLAUDE.md", "/handoff.md")}/handoff.md\n")
     assert_equal "?? memory/notes.md\n", git(linked, "status", "--porcelain", "--untracked-files=all")
     assert_includes wt("doctor", dir: @main)[1], "ok       exclude: #{@exclude}\n"
+
+    # The line of the user keeps handoff.md hidden: wt init does not say that Git shows it again.
+    File.write(@config, "version: 1\npaths:\n  - CLAUDE.md\n")
+    _, out, = wt("init", dir: @main)
+
+    refute_includes out, "Removed"
+    assert File.read(@exclude).end_with?("#{block("/CLAUDE.md")}/handoff.md\n")
   end
 
   # An info/exclude written by an earlier wt has the lines without the block: the lines of the current
