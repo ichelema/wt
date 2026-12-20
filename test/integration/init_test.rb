@@ -142,6 +142,25 @@ class InitTest < Minitest::Test
     assert File.read(@exclude).end_with?("#{block("/CLAUDE.md")}/handoff.md\n")
   end
 
+  # Another line that Git reads as the same exclusion keeps a path hidden: wt init asks Git, and names
+  # only the paths that Git no longer ignores (decision of the user of 2026-12-20, E56).
+  def test_init_says_that_git_shows_a_path_again_only_when_git_no_longer_ignores_it
+    wt("init", dir: @main)
+    File.write(@exclude, "memory\n/handoff.md \n", mode: "a")
+    File.write(@config, "version: 1\npaths:\n  - notes.md\n")
+
+    _, out, = wt("init", dir: @main)
+
+    assert_includes out, "Removed from #{@exclude}: /CLAUDE.md. Git shows these paths again\n"
+
+    # A leading ':' is pathspec magic for check-ignore: the name stays a name.
+    File.write(@config, "version: 1\npaths:\n  - ':x.md'\n")
+    wt("init", dir: @main)
+    File.write(@config, "version: 1\npaths:\n  - notes.md\n")
+
+    assert_includes wt("init", dir: @main)[1], "Removed from #{@exclude}: /:x.md. Git shows these paths again\n"
+  end
+
   # An info/exclude written by an earlier wt has the lines without the block: the lines of the current
   # paths and of the default paths move into the block, once (decisions of the user of 2026-12-20).
   def test_init_adopts_the_lines_that_an_earlier_wt_wrote_without_the_block

@@ -66,14 +66,21 @@ class ExcludesTest < Minitest::Test
     refute Wt::Excludes.plan(@file, %w[memory notes.md CLAUDE.md]).changed
   end
 
-  # A line removed from the block whose pattern another line keeps (a duplicate, a line of the user)
-  # changes nothing for Git: only the others are shown again.
-  def test_only_the_patterns_that_no_line_keeps_are_shown_again
+  # Every line that leaves the block is removed, also a duplicate and a pattern that a line of the user
+  # keeps: wt doctor names them all; wt init asks Git which paths it shows again.
+  def test_duplicates_and_patterns_that_a_line_of_the_user_keeps_are_removed_from_the_block
     write("#{block("/memory", "/memory", "/old", "/CLAUDE.md")}/CLAUDE.md\n")
 
     plan = Wt::Excludes.update(@file, %w[memory])
 
-    assert_equal [%w[/memory /old /CLAUDE.md], ["/old"]], [plan.removed, plan.shown]
+    assert_equal %w[/memory /old /CLAUDE.md], plan.removed
+    assert_equal "#{block("/memory")}/CLAUDE.md\n", File.binread(@file)
+  end
+
+  def test_path_is_the_path_of_a_pattern
+    ["memory", ".claude/skills", 'a*b?[c]\\d', "two words  ", "nötes.md"].each do |path|
+      assert_equal path, Wt::Excludes.path(Wt::Excludes.pattern(path))
+    end
   end
 
   def test_a_pattern_that_a_line_of_the_user_has_does_not_enter_the_block
@@ -103,7 +110,7 @@ class ExcludesTest < Minitest::Test
 
     plan = Wt::Excludes.update(@file, %w[CLAUDE.md])
 
-    assert_equal ["/memory"], plan.shown
+    assert_equal ["/memory"], plan.removed
     assert_equal block("/CLAUDE.md"), File.binread(@file)
   end
 

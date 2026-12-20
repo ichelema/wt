@@ -81,7 +81,7 @@ All notable changes to wt are listed here. The format follows
 - `wt init` keeps its lines of `.git/info/exclude` in a block between `# BEGIN wt-sync: lines
   rewritten by wt init` and `# END wt-sync`, and brings the block to the shared paths of
   `config.yml`: the line of a path taken out of `config.yml` leaves the block, and `wt init` prints
-  the paths that Git shows again, those that no other line of the file still hides. Lines outside the block are never changed. The first
+  the paths that Git shows again, those that `git check-ignore` no longer reports as ignored. Lines outside the block are never changed. The first
   `wt init` on a file without the block moves into it the lines of the current paths and of the
   default paths (`/CLAUDE.md`, `/handoff.md`, `/memory`), which an earlier wt wrote. Markers that
   are not one BEGIN line followed by one END line stop `wt init` with exit code 20 before any
