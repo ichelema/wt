@@ -178,6 +178,13 @@ controllale di nuovo prima di usarle in una decisione.
   processo (`rake`, `red-green.sh` con più file), il secondo sostituisce `setup` e gli helper del
   primo, e `bin/ptest` lo nasconde quando mette i due file in processi diversi (PR #10). Ogni
   classe di test ha un nome suo.
+- `File.join`, `File.expand_path` e `File.realpath` sollevano `ArgumentError` (`string contains
+  null byte`), non un `SystemCallError`, per un percorso con un NUL: un `rescue SystemCallError`
+  non lo prende, e `wt` esce con un backtrace e il codice 1. Un percorso letto da un file (la riga
+  `gitdir:` di un `.git`) va controllato prima (review della PR #16, `Remove#check_git_file`).
+- In `String#gsub` la stringa di sostituzione `"\\0"` è il riferimento alla corrispondenza intera:
+  `s.gsub("\0", "\\0")` rimette il NUL. Per un testo letterale con `\` usa il blocco,
+  `s.gsub("\0") { "\\0" }` (provato il 2026-12-20, fix della PR #16).
 
 ## Unison
 
@@ -244,6 +251,11 @@ controllale di nuovo prima di usarle in una decisione.
     ignorato, quindi `kill -INT` non prova Ctrl-C: avvia il comando in `tmux -L <nome>` e manda
     `C-c` con `send-keys`.
   - `ls` ordina secondo il locale: per un ordine stabile usa `LC_ALL=C ls`.
+  - `strace` è installato. Per tenere aperta la finestra di una corsa rallenta le cancellazioni di
+    un processo: `strace -f -qq -o /dev/null -e trace=unlink,unlinkat,rmdir -e
+    inject=unlink,unlinkat,rmdir:delay_enter=1500ms <comando>`. `git worktree remove` cancella con
+    `unlink` e `rmdir`, non con `unlinkat`: un filtro sul solo `unlinkat` non rallenta niente
+    (prova E52, 2026-12-19; gruppo M di `fase6.sh`).
   - `~/.claude/tmp` è un collegamento simbolico a `/mnt/data/home-offload/claude-tmp`: un percorso
     letto con `realpath` o stampato da Git comincia con la seconda forma. La suite crea i suoi
     repository in `/tmp`, senza link: un difetto con un link nel percorso lo trovano solo gli
