@@ -17,7 +17,7 @@ sono in [memory/indice.md](memory/indice.md). Le issue sono nel progetto Linear 
 | `hindsight.config.json` | Missioni, mental model e pagine del bank Hindsight del progetto |
 | `.mcp.json` | Server MCP del progetto: Context7 |
 | `.claude/rules/context7.md` | Quando usare Context7: solo per Ruby |
-| `.claude/skills/` | Skill del progetto: `context7-mcp` (documentazione di Ruby), `hindsight-wt` (retain e reflect), `verify` (ricetta del passo `2_work-verify`, con lo script delle prove di ogni fase) |
+| `.claude/skills/` | Skill del progetto: `context7-mcp` (documentazione di Ruby), `hindsight-wt` (retain e reflect), `rilascio` (regole del progetto per `trinity:github-pr-release`), `verify` (ricetta del passo `2_work-verify`, con lo script delle prove di ogni fase) |
 | `.claude/scripts/red-green.sh` | Prova che un fix parte da un test che fallisce: esegue i test sul codice di partenza e sul checkout (regola «Test») |
 | `.claude/settings.json` | Hook di avvio: ricorda la sezione «Come riprendere il lavoro» |
 | `.claude/worktrees/` | Worktree del workflow: dei lotti, creati da `1_create-worktree`, e delle review (`review+…`, temporanei e senza branch) |
@@ -179,30 +179,9 @@ che l'utente li chieda. Prima controlla che il checkout principale sia su `maste
 ## Rilascio
 
 Un rilascio non fa parte del workflow di un lotto: parte solo quando l'utente lo chiede, da
-`master`, senza worktree di lotto aperti. Lo guida la skill `trinity:github-pr-release`, con lo
-script `git bumpversion` (`scripts/bin/git-bumpversion.mjs` di Trinity, collegato nel PATH come
-`git-bumpversion`).
-
-- **Voci**: una modifica con un effetto visibile per chi usa `wt` aggiunge la sua voce in
-  `[Unreleased]` di [CHANGELOG.md](CHANGELOG.md), dentro la PR: in inglese, sotto `Added`,
-  `Changed`, `Deprecated`, `Removed`, `Fixed` o `Security`, con l'ID della issue nudo
-  (`ICH-727`). Refactor, test e documenti interni non hanno una voce.
-- **Prima release**: il changelog è nato vuoto il 2026-12-14. I cambi precedenti non hanno una
-  voce: prima del primo bump la skill li ricava dalla storia di git, e l'utente li approva.
-- **Numero**: `git bumpversion --dry-run` lo propone dai tipi dei commit dopo l'ultimo tag: un
-  `feat` porta al MINOR, il resto al PATCH, e in `0.x` anche un cambio incompatibile porta al
-  MINOR. Lo conferma l'utente. La versione sta solo in `lib/wt/version.rb`.
-- **Bump**: prima i controlli della regola «Prima della PR e dopo ogni round di fix della
-  review», poi `git bumpversion <X.Y.Z>`: aggiorna versione e changelog, crea il commit
-  `chore(release): X.Y.Z` e il tag `vX.Y.Z`, tutto in locale.
-- **Lockfile**: `git bumpversion` non aggiorna `Gemfile.lock`, e il primo `bundle exec` dopo il
-  bump vi riscrive `wt-sync (X.Y.Z)` e sporca l'albero. Dopo i controlli, cambia a mano le due
-  righe `wt-sync (…)` di `Gemfile.lock` con la versione nuova e crea il commit
-  `chore(release): lock wt-sync X.Y.Z in Gemfile.lock`; fra quel commit e `git bumpversion` non
-  eseguire Bundler, che le riporterebbe alla versione vecchia (rilascio v0.2.0).
-- **Pubblicazione**: `git bumpversion --publish` fa il push di `master` e del tag e crea la GitHub
-  Release. È un'azione esterna (regola «Azioni esterne»): serve una conferma esplicita
-  dell'utente, a parte da quella sul numero. La pubblicazione della gem non ne fa parte.
+`master`, senza worktree di lotto aperti. Lo guida la skill `trinity:github-pr-release`. Prima di
+cominciare leggi per intero `.claude/skills/rilascio/SKILL.md`: contiene le regole del progetto
+per i passi della skill.
 
 ## Memoria del progetto
 
