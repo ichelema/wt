@@ -220,13 +220,11 @@ scartati e trappole che non stanno nei file del progetto. Per il formato complet
   usa il bank comune `trinity-project`. Prima di lanciare uno script di setup controlla il bank
   risolto ([memory/ambiente.md](memory/ambiente.md), «Hindsight»). Se il bank risolto non è `wt`,
   non fare il retain dei fatti del progetto: scrivili in `memory/` e dillo all'utente.
-- Usa i tool `mcp__hindsight__*`, non comandi shell. Fa eccezione la configurazione del bank
-  (punto «Configurazione»).
-- Recall e retain automatici sono spenti: li chiami tu. All'avvio un hook di Trinity mostra il
-  mental model «Apprendimenti ricorrenti e criticità»: è un consiglio, come il recall.
+- Usa i tool `mcp__hindsight__*`, non comandi shell. Fa eccezione la configurazione del bank.
+- All'avvio un hook di Trinity mostra il mental model «Apprendimenti ricorrenti e criticità»: è un
+  consiglio, come il recall.
 - **Recall** (`mcp__hindsight__recall`) all'inizio di ogni lotto, con una query sulle issue, sui
-  comandi, sui file e sugli strumenti del lotto. Riportane l'esito nel piano di `2_work-issue`
-  (regola «Memoria nel piano»):
+  comandi, sui file e sugli strumenti del lotto:
 
   ```json
   {
@@ -257,15 +255,11 @@ scartati e trappole che non stanno nei file del progetto. Per il formato complet
   correggi questa tabella. È testo già sintetizzato, senza chiamate LLM; come il recall, è un
   consiglio da controllare sul codice.
 
-- **Retain e reflect**: il retain (`mcp__hindsight__retain`) al passo 3 della chiusura e alla fine
-  di ogni task significativo fuori dai lotti; il reflect (`mcp__hindsight__reflect`) quando serve
-  una sintesi su molte memorie. Prima di chiamarli leggi `.claude/skills/hindsight-wt/SKILL.md`:
-  formato di `context`, `content` e `tags`, cosa non salvare e quando il reflect serve.
-- **Configurazione**: `hindsight.config.json` e `.claude/skills/hindsight-wt/bank-config.json` non
-  arrivano da soli nel bank. Dopo ogni modifica applicala al bank come dice «Configurazione del
-  bank» di `.claude/skills/hindsight-wt/SKILL.md`.
-- I subagenti non leggono Hindsight: copia nel loro prompt i fatti utili, con la data o la fonte.
-- Se il server non risponde, prosegui e dillo in una riga.
+- **Retain, reflect e configurazione**: il retain (`mcp__hindsight__retain`) al passo 3 della
+  chiusura e alla fine di ogni task significativo fuori dai lotti; il reflect
+  (`mcp__hindsight__reflect`) quando serve una sintesi su molte memorie. Prima di chiamarli, e dopo
+  ogni modifica di `hindsight.config.json` o di `.claude/skills/hindsight-wt/bank-config.json`,
+  leggi `.claude/skills/hindsight-wt/SKILL.md`.
 
 ## Come scrivere handoff.md
 
