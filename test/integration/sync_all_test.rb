@@ -1,7 +1,6 @@
 # frozen_string_literal: true
 
 require "test_helper"
-require "digest"
 require "json"
 require "shellwords"
 require "stringio"
@@ -159,8 +158,6 @@ class SyncAllTest < Minitest::Test
     refute_includes out, "[CONFLICT]"
     assert_empty Dir.children(conflicts_dir)
     assert_equal [0, "No open conflicts\n", ""], wt("conflicts", "--all", dir: @main)
-    shas = [@main, first, second].map { Digest::SHA256.file(File.join(it, "memory/a.md")).hexdigest }
-    assert_equal 1, shas.uniq.size
     [@main, first, second].each { assert_equal "the same edit\n", File.read(File.join(it, "memory/a.md")), it }
   end
 
