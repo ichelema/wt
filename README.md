@@ -120,8 +120,10 @@ wt hooks install          # ~/.claude/settings.json, or $CLAUDE_CONFIG_DIR/setti
 wt hooks install --local  # .claude/settings.local.json of the main worktree
 ```
 
-With `--local` the command also adds the line of `.claude/settings.local.json` to
-`.git/info/exclude` (the last line of the output):
+With `--local` the command also adds `/.claude/settings.local.json` to `.git/info/exclude` when
+Git neither tracks nor ignores that file (the last line of the output below). When Git already
+ignores it, for example through the global ignore file that Claude Code writes, the last line is
+missing; when Git tracks it, the last line says `Git tracks <path>: git status shows its changes`.
 
 ```text
 Wrote <path>/.claude/settings.local.json
@@ -282,9 +284,9 @@ is left alone, and `git worktree add --no-checkout` and `--orphan` run no hook.
 Claude Code. `wt hooks install` writes three hooks into `~/.claude/settings.json`, or
 `$CLAUDE_CONFIG_DIR/settings.json` when that variable is set; `wt hooks install --local` writes
 them into `.claude/settings.local.json` of the main worktree and adds `/.claude/settings.local.json`
-to `.git/info/exclude`. The command keeps every other setting and hook, leaves the settings file as
-it is when the hooks are already there (with `--local` it still adds the missing line to
-`.git/info/exclude`), refuses a file that is not valid JSON, and writes through a symbolic link
+to `.git/info/exclude` when Git neither tracks nor ignores that file. The command keeps every other
+setting and hook, leaves the settings file as it is when the hooks are already there (with `--local`
+it still adds the missing line to `.git/info/exclude`), refuses a file that is not valid JSON, and writes through a symbolic link
 keeping the mode and group of the file. There is no command that removes the hooks: edit the file
 by hand. `wt doctor` warns when the hooks are missing and when `wt` is missing from the `PATH` or
 the first `wt` in the `PATH` is not this version of wt.

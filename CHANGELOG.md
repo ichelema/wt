@@ -31,7 +31,8 @@ All notable changes to wt are listed here. The format follows
 - `wt hooks install [--local]` writes the three hooks of Claude Code (`SessionStart`,
   `PreToolUse` on `Bash`, `Stop`) into `~/.claude/settings.json`, or
   `$CLAUDE_CONFIG_DIR/settings.json`, or with `--local` into `.claude/settings.local.json` of the
-  main worktree, which it adds to `.git/info/exclude`. It keeps every other setting and hook,
+  main worktree, which it adds to `.git/info/exclude` when Git neither tracks nor ignores it. It
+  keeps every other setting and hook,
   writes nothing when the hooks are there, refuses a file that is not valid JSON, and writes
   through a symbolic link with the permissions and the group of the file. `wt doctor` warns when the hooks are
   missing and when the `wt` in the `PATH` is not this version of wt (ICH-781).

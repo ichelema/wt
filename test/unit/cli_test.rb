@@ -108,9 +108,11 @@ class CLITest < Minitest::Test
     assert_equal [0, ""], [code, err]
     assert_includes out, "Usage: wt hooks install [--local]\n"
     assert_includes out, "--local"
+    # The line of info/exclude only when Git neither tracks nor ignores the file (ClaudeSettings.exclude).
+    assert_includes out, ".claude/settings.local.json of the main worktree, which it adds to .git/info/exclude when Git\n"
+    assert_includes out, "neither tracks nor ignores it. It keeps every other setting and hook, and leaves the settings\n"
     # The settings file stays as it is, but --local may still add its line of info/exclude.
-    assert_includes out, "every other setting and hook, and leaves the settings file as it is when the hooks are already\n"
-    assert_includes out, "there; with --local it still adds the line of .git/info/exclude when it is missing.\n"
+    assert_includes out, "file as it is when the hooks are already there; with --local it still adds that line when it\n"
     assert_includes out, "Known limits: a session started in a linked worktree may not read the file of --local; nothing\n"
     assert_includes out, "stops it once for each session and each new conflict of the worktree of the session (of every\n"
     assert_equal [0, out, ""], wt("hooks", "--help")
