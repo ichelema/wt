@@ -144,6 +144,23 @@ class SyncTest < Minitest::Test
     end
   end
 
+  # T29: a rewrite in place with the same size and the old modification time is still a change.
+  def test_t29_wt_sync_propagates_an_in_place_rewrite_with_the_same_size_and_mtime
+    synchronized("memory/a.md" => "aaaa\n")
+    path = File.join(@main, "memory/a.md")
+    time = File.mtime(path)
+    size = File.size(path)
+    File.write(path, "bbbb\n")
+    File.utime(time, time, path)
+    assert_equal [size, time], [File.size(path), File.mtime(path)]
+
+    status, stdout, stderr = sync
+
+    assert_equal [0, ""], [status, stderr], stdout
+    assert_equal "[OK] #{@tree}: synchronization complete\n", stdout
+    assert_equal ["bbbb\n"] * 2, [read(@main, "memory/a.md"), read(@tree, "memory/a.md")]
+  end
+
   # T08
   def test_different_changes_of_the_same_file_are_a_conflict_and_the_rest_is_synchronized
     synchronized("memory/a.md" => "a\n", "memory/b.md" => "b\n")

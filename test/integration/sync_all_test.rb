@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require "test_helper"
+require "digest"
 require "json"
 require "shellwords"
 require "stringio"
@@ -142,6 +143,25 @@ class SyncAllTest < Minitest::Test
     assert_includes out, "All replicas hold the same files after 1 pass\n"
     expected = {"memory" => :directory, "memory/a.md" => "from first\n", "memory/new.md" => "new\n"}
     [@main, first, second].each { assert_equal expected, files(it), it }
+  end
+
+  # T06
+  def test_t06_identical_changes_in_two_worktrees_converge_without_a_conflict
+    first, second = trees("first", "second")
+    synchronized(first, second)
+    write_file(first, "memory/a.md", "the same edit\n")
+    write_file(second, "memory/a.md", "the same edit\n")
+    assert_equal "a\n", File.read(File.join(@main, "memory/a.md"))
+
+    code, out, err = wt("sync", "--all", dir: @main)
+
+    assert_equal [0, ""], [code, err], out
+    refute_includes out, "[CONFLICT]"
+    assert_empty Dir.children(conflicts_dir)
+    assert_equal [0, "No open conflicts\n", ""], wt("conflicts", "--all", dir: @main)
+    shas = [@main, first, second].map { Digest::SHA256.file(File.join(it, "memory/a.md")).hexdigest }
+    assert_equal 1, shas.uniq.size
+    [@main, first, second].each { assert_equal "the same edit\n", File.read(File.join(it, "memory/a.md")), it }
   end
 
   # T11
