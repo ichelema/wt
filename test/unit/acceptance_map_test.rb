@@ -7,13 +7,11 @@ require "test_helper"
 class AcceptanceMapTest < Minitest::Test
   INTEGRATION = File.expand_path("../integration", __dir__)
   MAP = File.join(INTEGRATION, "ACCEPTANCE.md")
+  CITATION = /`([^`#]+)#([^`]+)`/
 
   def rows
     @rows ||= File.readlines(MAP, chomp: true).filter_map do |line|
-      next unless line.match?(/\A\|\s*T\d{2}\s*\|/)
-
-      id, scenario, tests, notes = line.split("|", -1)[1..4].map(&:strip)
-      [id, scenario, tests, notes]
+      line.split("|", -1)[1..4].map(&:strip) if line.match?(/\A\|\s*T\d{2}\s*\|/)
     end
   end
 
@@ -26,13 +24,13 @@ class AcceptanceMapTest < Minitest::Test
 
   def test_every_row_cites_at_least_one_test
     rows.each do |id, _scenario, tests, _notes|
-      refute_empty tests.scan(/`([^`#]+)#([^`]+)`/), "#{id} cites no test"
+      refute_empty tests.scan(CITATION), "#{id} cites no test"
     end
   end
 
   def test_every_cited_test_exists
     rows.each do |id, _scenario, tests, _notes|
-      tests.scan(/`([^`#]+)#([^`]+)`/) do |file, method|
+      tests.scan(CITATION) do |file, method|
         path = File.join(INTEGRATION, file)
         assert_path_exists path, "#{id} cites #{file}, which does not exist"
         source = File.read(path)
