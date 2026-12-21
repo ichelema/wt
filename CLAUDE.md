@@ -135,9 +135,6 @@ il nome del worktree (`<prefisso>+<ID-numeri>`).
   stanno nel `Gemfile`. Prima di usare una libreria nuova controlla se è una default gem
   ([memory/ambiente.md](memory/ambiente.md)).
 - **Commit**: un commit per issue, Conventional Commits in inglese con scope.
-- **PR**: titolo e corpo in inglese. Nel corpo scrivi `Fixes ICH-<n>` per ogni issue che la PR
-  risolve, ognuno sulla sua riga. Non citare issue fuori dal lotto. Dopo ogni evento della PR
-  controlla lo stato delle issue in Linear.
 - **Merge**: chiedi il merge all'utente solo quando valgono tre condizioni: suite verde, con la
   coverage sopra le soglie, e RuboCop pulito sull'ultimo commit della PR, nessun `FAIL` o
   `BLOCKED` aperto del verify, nessun finding BLOCKER o HIGH aperto della review. Il merge lo
