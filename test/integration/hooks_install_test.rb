@@ -87,6 +87,20 @@ class HooksInstallTest < Minitest::Test
     refute_path_exists @settings
   end
 
+  def test_t36_local_install_keeps_existing_hooks_and_adds_no_duplicate
+    main = create_repo
+    local = File.join(main, ".claude", "settings.local.json")
+    exclude = File.join(main, ".git", "info", "exclude")
+    write_file(main, ".claude/settings.local.json", JSON.generate(REAL))
+    expected = JSON.parse(JSON.generate(REAL))
+    GROUPS.each { |event, group| expected["hooks"][event] << group }
+
+    assert_installed_twice(local, dir: main, args: ["--local"],
+      lines: ["Added /.claude/settings.local.json to #{exclude}: git status does not show it"])
+    assert_equal "#{JSON.pretty_generate(expected)}\n", File.read(local)
+    assert_equal expected, settings(local)
+  end
+
   # T36: the hooks of wt already in the file stay as they are, the missing one is added once.
   def test_t36_hooks_already_present_are_kept_and_not_duplicated
     present = {

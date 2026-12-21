@@ -8,6 +8,10 @@ All notable changes to wt are listed here. The format follows
 
 ### Added
 
+- `README.md`: installation from the project folder, configuration, the commands with their exit
+  codes, conflicts, the hooks, the section to add to `CLAUDE.md`, the tested versions and the known
+  limits. `test/integration/ACCEPTANCE.md` maps each acceptance test T01–T38 to the tests that prove
+  it (ICH-782).
 - Hooks of Claude Code, run by the internal command `wt hook <event>`. `wt hook session-start`
   runs `wt sync --all` when a session starts and, when it does not exit with 0, gives the report
   and the next step to the model; it never blocks the session. `wt hook pre-tool-use` reads the
@@ -27,7 +31,8 @@ All notable changes to wt are listed here. The format follows
 - `wt hooks install [--local]` writes the three hooks of Claude Code (`SessionStart`,
   `PreToolUse` on `Bash`, `Stop`) into `~/.claude/settings.json`, or
   `$CLAUDE_CONFIG_DIR/settings.json`, or with `--local` into `.claude/settings.local.json` of the
-  main worktree, which it adds to `.git/info/exclude`. It keeps every other setting and hook,
+  main worktree, which it adds to `.git/info/exclude` when Git neither tracks nor ignores it. It
+  keeps every other setting and hook,
   writes nothing when the hooks are there, refuses a file that is not valid JSON, and writes
   through a symbolic link with the permissions and the group of the file. `wt doctor` warns when the hooks are
   missing and when the `wt` in the `PATH` is not this version of wt (ICH-781).
@@ -35,8 +40,9 @@ All notable changes to wt are listed here. The format follows
   nothing; `--manual` writes working copies of the hub, worktree, base and candidate versions in
   `.git/unison/conflicts/<id>/manual/`; `--apply <merged-file>`, `--root` and `--local` write one
   version in both replicas, only while they are still the versions that `--manual` showed (exit
-  code 10 otherwise), and keep every replaced version in the conflict entry. `--apply` refuses new
-  conflict markers and invalid JSON or YAML. The command then synchronizes every pair and exits
+  code 10 otherwise), and keep every replaced version in the conflict entry. `--apply` refuses a
+  conflict marker that neither the hub nor the worktree version had, and invalid JSON or YAML when every version present is valid and the file is
+  not empty. The command then synchronizes every pair and exits
   with the worst code. A resolution interrupted after its first write stops every synchronization
   until the same command completes it. `--worktree` names the pair, `--json` prints a document
   (ICH-742).
@@ -47,7 +53,8 @@ All notable changes to wt are listed here. The format follows
   `wt sync --all`, `wt attach` and `wt remove` merge the two versions with their common base
   (`git merge-file`). A clean merge reaches both replicas; changes on the same lines, a missing
   base, a file that is not text (valid UTF-8 without NUL bytes) and a `.json`, `.yml` or `.yaml`
-  file that the merge would leave invalid are conflicts (exit code 10), with the base and the
+  file that the merge would leave invalid, when the base and both sides are valid, are conflicts
+  (exit code 10), with the base and the
   merge candidate kept in the conflict entry. `auto_merge_text: false` in `config.yml` turns the
   merge off. `wt status` and `wt sync --dry-run` list such a file as a pending `merge`. A file whose
   name is longer than 234 bytes gets no merge: a change on both sides is a conflict (ICH-740).
@@ -91,6 +98,10 @@ All notable changes to wt are listed here. The format follows
 
 ### Fixed
 
+- When `wt` is not in the `PATH`, `wt doctor` and the Git `post-checkout` hook no longer tell to run
+  `gem install wt-sync`: the gem is not published, so that command would look for it on
+  RubyGems.org. They now point to the source folder of wt and its README. Run `wt init` again to
+  update the hook (ICH-782).
 - A shared symbolic link whose target changed in a different way on each side (or that both sides
   added with different targets) is a conflict: `wt sync` exits with 10 and records the entry, with
   the SHA-256 digest of the target of each side, instead of exiting with 20 without an entry.

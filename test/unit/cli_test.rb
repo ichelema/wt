@@ -91,6 +91,11 @@ class CLITest < Minitest::Test
 
     assert_includes wt("resolve").last, usage
     assert_includes wt("help", "resolve")[1], "#{usage}\n"
+    # The two conditions of Resolve#merged_target: the markers of the hub and of the worktree only,
+    # and the syntax check only when every version present is valid and the file is not empty.
+    assert_includes wt("help", "resolve")[1],
+      "--apply refuses a conflict marker that neither the hub nor the worktree version had, and invalid\n" \
+      "JSON or YAML when every version present is valid and the file is not empty. --root and --local\n"
   end
 
   # ICH-781: the usage errors come before wt reads or writes a settings file.
@@ -108,9 +113,11 @@ class CLITest < Minitest::Test
     assert_equal [0, ""], [code, err]
     assert_includes out, "Usage: wt hooks install [--local]\n"
     assert_includes out, "--local"
+    # The line of info/exclude only when Git neither tracks nor ignores the file (ClaudeSettings.exclude).
+    assert_includes out, ".claude/settings.local.json of the main worktree, which it adds to .git/info/exclude when Git\n"
+    assert_includes out, "neither tracks nor ignores it. It keeps every other setting and hook, and leaves the settings\n"
     # The settings file stays as it is, but --local may still add its line of info/exclude.
-    assert_includes out, "every other setting and hook, and leaves the settings file as it is when the hooks are already\n"
-    assert_includes out, "there; with --local it still adds the line of .git/info/exclude when it is missing.\n"
+    assert_includes out, "file as it is when the hooks are already there; with --local it still adds that line when it\n"
     assert_includes out, "Known limits: a session started in a linked worktree may not read the file of --local; nothing\n"
     assert_includes out, "stops it once for each session and each new conflict of the worktree of the session (of every\n"
     assert_equal [0, out, ""], wt("hooks", "--help")

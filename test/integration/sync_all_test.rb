@@ -144,6 +144,23 @@ class SyncAllTest < Minitest::Test
     [@main, first, second].each { assert_equal expected, files(it), it }
   end
 
+  # T06
+  def test_t06_identical_changes_in_two_worktrees_converge_without_a_conflict
+    first, second = trees("first", "second")
+    synchronized(first, second)
+    write_file(first, "memory/a.md", "the same edit\n")
+    write_file(second, "memory/a.md", "the same edit\n")
+    assert_equal "a\n", File.read(File.join(@main, "memory/a.md"))
+
+    code, out, err = wt("sync", "--all", dir: @main)
+
+    assert_equal [0, ""], [code, err], out
+    refute_includes out, "[CONFLICT]"
+    assert_empty Dir.children(conflicts_dir)
+    assert_equal [0, "No open conflicts\n", ""], wt("conflicts", "--all", dir: @main)
+    [@main, first, second].each { assert_equal "the same edit\n", File.read(File.join(it, "memory/a.md")), it }
+  end
+
   # T11
   def test_t11_the_last_worktree_updates_the_first_one_in_the_second_pass
     first, second = trees("first", "second")

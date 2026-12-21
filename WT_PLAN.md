@@ -343,7 +343,7 @@ Prima di applicare la soluzione:
 
 1. Acquisire il lock globale e controllare che gli hash delle repliche corrispondano al conflitto registrato: all'ultima istantanea della voce, e che quell'istantanea sia quella che `wt resolve --manual` ha mostrato. Un `wt sync` aggiunge un'istantanea quando una replica cambia, quindi una soluzione preparata prima va analizzata di nuovo (decisione dell'utente del 2026-12-18).
 2. Se una replica è cambiata, non applicare una soluzione obsoleta; aggiornare il conflitto e ripetere l'analisi.
-3. Verificare il candidato (nessun marcatore di conflitto introdotto; sintassi valida per `.json`, `.yml` e `.yaml`, come nel merge automatico). Per una cancellazione usare un'azione esplicita, distinta da un file vuoto.
+3. Verificare il candidato (nessun marcatore di conflitto che non fosse già nella versione dell'hub o del worktree, anche se viene dalla base; sintassi valida per `.json`, `.yml` e `.yaml` quando tutte le versioni presenti sono valide e il file non è vuoto, come nel merge automatico, che la controlla quando base e lati sono validi; ICH-782). Per una cancellazione usare un'azione esplicita, distinta da un file vuoto.
 4. Conservare backup recuperabili e applicare la risoluzione alle due repliche con scritture sicure; prevedere recupero se il processo si interrompe tra le scritture. Il journal della voce resta finché le due scritture non sono fatte: fino ad allora ogni sincronizzazione del repository esce con 20, perché un merge di un'altra coppia porterebbe l'hub in un terzo stato (decisione dell'utente del 2026-12-18). Il file temporaneo di una scrittura si chiama `.unison.wt-<hex>.unison.tmp`, un nome che Unison non propaga (prove E32 ed E47).
 5. Eseguire Unison per aggiornare lo stato della coppia, poi sincronizzare tutte le altre coppie. Chiudere il conflitto solo quando la relativa coppia è effettivamente riconciliata; segnalare eventuali nuovi conflitti.
 
@@ -463,42 +463,66 @@ Limite noto della v1: nei worktree creati da Claude Code l'hook `post-checkout` 
 
 Gli eventi e i formati JSON dipendono dalla versione di Claude Code. Leggere la documentazione della versione installata: `Stop` è fine risposta/turno, non fine sessione; i codici di uscita degli hook non coincidono con quelli di `wt`. Mappare esplicitamente gli esiti e testare ciò che viene effettivamente mostrato all'agente. Gli hook di lifecycle possono sostituire il comportamento nativo, non sono necessariamente notifiche post-evento.
 
-Gli hook devono stare in una configurazione disponibile prima della creazione dei worktree: per questo il default di `wt hooks install` è la configurazione utente. Non dipendere esclusivamente da un file non tracciato che non è ancora stato copiato. Gli hook chiamano `wt` con il solo nome, dal `PATH` (decisione dell'utente del 2026-12-12, D23 nella sezione 16): `wt` è installato con `gem install` nel Ruby attivo, e `wt init` e `wt hooks install` non scrivono percorsi assoluti né riferimenti a un gestore di versioni. Se `wt` non è nel `PATH`, l'hook Git `post-checkout` stampa su stderr una diagnostica chiara, con il comando di installazione. Il percorso assoluto dell'helper di merge (sezione 5) non è persistente: `wt` lo ricava dal proprio eseguibile a ogni sincronizzazione. Fatti provati: gli hook della sessione valgono anche nei subagenti, e `CLAUDE_PROJECT_DIR` resta la directory di avvio della sessione. Una rimozione fatta a mano fuori da Claude Code (`git worktree remove` in un terminale) non passa da nessun hook, e Git cancella senza avvisi le copie ignorate anche se modificate: lì si usa `wt remove` (limite noto).
+Gli hook devono stare in una configurazione disponibile prima della creazione dei worktree: per questo il default di `wt hooks install` è la configurazione utente. Non dipendere esclusivamente da un file non tracciato che non è ancora stato copiato. Gli hook chiamano `wt` con il solo nome, dal `PATH` (decisione dell'utente del 2026-12-12, D23 nella sezione 16): `wt` è installato con `gem install` nel Ruby attivo, e `wt init` e `wt hooks install` non scrivono percorsi assoluti né riferimenti a un gestore di versioni. Se `wt` non è nel `PATH`, l'hook Git `post-checkout` stampa su stderr una diagnostica chiara, che rimanda alla cartella sorgente di `wt` e al suo README; né l'hook né `wt doctor` suggeriscono `gem install wt-sync`, perché la gem non è pubblicata (decisione dell'utente del 2026-12-21, ICH-782). Il percorso assoluto dell'helper di merge (sezione 5) non è persistente: `wt` lo ricava dal proprio eseguibile a ogni sincronizzazione. Fatti provati: gli hook della sessione valgono anche nei subagenti, e `CLAUDE_PROJECT_DIR` resta la directory di avvio della sessione. Una rimozione fatta a mano fuori da Claude Code (`git worktree remove` in un terminale) non passa da nessun hook, e Git cancella senza avvisi le copie ignorate anche se modificate: lì si usa `wt remove` (limite noto).
 
 ### Sezione da aggiungere a `CLAUDE.md`
 
 Integrare senza sostituire le istruzioni già esistenti:
 
+Testo approvato dall'utente il 2026-12-21 (ICH-782): sostituisce quello della revisione 4, che non diceva che `--apply`, `--root` e `--local` richiedono prima `--manual`, né che un 10 può venire da un altro worktree; lo stesso testo è nel README.
+
 ```markdown
 ## Shared Context and Worktree Protocol
 
-This repository uses `wt` to manage Git worktrees and synchronize shared,
-untracked agent context across all worktrees.
+This repository uses `wt` to keep shared, untracked agent context in sync between
+the main worktree and every linked worktree.
 
-Shared resources: `CLAUDE.md`, `handoff.md` and `memory/` (see `wt` project
-configuration for the authoritative allowlist).
+Shared resources: `CLAUDE.md`, `handoff.md` and `memory/` (the authoritative list
+is `paths` in `config.yml`, in the `unison` directory of the Git common directory).
 
-- Worktrees created with `git worktree add` are registered automatically by the
-  Git `post-checkout` hook. `git worktree remove` run through the Bash tool is
-  guarded: a hook runs `wt sync --all` first and blocks the removal if it fails.
-  In a plain terminal, outside Claude Code, use `wt remove`.
-- Run `wt sync --all` at task start and before completing a task.
-- Before modifying shared context, run `wt sync --all` and re-read the file.
-- After modifying shared context, immediately run `wt sync --all`.
-- Check the exit status. Never treat a partial sync as successful.
-- If synchronization reports a conflict, inspect it with `wt conflicts` and
-  `wt resolve <file> --manual`. Do not edit the conflicting originals directly.
+- Create worktrees with `git worktree add`: the Git `post-checkout` hook normally
+  registers them. If `git worktree add` prints a `wt: post-checkout:` line, run
+  `wt status`. A worktree created by Claude Code (`--worktree`,
+  `isolation: "worktree"`) is registered by the first `wt sync --all`; if it already
+  holds shared files of its own (missing from, or different from, the main
+  worktree), run `wt attach <path>`.
+- When the hooks of Claude Code are installed (`wt doctor` checks them), they run
+  `wt sync --all` when a session starts and at the end of every turn, and they
+  guard `git worktree remove` run through the Bash tool: the removal is blocked
+  when the synchronization does not exit with 0 or when a worktree lives inside
+  another one. Without the hooks, run `wt sync --all` at task start and before
+  completing a task. In a plain terminal, remove a worktree with `wt remove`.
+  Never remove a worktree with `rm -rf` or `git worktree prune`.
+- Before modifying shared context, run `wt sync --all` and re-read the file. After
+  modifying it, run `wt sync --all` again.
+- Check the exit status: 0 success, 10 conflict or worktree to attach, 11 retry
+  later (lock timeout or concurrent changes), 20 error. Never treat a partial sync
+  as successful.
+- On exit 10, follow the `action:` line under each entry. `wt conflicts` lists the
+  conflicts of the current worktree, `wt conflicts --all` those of every worktree.
+  In a linked worktree, resolve only the conflicts of that worktree and ask the
+  user about the others; in the main worktree, add `--worktree <path>`.
+- To resolve a conflict, run `wt resolve <file> --manual` first: it writes working
+  copies of the versions it has (hub, worktree, base, candidate) and prints their
+  paths. Write the merged result to a new file and run
+  `wt resolve <file> --apply <merged-file>`. `--apply`, `--root` and `--local`
+  write nothing until `--manual` has shown the current versions. A `[RESOLVED]`
+  line means the conflict is closed, whatever the exit code (another conflict may
+  still be open); if wt wrote nothing because a replica changed, run `wt sync`,
+  then `--manual` again.
 - Preserve valid changes from every agent. Ask the user when instructions
   conflict semantically or the intended resolution is unclear.
-- Apply an explicit resolution using `wt resolve <file> --apply <merged-file>`.
-- Do not use force or prefer-newer to bypass conflicts. Use
-  `wt resolve <file> --root` or `--local` only when the user asks for it, or
-  when the discarded version contains nothing to preserve.
-- Never delete or manually edit `.git/unison/` or its archives.
+- Use `--root` or `--local` only when the user asks for it, or when the discarded
+  version contains nothing to preserve. Do not use force or prefer-newer to bypass
+  conflicts.
+- When the Stop hook stops a turn for a conflict, resolve it or ask the user; it
+  stops each session only once per conflict.
+- Never delete or edit the state of wt (archives, pairs, registry, conflict
+  entries) by hand; only the working copies of `--manual` are yours to read and
+  edit. Leave `config.yml` to the user.
 - Never commit the shared resources to the main Git repository.
-- Do not remove a worktree while its shared data is unsynchronized.
-- A synchronization updates files on disk, not context already loaded into
-  an AI session. Re-read shared instructions and memory when needed.
+- A synchronization updates files on disk, not context already loaded into an AI
+  session. Re-read shared instructions and memory when needed.
 ```
 
 ## 10. Implementazione: struttura della gem e roadmap
@@ -582,6 +606,8 @@ Completare e testare ogni fase prima di procedere alla successiva: non passare o
 ## 11. Test di accettazione obbligatori
 
 I test sono scritti con Minitest. I test di accettazione di questa sezione stanno in `test/integration/` e usano Git e Unison reali; la fase a cui appartiene ogni test è nella roadmap della sezione 10. Usare repository e worktree temporanei reali, senza modificare il progetto dell'utente durante i test. Verificare hash e contenuto delle repliche, stato Git, exit status e artefatti di recovery. I test degli hook di Claude Code (T23, T28, T36, T37) chiamano `wt hook <evento>` con il JSON dell'hook sullo standard input e controllano codice di uscita e stderr; non toccano `~/.claude/`. La visibilità reale dei messaggi dentro Claude Code si prova nel passo di verify del lotto.
+
+La mappa fra ogni test e i test di `test/integration/` che lo provano è in `test/integration/ACCEPTANCE.md`; un test di `test/unit/` controlla che sia completa (ICH-782).
 
 | ID | Scenario | Esito atteso |
 |---|---|---|
@@ -706,6 +732,7 @@ Ambiente: Arch Linux, Unison 2.54.0 (ocaml 5.4.1), Git 2.56.1, `flock`; Ruby 4.0
 | E54 | Fase 6, Git 2.56.1, Unison 2.54.0, `wt` 0.1.0 installato da una cartella temporanea (piano del lotto 6e, ICH-791). `outer` e `outer/inner` registrati, `inner` ignorato; `git worktree move outer outer2`, `wt attach outer2`, un file condiviso solo in `outer2/inner` | (a) **Prima del fix `wt hook pre-tool-use` con `git -C <main> worktree remove <outer2>` esce con 0**: `wt sync --all` salta `inner`, elencato `prunable` al percorso vecchio; `git worktree remove outer2` esce con 0 e cancella `inner` con il file, che non è nell'hub. (b) Uscite: `wt remove outer2/inner` e `wt remove outer/inner` escono con 20, `wt remove outer2` con 20 (ICH-790); `git worktree repair` senza argomenti dal main esce con 0 e non cambia niente; `git worktree repair outer2/inner`, poi `wt sync --all` (20, recovery), `wt attach outer2/inner` (il file arriva nell'hub), `wt remove outer2/inner` e `wt remove outer2` escono con 0. (c) Con il main spostato in `P/main` di un worktree collegato `P` (dopo `git worktree repair`) la ricerca dei `.git` non trova niente, perché il `.git` del main è una cartella; `git worktree remove P` esce con 0 e cancella `main/.git`, cioè il repository. (d) Con `outer/inner` elencato e cancellato con `rm -rf`, `git worktree remove outer` esce con 0 senza perdere niente. (e) Una cartella semplice a un percorso che Git elenca `prunable`: `wt sync --all` la salta con 0 e `git worktree remove` la rifiuta con 128. (f) Una visita di `Remove` su un worktree in cui un altro processo crea e cancella file ha dato «cannot read … No such file or directory» 3 volte su 300 |
 | E55 | Fase 6, Git 2.56.1 (piano del lotto 6f, ICH-703). Righe di `info/exclude` lette con `git check-ignore -q --no-index` | Una riga che comincia con `#` a colonna 0 è un commento, anche `# BEGIN wt-sync`; con uno spazio prima di `#` è un pattern (` # e` nasconde il file ` # e`). Git toglie il CR finale di una riga (`/b` seguito da CRLF nasconde `b`) e salta un BOM UTF-8 all'inizio del file, anche davanti a un commento. `wt` riconosce così i confini del suo blocco e i pattern: confini solo a colonna 0, CR finale e BOM iniziale ignorati |
 | E56 | Fase 6, Git 2.56.1 (review mirata della PR #18, ICH-703). `git check-ignore -q --no-index -- <percorso>` con righe di `info/exclude` equivalenti | Una riga `memory` senza ancora, `/memory ` con uno spazio finale e `/memory` escludono `memory`, con la cartella presente o assente; `/memory/` lo esclude solo se la cartella esiste. Conta anche `.gitignore`. `-z` vale solo con `--stdin` («-z ha senso solo con --stdin»); `--literal-pathspecs` è rifiutato con 128 («magic specificatore percorso non supportato»); un `:` iniziale è letto come «magic» (`:top` esce con 1), `./:top` esce con 0; `*`, `?` e `[` nel percorso restano letterali (`a*b` sì, `axb` no). `wt init` chiede quindi un percorso per volta, con `./` davanti, e legge il codice di uscita |
+| E57 | Fase 6, Claude Code 2.1.353, Git 2.56.1, Unison 2.54.0, gem `wt-sync` 0.1.0 installata (verify del lotto 6g, ICH-782). Repository temporaneo con `wt init`, due worktree `wa` e `wb` creati da `git worktree add` (registrati dall'hook `post-checkout` vero), `wt hooks install --local`; sessioni `claude -p --model sonnet --setting-sources project,local` avviate nel main, con un `wt` di appoggio che registra ogni hook (`.claude/skills/verify/claude-code-setup.sh` e `claude-code.sh`) | 1) Due sessioni in parallelo entrano in `wa` e in `wb` con `cd` e creano ognuna un file di `memory/` con il tool `Write`: l'hook `Stop` parte con il `cwd` del worktree della sessione, esce con 0, e i due file arrivano nelle tre repliche. 2) Una sessione in `wa` cambia la stessa riga di `memory/a.md` nell'hub e in `wa`: il primo `Stop` esce con 2 e il modello riceve `[wt hook stop]: wt: the shared files have 1 open entry that this session was not told about …` con la riga `[CONFLICT]`; il secondo `Stop` della stessa sessione esce con 0 e una riga `systemMessage`; le due versioni restano. 3) Con il conflitto aperto, una sessione nel main esegue `git worktree remove .claude/worktrees/wb`: `PreToolUse` esce con 2, il risultato del tool è `PreToolUse:Bash hook error: [wt hook pre-tool-use]: wt: blocked this command: 'wt sync --all' exited with 10 …` con la riga `action:`, e `wb` resta; nella stessa sessione `SessionStart` esce con 0 e `Stop` ferma il turno una volta, perché la sessione è nuova (D10). 14 prove su 14 |
 
 Correzioni di questa revisione:
 
@@ -736,7 +763,7 @@ Dove i due documenti erano diversi vale la scelta dell'ultima colonna:
 | Argomento di `wt resolve` | `<conflict-id>` | `<file>`, con `--worktree` se ambiguo | `<file>`; l'identificativo resta nel registro, in `wt conflicts` e nel JSON. |
 | Applicazione di una soluzione | `--file <resolved-file>` | `--apply <merged-file>` | `--apply`. |
 | `wt resolve <file>` senza opzioni | Non definito | Non definito | Mostra lo stato e le azioni possibili; non cambia niente. |
-| `--root` e `--local` | Vietata la sovrascrittura unilaterale per aggirare un conflitto | Scelta esplicita di una versione | Ammesse come scelta esplicita: stessi controlli di `--apply`, versione scartata conservata, uso limitato nel protocollo di `CLAUDE.md`. |
+| `--root` e `--local` | Vietata la sovrascrittura unilaterale per aggirare un conflitto | Scelta esplicita di una versione | Ammesse come scelta esplicita: stessi controlli di freschezza e di scrivibilità di `--apply` (non quelli dei marcatori e della sintassi: la versione scelta si copia com'è; ICH-782), versione scartata conservata, uso limitato nel protocollo di `CLAUDE.md`. |
 | `wt attach` | Presente (correzione 2) | Assente | Resta, con priorità P0: lo chiama l'hook `post-checkout`. |
 | Fasi | 6 passi | 9 fasi con priorità | Le 9 fasi; ogni test T01–T31 è assegnato a una fase. |
 | `wt sync --dry-run` | Assente | Presente | Presente, con la forma provata nella prova E11. |
