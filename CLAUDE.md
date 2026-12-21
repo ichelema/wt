@@ -135,10 +135,11 @@ il nome del worktree (`<prefisso>+<ID-numeri>`).
   stanno nel `Gemfile`. Prima di usare una libreria nuova controlla se è una default gem
   ([memory/ambiente.md](memory/ambiente.md)).
 - **Commit**: un commit per issue, Conventional Commits in inglese con scope.
-- **Merge**: chiedi il merge all'utente solo quando valgono tre condizioni: suite verde, con la
-  coverage sopra le soglie, e RuboCop pulito sull'ultimo commit della PR, nessun `FAIL` o
-  `BLOCKED` aperto del verify, nessun finding BLOCKER o HIGH aperto della review. Il merge lo
-  esegue l'utente: `gh pr merge <n> --merge`.
+- **Merge**: chiedi il merge all'utente quando valgono le «Condizioni di merge» di
+  `3_independent-review`; senza CI, i controlli sono la suite verde, con la coverage sopra le
+  soglie, e RuboCop pulito sull'ultimo commit della PR. Il merge lo esegue l'utente:
+  `gh pr merge <n> --merge`. Questa richiesta prevale su «Non proporre comandi di merge» di
+  `3_independent-review` e `4_review-fix-loop`.
 - **Review**: `4_review-fix-loop` crea le issue dei finding residui senza chiedere: in questo
   progetto chiedi prima la conferma all'utente. Un difetto nuovo trovato in review diventa una
   issue nuova in Backlog, con la conferma dell'utente. Dopo i fix di una review con almeno un
