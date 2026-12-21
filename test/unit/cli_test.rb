@@ -91,6 +91,11 @@ class CLITest < Minitest::Test
 
     assert_includes wt("resolve").last, usage
     assert_includes wt("help", "resolve")[1], "#{usage}\n"
+    # The two conditions of Resolve#merged_target: the markers of the hub and of the worktree only,
+    # and the syntax check only when every version present is valid and the file is not empty.
+    assert_includes wt("help", "resolve")[1],
+      "--apply refuses a conflict marker that neither the hub nor the worktree version had, and invalid\n" \
+      "JSON or YAML when every version present is valid and the file is not empty. --root and --local\n"
   end
 
   # ICH-781: the usage errors come before wt reads or writes a settings file.

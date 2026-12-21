@@ -227,7 +227,9 @@ When a file changed on both sides, wt runs a three-way merge with `git merge-fil
 file: a file whose three versions (hub, base, worktree) are valid UTF-8 without NUL bytes. A clean
 merge reaches both replicas. Changes on the same lines, a missing base, a file that is not text,
 and a merge of a `.json`, `.yml` or `.yaml` file whose result is not valid (JSON with repeated
-keys included) are conflicts, exit code 10. `auto_merge_text: false` turns the merge off. A file
+keys included) are conflicts, exit code 10. The syntax check runs only when the base and both
+sides are valid: a file that is already invalid in one of the three versions is merged like any
+text file. `auto_merge_text: false` turns the merge off. A file
 name longer than 234 bytes gets no merge: a change on both sides is a conflict. The base and the
 merge candidate stay in the conflict entry.
 
@@ -260,7 +262,9 @@ The resolution flow:
    `--worktree <path>` names the pair (without it, exit 64 with the list of pairs); in a linked
    worktree a conflict of another worktree needs `--worktree <path>` too.
 4. Write the merged result to a new file and run `wt resolve <file> --apply <merged-file>`.
-   `--apply` refuses a conflict marker that no version had and invalid JSON or YAML. `--root` and
+   `--apply` refuses a conflict marker that neither the hub nor the worktree version had, and
+   invalid JSON or YAML when every version present is valid and the merged file is not empty (an
+   empty file is written as it is). `--root` and
    `--local` write the version of the main worktree or of the linked worktree in both replicas,
    and delete the file when that side has none. Every replaced version stays in the conflict
    entry.

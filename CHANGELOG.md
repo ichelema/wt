@@ -41,7 +41,8 @@ All notable changes to wt are listed here. The format follows
   `.git/unison/conflicts/<id>/manual/`; `--apply <merged-file>`, `--root` and `--local` write one
   version in both replicas, only while they are still the versions that `--manual` showed (exit
   code 10 otherwise), and keep every replaced version in the conflict entry. `--apply` refuses new
-  conflict markers and invalid JSON or YAML. The command then synchronizes every pair and exits
+  conflict markers, and invalid JSON or YAML when every version present is valid and the file is
+  not empty. The command then synchronizes every pair and exits
   with the worst code. A resolution interrupted after its first write stops every synchronization
   until the same command completes it. `--worktree` names the pair, `--json` prints a document
   (ICH-742).
@@ -52,7 +53,8 @@ All notable changes to wt are listed here. The format follows
   `wt sync --all`, `wt attach` and `wt remove` merge the two versions with their common base
   (`git merge-file`). A clean merge reaches both replicas; changes on the same lines, a missing
   base, a file that is not text (valid UTF-8 without NUL bytes) and a `.json`, `.yml` or `.yaml`
-  file that the merge would leave invalid are conflicts (exit code 10), with the base and the
+  file that the merge would leave invalid, when the base and both sides are valid, are conflicts
+  (exit code 10), with the base and the
   merge candidate kept in the conflict entry. `auto_merge_text: false` in `config.yml` turns the
   merge off. `wt status` and `wt sync --dry-run` list such a file as a pending `merge`. A file whose
   name is longer than 234 bytes gets no merge: a change on both sides is a conflict (ICH-740).

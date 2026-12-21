@@ -69,7 +69,8 @@ module Wt
       "conflict and writes nothing. --manual writes working copies of the versions in",
       ".git/unison/conflicts/<id>/manual and marks them as analyzed. --apply, --root and --local write both",
       "replicas only while they are still those versions; otherwise they exit with 10 and write nothing.",
-      "--apply refuses a conflict marker that no version had, and invalid JSON or YAML. --root and --local",
+      "--apply refuses a conflict marker that neither the hub nor the worktree version had, and invalid",
+      "JSON or YAML when every version present is valid and the file is not empty. --root and --local",
       "copy the version of one side, and delete the file when that side has none. Every replaced version",
       "stays in .git/unison/conflicts/<id>. Then wt synchronizes every pair and exits with the worst code.",
       "A resolution that stopped after one write stops every synchronization until the same command runs again."].freeze
