@@ -222,6 +222,11 @@ controllale di nuovo prima di usarle in una decisione.
   scrive in `~/.claude.json`, la configurazione dell'utente (2.1.353, 2026-12-19). `claude -p` non
   chiede. Un verify interattivo in una cartella temporanea serve quindi la conferma dell'utente
   (regola «Azioni esterne»); senza, resta non verificato.
+- Con un ingresso `EnterWorktree` attivo, Claude Code rifiuta un comando `git` che lavora fuori dal
+  worktree (`git -C <checkout principale> worktree list`): «This session is isolated in the
+  worktree … Refusing to run it» (2.1.353, 2026-12-21). Per rimuovere un worktree di review esci
+  prima con `ExitWorktree` e `action: "keep"`. Un `cd` di Bash nel worktree, senza `EnterWorktree`,
+  non ha questo blocco, ma resta attivo nelle chiamate dopo.
 - `mise -C <dir> exec -- <comando>` avvia il comando dentro `<dir>`, non nella directory corrente
   (2026-12-19: un `wt init` per un repository temporaneo, lanciato con `mise -C <worktree> exec`,
   è partito nel progetto `wt` ed è stato rifiutato perché i percorsi condivisi sono tracciati). Per
