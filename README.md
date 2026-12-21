@@ -26,7 +26,8 @@ gem build wt-sync.gemspec
 gem install --local wt-sync-<version>.gem
 ```
 
-`gem build` writes `wt-sync-<version>.gem` in the current folder (`0.1.0` in this source). Install
+`gem build` writes `wt-sync-<version>.gem` in the current folder (the version in
+`lib/wt/version.rb`). Install
 it once for each Ruby version in which you need `wt`. No version manager is required. The hooks
 call `wt` by name from the `PATH`, so `wt` must be in the `PATH` of Git and of Claude Code.
 Another program named `wt` in the `PATH` (for example worktrunk) conflicts with it; `wt doctor`
@@ -419,7 +420,7 @@ touch a project of the user or `~/.unison`. They are the tests in `test/integrat
 from each acceptance test to the tests that prove it is in
 [test/integration/ACCEPTANCE.md](test/integration/ACCEPTANCE.md).
 
-Test results. Last run: 2026-12-21, wt 0.1.0, Linux: 935 tests, 0 failures, line coverage
+Test results. Last run: 2026-12-21, wt 0.2.0, Linux: 935 tests, 0 failures, line coverage
 99.08 %, branch coverage 94.0 %.
 
 ## Not in v1
