@@ -6,6 +6,8 @@ All notable changes to wt are listed here. The format follows
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-21
+
 ### Added
 
 - `README.md`: installation from the project folder, configuration, the commands with their exit
