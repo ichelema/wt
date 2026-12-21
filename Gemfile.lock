@@ -1,7 +1,7 @@
 PATH
   remote: .
   specs:
-    wt-sync (0.1.0)
+    wt-sync (0.2.0)
 
 GEM
   remote: https://rubygems.org/
@@ -137,7 +137,7 @@ CHECKSUMS
   standard-performance (1.9.0)
   unicode-display_width (3.3.0)
   unicode-emoji (4.3.0)
-  wt-sync (0.1.0)
+  wt-sync (0.2.0)
 
 BUNDLED WITH
   4.1.1
