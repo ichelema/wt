@@ -307,6 +307,20 @@ Ricetta del 2026-12-18 (Claude Code 2.1.352):
 5. Per creare un file dentro la sessione usa il tool `Write` (`--allowedTools "Write"`): una
    redirezione di Bash chiede l'approvazione e con `-p` non parte.
 
+Gli script `claude-code-setup.sh` e `claude-code.sh` (lotto 6g, ICH-782, prova E57) eseguono
+questa ricetta con tre prove: due sessioni in parallelo in `wa` e `wb` che creano un file
+condiviso, un conflitto che arriva al modello una sola volta, una `git worktree remove` bloccata.
+Lanciali dopo gli script delle fasi, che misurano i tempi nel gruppo H:
+
+```bash
+bash .claude/skills/verify/claude-code-setup.sh "$V" "$RB"
+bash .claude/skills/verify/claude-code.sh "$V" "$RB" > "$V/claude-code.log" 2>&1
+tail -1 "$V/claude-code.log"   # atteso: TOTALE: 14 prove, 14 ok, 0 con problemi
+```
+
+Il `wt` di appoggio scrive ogni hook, con il codice di uscita, in `$V/cc/hook.log`. Le sessioni
+usano il login dell'utente e `--model sonnet`, e scrivono le trascrizioni in `~/.claude/projects/`.
+
 ## Trappole
 
 - Se l'utente ha una chiave di firma in `~/.gem/gem-private_key.pem` (c'è dal 2026-12-19), `gem
