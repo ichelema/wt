@@ -197,6 +197,11 @@ script `git bumpversion` (`scripts/bin/git-bumpversion.mjs` di Trinity, collegat
 - **Bump**: prima i controlli della regola «Prima della PR e dopo ogni round di fix della
   review», poi `git bumpversion <X.Y.Z>`: aggiorna versione e changelog, crea il commit
   `chore(release): X.Y.Z` e il tag `vX.Y.Z`, tutto in locale.
+- **Lockfile**: `git bumpversion` non aggiorna `Gemfile.lock`, e il primo `bundle exec` dopo il
+  bump vi riscrive `wt-sync (X.Y.Z)` e sporca l'albero. Dopo i controlli, cambia a mano le due
+  righe `wt-sync (…)` di `Gemfile.lock` con la versione nuova e crea il commit
+  `chore(release): lock wt-sync X.Y.Z in Gemfile.lock`; fra quel commit e `git bumpversion` non
+  eseguire Bundler, che le riporterebbe alla versione vecchia (rilascio v0.2.0).
 - **Pubblicazione**: `git bumpversion --publish` fa il push di `master` e del tag e crea la GitHub
   Release. È un'azione esterna (regola «Azioni esterne»): serve una conferma esplicita
   dell'utente, a parte da quella sul numero. La pubblicazione della gem non ne fa parte.
