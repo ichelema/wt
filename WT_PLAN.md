@@ -343,7 +343,7 @@ Prima di applicare la soluzione:
 
 1. Acquisire il lock globale e controllare che gli hash delle repliche corrispondano al conflitto registrato: all'ultima istantanea della voce, e che quell'istantanea sia quella che `wt resolve --manual` ha mostrato. Un `wt sync` aggiunge un'istantanea quando una replica cambia, quindi una soluzione preparata prima va analizzata di nuovo (decisione dell'utente del 2026-12-18).
 2. Se una replica è cambiata, non applicare una soluzione obsoleta; aggiornare il conflitto e ripetere l'analisi.
-3. Verificare il candidato (nessun marcatore di conflitto introdotto; sintassi valida per `.json`, `.yml` e `.yaml`, come nel merge automatico). Per una cancellazione usare un'azione esplicita, distinta da un file vuoto.
+3. Verificare il candidato (nessun marcatore di conflitto che non fosse già nella versione dell'hub o del worktree, anche se viene dalla base; sintassi valida per `.json`, `.yml` e `.yaml` quando tutte le versioni presenti sono valide e il file non è vuoto, come nel merge automatico, che la controlla quando base e lati sono validi; ICH-782). Per una cancellazione usare un'azione esplicita, distinta da un file vuoto.
 4. Conservare backup recuperabili e applicare la risoluzione alle due repliche con scritture sicure; prevedere recupero se il processo si interrompe tra le scritture. Il journal della voce resta finché le due scritture non sono fatte: fino ad allora ogni sincronizzazione del repository esce con 20, perché un merge di un'altra coppia porterebbe l'hub in un terzo stato (decisione dell'utente del 2026-12-18). Il file temporaneo di una scrittura si chiama `.unison.wt-<hex>.unison.tmp`, un nome che Unison non propaga (prove E32 ed E47).
 5. Eseguire Unison per aggiornare lo stato della coppia, poi sincronizzare tutte le altre coppie. Chiudere il conflitto solo quando la relativa coppia è effettivamente riconciliata; segnalare eventuali nuovi conflitti.
 
@@ -763,7 +763,7 @@ Dove i due documenti erano diversi vale la scelta dell'ultima colonna:
 | Argomento di `wt resolve` | `<conflict-id>` | `<file>`, con `--worktree` se ambiguo | `<file>`; l'identificativo resta nel registro, in `wt conflicts` e nel JSON. |
 | Applicazione di una soluzione | `--file <resolved-file>` | `--apply <merged-file>` | `--apply`. |
 | `wt resolve <file>` senza opzioni | Non definito | Non definito | Mostra lo stato e le azioni possibili; non cambia niente. |
-| `--root` e `--local` | Vietata la sovrascrittura unilaterale per aggirare un conflitto | Scelta esplicita di una versione | Ammesse come scelta esplicita: stessi controlli di `--apply`, versione scartata conservata, uso limitato nel protocollo di `CLAUDE.md`. |
+| `--root` e `--local` | Vietata la sovrascrittura unilaterale per aggirare un conflitto | Scelta esplicita di una versione | Ammesse come scelta esplicita: stessi controlli di freschezza e di scrivibilità di `--apply` (non quelli dei marcatori e della sintassi: la versione scelta si copia com'è; ICH-782), versione scartata conservata, uso limitato nel protocollo di `CLAUDE.md`. |
 | `wt attach` | Presente (correzione 2) | Assente | Resta, con priorità P0: lo chiama l'hook `post-checkout`. |
 | Fasi | 6 passi | 9 fasi con priorità | Le 9 fasi; ogni test T01–T31 è assegnato a una fase. |
 | `wt sync --dry-run` | Assente | Presente | Presente, con la forma provata nella prova E11. |
