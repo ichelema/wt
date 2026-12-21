@@ -82,6 +82,41 @@ All notable changes to wt are listed here. The format follows
   worktree Git no longer lists, of the generations that a new registration replaced, and the state
   directories that no pair names, with a `[DELETED]` line. `wt status` and `wt sync --dry-run` show
   such a pair as `[MISSING]` with "the next wt sync deletes it" (ICH-729).
+- `wt attach [<path>]` registers a linked worktree and synchronizes it with the main worktree; on
+  a pair that needs recovery it registers a new generation, and its first synchronization is a
+  union of the two sides. `wt init` installs the Git hook `post-checkout`, which runs `wt attach`
+  after `git worktree add`; with `core.hooksPath` set, or another hook already there, it prints the
+  line to add by hand, and `wt doctor` reports the missing hook (ICH-727, ICH-728).
+- `wt status [--worktree <path>] [--json] [--quiet]` shows the last result of every pair, the
+  pending changes and the worktrees to attach, and changes nothing (ICH-709).
+- `wt sync --all`, and `wt sync` in the main worktree, synchronize every pair, pass after pass,
+  until the replicas converge (exit code 11 after `max_passes`), and register by themselves a
+  worktree without a pair whose shared files all match the main worktree; a worktree with shared
+  files of its own is left alone, with the `wt attach` command and exit code 10. `wt sync
+  --dry-run` lists the pending changes and changes neither the replicas nor the base (ICH-707,
+  ICH-708).
+- `wt sync` synchronizes the shared files of a linked worktree with the main worktree in both
+  directions, through Unison, with one Unison state for each generation of the pair in
+  `.git/unison/pairs/<pair-id>/` and a `wt-pair-id` marker in the Git directory of the worktree.
+  Additions, changes and deletions reach the other side; a file changed on both sides is a
+  conflict (exit code 10) that keeps both versions. A pair whose archives changed, whose main
+  worktree moved, or whose Unison was killed needs recovery (exit code 20). A Git repository inside
+  a shared path, or a hub or worktree path with a line break, stops wt before any write (ICH-706,
+  ICH-707, ICH-724).
+- `wt doctor [--json]` checks Ruby, Git, Unison, the repository, the state, the configuration and
+  the exclusions; it writes nothing and exits with 20 when a check fails (ICH-700).
+- `wt init` creates the state of wt in `.git/unison/` of the Git common directory, with
+  `config.yml` and the default shared paths `CLAUDE.md`, `handoff.md` and `memory`, writes their
+  lines to `.git/info/exclude` and takes an interprocess lock (`sync.lock`); run again from any
+  worktree, it keeps the configuration. wt reads `config.yml` strictly: an unknown key, a repeated
+  key, the merge key `<<`, a second YAML document, or a path that the allowlist refuses (absolute,
+  with `..` or `.git`, tracked by Git, a link or a special file, a path that holds or lies inside a
+  worktree) stops wt with exit code 20 (ICH-697, ICH-698, ICH-699).
+- `wt`, the command of the gem `wt-sync`, installed from the project folder, with `wt help
+  [command]` and `wt version [--json]`. Errors go to stderr with the prefix `wt: `; the exit codes
+  are 0 (success), 10 (conflict), 11 (no convergence or lock timeout), 20 (error), 64 (invalid
+  usage) and 130 (interrupted with Ctrl-C). Options are never abbreviated, and the `--json` output
+  stays valid when a path is not UTF-8 (ICH-695, ICH-696).
 
 ### Changed
 
