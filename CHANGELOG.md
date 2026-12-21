@@ -8,6 +8,10 @@ All notable changes to wt are listed here. The format follows
 
 ### Added
 
+- `README.md`: installation from the project folder, configuration, the commands with their exit
+  codes, conflicts, the hooks, the section to add to `CLAUDE.md`, the tested versions and the known
+  limits. `test/integration/ACCEPTANCE.md` maps each acceptance test T01–T38 to the tests that prove
+  it (ICH-782).
 - Hooks of Claude Code, run by the internal command `wt hook <event>`. `wt hook session-start`
   runs `wt sync --all` when a session starts and, when it does not exit with 0, gives the report
   and the next step to the model; it never blocks the session. `wt hook pre-tool-use` reads the

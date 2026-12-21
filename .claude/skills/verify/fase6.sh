@@ -7,7 +7,8 @@
 # Unison not run again on a worktree that lost .git, wt remove over an inner worktree that Git lists
 # elsewhere. Batch 6e (ICH-791): wt hook pre-tool-use blocks a removal while a worktree lives inside
 # another one. Batch 6f (ICH-703, ICH-704): the block of wt in info/exclude, and the worktrees
-# listed again under the lock by wt init. Real Claude Code is not driven
+# listed again under the lock by wt init. Batch 6g (ICH-782): the commands of README.md on the
+# installed gem. Real Claude Code is not driven
 # here: see section 9 of SKILL.md.
 # Usage: fase6.sh <temporary dir with bin/ and gh/> <dir of the ruby binary>
 # One line per proof; the full capture only on a mismatch. See section 9 of SKILL.md.
@@ -693,6 +694,52 @@ HOOK_MS=$(for i in 1 2 3 4 5 6 7; do ms wt hook pre-tool-use; done | med)
 VERSION_MS=$(for i in 1 2 3 4 5 6 7; do ms wt version; done | med)
 echo "info  mediana di 7: wt hook pre-tool-use (non rimozione) ${HOOK_MS} ms, wt version ${VERSION_MS} ms"
 expect "l'hook senza rimozione costa meno di wt version" test "$HOOK_MS" -lt "$VERSION_MS"
+
+section "R. I comandi del README sulla gem installata (lotto 6g, ICH-782)"
+# The quick start of README.md in a repository with the default shared paths: wt init, a linked
+# worktree registered by the post-checkout hook, one edit, one synchronization.
+RM="$F/readme"; newrepo "$RM"; mkdir -p "$RM/memory"; echo "# hub" > "$RM/CLAUDE.md"; echo h > "$RM/handoff.md"; echo a > "$RM/memory/a.md"
+check "README: wt init" 0 "Initialized wt in $REAL/f6/readme/.git/unison" "$RM" init
+expect "README: init stampa tre righe" test "$(wc -l < "$V/out")" = 3
+expect "README: init: Shared paths" grep -qxF "Shared paths: CLAUDE.md, handoff.md, memory" "$V/out"
+expect "README: init: post-checkout" grep -qF "Installed the post-checkout hook: $REAL/f6/readme/.git/hooks/post-checkout" "$V/out"
+expect "README: config.yml con i default" grep -qxF "auto_merge_text: true" "$RM/.git/unison/config.yml"
+expect "README: blocco in info/exclude" sh -c "grep -qxF '# BEGIN wt-sync: lines rewritten by wt init' '$RM/.git/info/exclude' && grep -qxF '# END wt-sync' '$RM/.git/info/exclude'"
+( cd "$RM" && wtenv git worktree add -q -b feature "$RM/.claude/worktrees/feature" ) >"$V/out" 2>"$V/err"
+expect "README: git worktree add registra il worktree" grep -qF "[REGISTERED] .claude/worktrees/feature: new pair" "$V/err"
+expect "README: git worktree add lo sincronizza" grep -qF "[OK] .claude/worktrees/feature: synchronization complete" "$V/err"
+echo "nota dal worktree" >> "$RM/.claude/worktrees/feature/CLAUDE.md"
+check "README: wt sync --all" 0 "All replicas hold the same files after 1 pass" "$RM" sync --all
+expect "README: la modifica arriva nell'hub" grep -qF "nota dal worktree" "$RM/CLAUDE.md"
+check "README: wt status" 0 "" "$RM" status
+check "README: wt list" 0 "[REGISTERED] .claude/worktrees/feature: feature" "$RM" list
+check "README: wt doctor" 0 "ok       config: shared paths: CLAUDE.md, handoff.md, memory" "$RM" doctor
+check "README: wt hooks install --local" 0 "SessionStart: added" "$RM" hooks install --local
+
+# A shared path that Git tracks stops wt init with 20 before any write.
+RT="$F/readme-tracked"; newrepo "$RT"; echo "# tracked" > "$RT/CLAUDE.md"
+git -C "$RT" add -f CLAUDE.md; git -C "$RT" -c user.name=v -c user.email=v@e commit -q -m tracked
+check "README: wt init con un percorso tracciato: 20" 20 "is tracked by Git" "$RT" init
+expect "README: init rifiutata non scrive .git/unison" test ! -e "$RT/.git/unison"
+
+# The conflict flow: wt sync 10, --manual first, --apply, and a conflict of another worktree.
+RW="$RM/.claude/worktrees/feature"
+echo "versione hub" > "$RM/CLAUDE.md"; echo "versione worktree" > "$RW/CLAUDE.md"
+check "README: conflitto, wt sync esce con 10" 10 "[CONFLICT] .claude/worktrees/feature: CLAUDE.md (merge conflict)" "$RM" sync
+check "README: wt conflicts" 0 "[CONFLICT] .claude/worktrees/feature: CLAUDE.md" "$RM" conflicts
+check "README: wt list con il conflitto esce con 0" 0 "conflict" "$RM" list
+check "README: wt resolve --root prima di --manual: 10" 10 "--manual" "$RM" resolve CLAUDE.md --worktree "$RW" --root
+expect "README: --root prima di --manual non scrive l'hub" test "$(cat "$RM/CLAUDE.md")" = "versione hub"
+expect "README: --root prima di --manual non scrive il worktree" test "$(cat "$RW/CLAUDE.md")" = "versione worktree"
+( cd "$RM" && wtenv git worktree add -q --detach "$RM/.claude/worktrees/other" ) >"$V/out" 2>"$V/err"
+check "README: resolve del conflitto di un altro worktree: 20" 20 "name that worktree with --worktree" "$RM/.claude/worktrees/other" resolve CLAUDE.md
+check "README: wt resolve --manual" 0 "manual/hub.md" "$RM" resolve CLAUDE.md --worktree "$RW" --manual
+printf 'hub e worktree\n' > "$F/readme-merged.md"
+check "README: wt resolve --apply" 0 "[RESOLVED]" "$RM" resolve CLAUDE.md --worktree "$RW" --apply "$F/readme-merged.md"
+expect "README: --apply scrive nell'hub" test "$(cat "$RM/CLAUDE.md")" = "hub e worktree"
+expect "README: --apply scrive nel worktree" test "$(cat "$RW/CLAUDE.md")" = "hub e worktree"
+check "README: wt attach --json: 64" 64 "invalid option: --json" "$RM" attach --json
+check "README: wt list --json: 64" 64 "invalid option: --json" "$RM" list --json
 
 section "Z. Ambiente dell'utente intatto"
 expect "~/.unison invariato" test "$(stat -c %Y "$HOME/.unison" 2>/dev/null || echo none)" = "$UNISON_BEFORE"
