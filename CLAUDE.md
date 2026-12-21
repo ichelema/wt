@@ -213,7 +213,12 @@ script `git bumpversion` (`scripts/bin/git-bumpversion.mjs` di Trinity, collegat
 - Scrivi solo fatti durevoli e controllati sul codice o con una prova.
 - Aggiorna il file del tema e non creare duplicati. Per un tema nuovo crea un file e aggiungi la
   sua riga all'indice.
-- Quando un fatto cambia, correggi la riga: la storia resta in git.
+- Quando un fatto cambia, correggi la riga. Quando un fatto non vale più o non serve più (workaround
+  tolto, bug corretto, scelta sostituita, misura superata), rimuovi la riga: la storia resta in git.
+- Se un controllo sul codice, sui test, su git, su Linear o sulle versioni installate smentisce un
+  fatto di `memory/`, correggi o rimuovi il fatto nello stesso lavoro.
+- Prima di scrivere un fatto cerca lo stesso tema negli altri file di `memory/`: correggi o rimuovi
+  le righe che il fatto nuovo smentisce.
 - Le decisioni dell'utente vanno in [memory/decisioni.md](memory/decisioni.md), con la data e il
   motivo. Se una decisione cambia un requisito, aggiorna anche `WT_PLAN.md`.
 - I fatti provati su Unison, Git e gli hook di Claude Code stanno nella sezione 14 di `WT_PLAN.md`:
