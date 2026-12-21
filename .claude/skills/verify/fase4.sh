@@ -132,7 +132,7 @@ hgit "branch che traccia memory/t.md: git 0, attach 20" 0 "'wt attach' exited wi
 expect "il worktree esiste in git worktree list" bash -c "git -C '$R' worktree list | grep -qF '$REAL/f4/repo/.claude/worktrees/trk'"
 expect "nessun marcatore nel worktree rifiutato" test -z "$(marker "$R" trk)"
 git -C "$R" worktree remove --force "$W/trk"
-WTPATH="$NOWT" hgit "wt fuori dal PATH: git 0 con il comando d'installazione" 0 "gem install wt-sync" "$R" worktree add -q --detach "$W/nowt"
+WTPATH="$NOWT" hgit "wt fuori dal PATH: git 0 con il comando d'installazione" 0 "the wt-sync gem from the source folder of wt" "$R" worktree add -q --detach "$W/nowt"
 expect "wt fuori dal PATH: nessuna coppia" test -z "$(marker "$R" nowt)"
 sed -i 's/^lock_timeout_seconds: .*//' "$R/.git/unison/config.yml"; echo "lock_timeout_seconds: 1" >> "$R/.git/unison/config.yml"
 flock "$R/.git/unison/sync.lock" sleep 6 & LOCKER=$!

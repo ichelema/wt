@@ -91,6 +91,10 @@ All notable changes to wt are listed here. The format follows
 
 ### Fixed
 
+- When `wt` is not in the `PATH`, `wt doctor` and the Git `post-checkout` hook no longer tell to run
+  `gem install wt-sync`: the gem is not published, so that command would look for it on
+  RubyGems.org. They now point to the source folder of wt and its README. Run `wt init` again to
+  update the hook (ICH-782).
 - A shared symbolic link whose target changed in a different way on each side (or that both sides
   added with different targets) is a conflict: `wt sync` exits with 10 and records the entry, with
   the SHA-256 digest of the target of each side, instead of exiting with 20 without an entry.

@@ -43,7 +43,7 @@ module Wt
       [ ! -e "$git_dir/wt-pair-id" ] || exit 0
       [ -f "$common_dir/unison/config.yml" ] || exit 0
       if ! command -v wt >/dev/null 2>&1; then
-        echo "wt: post-checkout: wt is not in the PATH: install it with 'gem install wt-sync'; the new worktree gets the shared files at the next 'wt sync --all'" >&2
+        echo "wt: post-checkout: wt is not in the PATH: install the wt-sync gem from the source folder of wt (see its README.md); the new worktree gets the shared files at the next 'wt sync --all'" >&2
         exit 0
       fi
       wt attach </dev/null >&2

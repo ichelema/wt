@@ -122,7 +122,8 @@ module Wt
       path = ENV.fetch("PATH", "").split(File::PATH_SEPARATOR, -1).map { File.join(it.empty? ? "." : it, "wt") }
         .find { File.file?(it) && File.executable?(it) }
       unless path
-        return add("wt", "warning", "wt is not in the PATH: the hooks of Claude Code cannot run it; install it with 'gem install wt-sync'")
+        return add("wt", "warning", "wt is not in the PATH: the hooks of Claude Code cannot run it; install the " \
+                                    "wt-sync gem from the source folder of wt (see its README.md)")
       end
 
       result = @runner.run(path, "version", "--json")
