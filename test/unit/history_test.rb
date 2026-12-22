@@ -85,6 +85,21 @@ class HistoryTest < Minitest::Test
     end
   end
 
+  # JSON text with a byte, or with an escape, that is not UTF-8: JSON.parse takes both, and the check
+  # of the time raises (finding #2 of the review of PR #20).
+  def test_a_value_that_is_not_utf8_is_not_a_valid_entry
+    good, last = lines(2)
+    ["\xFF".b, "\\ud800"].each do |bytes|
+      File.binwrite(@path, good.b.sub("2026-", "#{bytes}026-".b) + last)
+
+      entries, errors = @history.read
+
+      assert_equal [[2], ["#{@path}:1: not a valid entry; the next entry that wt writes removes it"]], [entries.map(&:changes), errors]
+      assert_nil @history.add(entry(3))
+      assert_equal [[2, 3], []], [changes, @history.read.last]
+    end
+  end
+
   # A wt killed while it wrote: also a line whole but for its end would join the next one.
   def test_a_cut_last_line_does_not_spoil_the_next_entry
     good, last = lines(2)

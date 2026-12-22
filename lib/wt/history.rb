@@ -110,7 +110,8 @@ module Wt
         code: data["code"], registered: data["registered"], changes: data["changes"], merged: data["merged"].map { Pairs.decode(it) },
         conflicts: data["conflicts"].map { [Pairs.decode(it["path"]), it["reason"], it["id"]] },
         errors: data["errors"].map { [it["path"] && Pairs.decode(it["path"]), it["reason"]] })
-    rescue JSON::ParserError
+    rescue JSON::ParserError, ArgumentError
+      # ArgumentError: a time that is not valid UTF-8, which JSON.parse lets through.
       nil
     end
 
