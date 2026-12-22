@@ -46,6 +46,15 @@ class RunnerTest < Minitest::Test
     assert_equal 20, error.exit_code
   end
 
+  def test_a_program_that_cannot_start
+    Dir.mktmpdir("wt-runner") do |dir|
+      program = File.join(dir, "program").tap { File.write(it, "") }
+      error = assert_raises(Wt::Error) { @runner.run(program) { it.write("input") } }
+
+      assert_equal "cannot run #{program}: Permission denied - #{program}", error.message
+    end
+  end
+
   def test_chdir_sets_the_working_directory_of_the_program
     Dir.mktmpdir("wt-runner") do |dir|
       assert_equal "#{File.realpath(dir)}\n", @runner.run("pwd", chdir: dir).stdout
