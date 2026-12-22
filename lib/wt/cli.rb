@@ -173,6 +173,14 @@ module Wt
       "does not block the command, so 'git worktree remove' runs without a synchronization; Claude",
       "Code may write the same file at the same time, and one of the two changes is lost."].freeze
 
+    # What `wt help <command>` says after the options.
+    NOTES = {
+      "sync" => SIMULATION_NOTE, "status" => SIMULATION_NOTE, "attach" => ATTACH_NOTE, "remove" => REMOVE_NOTE, "list" => LIST_NOTE, "log" => LOG_NOTE,
+      "compact" => COMPACT_NOTE, "config" => CONFIG_NOTE, "tracked" => TRACKED_NOTE, "track" => TRACK_NOTE,
+      "untrack" => UNTRACK_NOTE, "conflicts" => CONFLICTS_NOTE, "diff" => DIFF_NOTE, "resolve" => RESOLVE_NOTE,
+      "hooks" => HOOKS_NOTE
+    }.freeze
+
     MAIN_USAGE = "wt <command> [options]"
 
     def self.run(argv, stdout: $stdout, stderr: $stderr)
@@ -446,62 +454,7 @@ module Wt
         p.on("--local", "Write .claude/settings.local.json of the main worktree") { options[:local] = true } if command&.name == "hooks"
         p.on("--json", JSON_HELP[command.name]) { options[:json] = true } if JSON_HELP.key?(command&.name)
         p.on("-h", "--help", "Show this help") { options[:help] = true }
-        if %w[sync status].include?(command&.name)
-          p.separator ""
-          SIMULATION_NOTE.each { p.separator(it) }
-        end
-        if command&.name == "attach"
-          p.separator ""
-          ATTACH_NOTE.each { p.separator(it) }
-        end
-        if command&.name == "remove"
-          p.separator ""
-          REMOVE_NOTE.each { p.separator(it) }
-        end
-        if command&.name == "list"
-          p.separator ""
-          LIST_NOTE.each { p.separator(it) }
-        end
-        if command&.name == "log"
-          p.separator ""
-          LOG_NOTE.each { p.separator(it) }
-        end
-        if command&.name == "compact"
-          p.separator ""
-          COMPACT_NOTE.each { p.separator(it) }
-        end
-        if command&.name == "config"
-          p.separator ""
-          CONFIG_NOTE.each { p.separator(it) }
-        end
-        if command&.name == "tracked"
-          p.separator ""
-          TRACKED_NOTE.each { p.separator(it) }
-        end
-        if command&.name == "track"
-          p.separator ""
-          TRACK_NOTE.each { p.separator(it) }
-        end
-        if command&.name == "untrack"
-          p.separator ""
-          UNTRACK_NOTE.each { p.separator(it) }
-        end
-        if command&.name == "conflicts"
-          p.separator ""
-          CONFLICTS_NOTE.each { p.separator(it) }
-        end
-        if command&.name == "diff"
-          p.separator ""
-          DIFF_NOTE.each { p.separator(it) }
-        end
-        if command&.name == "resolve"
-          p.separator ""
-          RESOLVE_NOTE.each { p.separator(it) }
-        end
-        if command&.name == "hooks"
-          p.separator ""
-          HOOKS_NOTE.each { p.separator(it) }
-        end
+        ["", *NOTES[command.name]].each { p.separator(it) } if NOTES.key?(command&.name)
         # OptionParser adds its own --help, --version and completion switches, which call exit.
         p.base.long.clear
       end
