@@ -45,14 +45,12 @@ module Wt
     def save(paths, worktree: nil)
       create unless File.exist?(dir)
       remove_locks
-      saved = tree
-      changed, present = changes(paths, saved)
-      deleted = saved.keys.select { |path| !present.include?(path) && paths.any? { inside?(path, it) } }
-      commit(dir, worktree, deleted, changed) if deleted.any? || changed.any?
+      changed, deleted = changes(paths)
+      commit(dir, changed:, deleted:, worktree:) if changed.any? || deleted.any?
       nil
     rescue => e
       # Any error, as in History#add: the files are, or will be, synchronized all the same.
-      "cannot save the shared files in #{dir}: #{text(e.message)}"
+      "cannot save the shared files in #{dir}: #{ConflictRegistry.text(e.message)}"
     end
 
     # The versions of the file at +path+, or of the files of a directory, from the oldest.
@@ -102,10 +100,10 @@ module Wt
       @repository.runner.run("git", *CONFIG, *args, chdir: "/", env:, input:)
     end
 
-    # A new path in <state>/tmp, which every command under the lock empties: no simulation, which
-    # keeps its copies there, runs at the same time.
+    # A new path in the directory that every command under the lock empties (Pairs#remove_copies): no
+    # simulation, which keeps its copies there, runs at the same time.
     def temporary
-      parent = File.join(@repository.state_dir, "tmp")
+      parent = Pairs.new(@repository).copies_dir
       FileUtils.mkdir_p(parent, mode: 0o700)
       File.join(parent, "history-#{SecureRandom.hex(8)}")
     end
@@ -118,7 +116,7 @@ module Wt
       result = git(building, "init", "--quiet", "--bare", "--template=", "--object-format=sha1", "--initial-branch=main", building)
       raise Error, result.failure("git init failed") unless result.success?
 
-      commit(building, nil, [], {}, first: true)
+      commit(building, first: true)
       File.rename(building, dir)
     ensure
       FileUtils.rm_rf(File.dirname(building)) if building
@@ -128,9 +126,9 @@ module Wt
     # version that it was saving is lost, and the hub still holds it.
     def remove_locks = LOCKS.each { FileUtils.rm_f(File.join(dir, it)) }
 
-    # The files of the last version: {path as bytes => [mode, SHA-1 of the blob]}.
-    def tree
-      result = git(dir, "ls-tree", "-r", "-z", REF)
+    # The files of the last version under +paths+, or all of them: {path as bytes => [mode, SHA-1 of the blob]}.
+    def tree(paths = [])
+      result = git(dir, "--literal-pathspecs", "ls-tree", "-r", "-z", REF, "--", *paths)
       raise Error, result.failure("cannot read the last version in #{dir}") unless result.success?
 
       result.stdout.b.split("\0").to_h do |line|
@@ -139,11 +137,11 @@ module Wt
       end
     end
 
-    # The files of the hub that are not in +saved+ as they are, {path => [mode, content]}, and the
-    # paths of all of them. One file at a time: only the ones that changed stay in memory.
-    def changes(paths, saved)
+    # The files of the hub that are not in the last version as they are, {path => [mode, content]}, and
+    # the paths that the hub no longer has. One file at a time: only the changed ones stay in memory.
+    def changes(paths)
+      saved = tree(paths)
       changed = {}
-      present = Set.new
       Manifest.names(@repository.main_worktree, paths).each do |path, (type, target)|
         mode, content = case type
         when "link" then ["120000", target]
@@ -151,10 +149,10 @@ module Wt
         end
         next unless content
 
-        present << path
-        changed[path] = [mode, content] unless saved[path] == [mode, Digest::SHA1.hexdigest("blob #{content.bytesize}\0".b + content)]
+        blob = Digest::SHA1.hexdigest("blob #{content.bytesize}\0".b + content)
+        changed[path] = [mode, content] unless saved.delete(path) == [mode, blob]
       end
-      [changed, present]
+      [changed, saved.keys]
     end
 
     # The mode and the bytes of a file of the hub, or nil when it is no longer there. An agent may put
@@ -170,7 +168,7 @@ module Wt
 
     # One commit after the last one. The deletions come first: a file that is now a directory would
     # take the new files with it. "feature done" refuses a stream that wt did not finish.
-    def commit(dir, worktree, deleted, changed, first: false)
+    def commit(dir, changed: {}, deleted: [], worktree: nil, first: false)
       message = JSON.generate("version" => 1, "worktree" => worktree && Pairs.encode(worktree))
       stream = ["feature done\ncommit #{REF}\ncommitter wt <wt@localhost> #{Time.now.to_i} +0000\ndata #{message.bytesize}\n#{message}\n".b]
       stream << "from #{REF}^0\n" unless first
@@ -212,15 +210,10 @@ module Wt
       lines.shift unless mark.empty?
       body = "#{mark}#{hunks}".b
       body = "\nnot a text file: its content is not shown".b if binary || !MergeHelper.text?(body)
-      text("#{lines.join("\n")}#{body}\n")
+      ConflictRegistry.text("#{lines.join("\n")}#{body}\n")
     end
 
     # The space on the disk, as du counts it: most versions are files smaller than a block.
     def size = Dir.glob("**/*", File::FNM_DOTMATCH, base: dir).sum { File.lstat(File.join(dir, it)).blocks * 512 }
-
-    # Whether +path+ is +top+ or below it, compared as bytes.
-    def inside?(path, top) = path == top.b || path.start_with?("#{top.b}/")
-
-    def text(bytes) = bytes.dup.force_encoding(Encoding::UTF_8)
   end
 end
