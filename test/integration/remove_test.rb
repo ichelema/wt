@@ -677,6 +677,8 @@ class RemoveTest < Minitest::Test
   def test_an_unregistered_worktree_with_files_of_its_own_is_not_removed
     write_file(@main, "memory/a.md", "a\n")
     write_file(@tree, "memory/a.md", "a, mine\n")
+    # The first refusal saves the hub (ICH-809), then nothing changes any more.
+    assert_equal 10, remove(@tree).first
     before = untouched
 
     code, out, err = remove(@tree)

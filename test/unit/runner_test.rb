@@ -46,6 +46,15 @@ class RunnerTest < Minitest::Test
     assert_equal 20, error.exit_code
   end
 
+  def test_a_program_that_cannot_start
+    Dir.mktmpdir("wt-runner") do |dir|
+      program = File.join(dir, "program").tap { File.write(it, "") }
+      error = assert_raises(Wt::Error) { @runner.run(program) { it.write("input") } }
+
+      assert_equal "cannot run #{program}: Permission denied - #{program}", error.message
+    end
+  end
+
   def test_chdir_sets_the_working_directory_of_the_program
     Dir.mktmpdir("wt-runner") do |dir|
       assert_equal "#{File.realpath(dir)}\n", @runner.run("pwd", chdir: dir).stdout
@@ -63,6 +72,45 @@ class RunnerTest < Minitest::Test
 
     assert_equal "a b", result.stdout
     assert_nil ENV.fetch("WT_RUNNER_TEST", nil)
+  end
+
+  # More than a pipe holds, in both directions at once, as bytes.
+  def test_input_reaches_the_program_as_it_is
+    input = "\xFF\r\n\0".b * 100_000
+
+    assert_equal input, @runner.run("cat") { it.write(input) }.stdout.b
+    assert_equal "", @runner.run("cat").stdout
+  end
+
+  # A program that does not read its input: its status and its stderr, and not a broken pipe.
+  def test_a_program_that_stops_before_the_end_of_the_input
+    result = @runner.run("sh", "-c", "echo no >&2; exit 3") { it.write("x" * 1_000_000) }
+
+    assert_equal ["no\n", 3], [result.stderr, result.status]
+  end
+
+  # An error of the block that writes the input comes out alone, after the end of the program, and as it
+  # is: the program ran, and a file that the block does not find is not a missing program.
+  def test_an_error_while_the_input_is_written
+    out, err = capture_subprocess_io do
+      [ArgumentError, Errno::ENOSPC, Errno::ENOENT].each do |error|
+        raised = assert_raises(error) { @runner.run("cat", chdir: "/") { raise error, "no" } }
+
+        assert_equal error.new("no").message, raised.message
+      end
+    end
+
+    assert_equal ["", ""], [out, err]
+  end
+
+  # The user pressed Ctrl-C while the input was written: an error of the block does not hide it.
+  def test_a_signal_comes_out_before_an_error_of_the_input
+    assert_raises(Interrupt) do
+      @runner.run("cat") do
+        Process.kill(:INT, Process.pid)
+        raise Errno::ENOSPC
+      end
+    end
   end
 
   def test_a_program_killed_by_a_signal_has_no_exit_status

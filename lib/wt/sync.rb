@@ -21,10 +21,12 @@ module Wt
     # +conflicts+ and +errors+ hold [path, reason]; an error of the whole pair has a nil path.
     # +pending+ holds [path, change] with change "create", "update" or "delete". +registered+ says
     # that this run created the pair; +would_register+ that a simulation found a worktree to register.
-    # +merged+ holds the paths of the clean merges and +changes+ the number of items that Unison
-    # transferred, for the history (History::Entry).
-    PairReport = Data.define(:worktree, :id, :registered, :would_register, :conflicts, :errors, :pending, :merged, :changes) do
-      def initialize(merged: [], changes: 0, **) = super
+    # +merged+ holds the paths of the clean merges, +changes+ the number of items that Unison
+    # transferred, +files+ and +resolved+ the names of History::Entry, all for the history. +ran+ says
+    # that Unison ran, and may have changed the replicas.
+    PairReport = Data.define(:worktree, :id, :registered, :would_register, :conflicts, :errors, :pending, :merged, :changes,
+      :files, :resolved, :ran) do
+      def initialize(merged: [], changes: 0, files: nil, resolved: [], ran: false, **) = super
 
       def outcome
         if errors.any? then "error"
@@ -47,7 +49,7 @@ module Wt
     # +orphans+ the pairs that a simulation found without a worktree, which the next wt sync deletes.
     # +leftovers+ holds the Leftovers::Leftover of an interrupted merge that the command moved out of
     # the replicas, or that a simulation found there. +warnings+ says what went wrong without an effect
-    # on the synchronization or on its code: a history that wt cannot write.
+    # on the synchronization or on its code: a history, or a version, that wt cannot write.
     Report = Data.define(:main, :all, :dry_run, :pairs, :unregistered, :skipped, :passes, :converged, :code, :message,
       :deleted, :orphans, :leftovers, :warnings) do
       def initialize(warnings: [], **) = super
@@ -319,10 +321,22 @@ module Wt
     # Returns the manifests of the replicas by root, and the message of every linked worktree that
     # wt could not read or cannot synchronize: with +isolate+ that is an error of its pair alone,
     # the hub is always everybody's. After the checks, and before D14 compares the worktrees with
-    # the hub, the leftovers of an interrupted merge leave the hub (WT_PLAN.md, section 7).
+    # the hub, the leftovers of an interrupted merge leave the hub (WT_PLAN.md, section 7). Then wt
+    # saves the changes made in the hub since the last version, before a worktree brings its own
+    # (decision of the user of 2026-12-22).
     def check(replicas, isolate: false)
       manifests, unreadable = checked(replicas, isolate)
-      [hub_leftovers(manifests), unreadable]
+      manifests = hub_leftovers(manifests)
+      save_version
+      [manifests, unreadable]
+    end
+
+    # Saves the hub as it is now, with +worktree+ as the origin of the changes; a simulation saves nothing.
+    def save_version(worktree = nil)
+      return if @dry_run
+
+      warning = Versions.new(@repository).save(paths, worktree:)
+      @warnings |= [warning] if warning
     end
 
     def checked(replicas, isolate)
@@ -414,7 +428,8 @@ module Wt
       result = {outcome: report.outcome, code: report.code, conflicts: report.conflicts, errors: report.errors}
       if report.registered || report.changes.positive? || report.merged.any? || news?(pair, report)
         warning = History.new(@repository).add(History::Entry.new(time: Pairs.now, pair: pair.id, worktree: pair.worktree,
-          registered: report.registered, changes: report.changes, merged: report.merged, **result))
+          registered: report.registered, changes: report.changes, merged: report.merged, files: report.files,
+          resolved: report.resolved, **result))
         @warnings |= [warning] if warning
       end
       @pairs.record(pair, **result)
@@ -500,7 +515,7 @@ module Wt
     # as for a refusal (decision of the user of 2026-12-13).
     def sync_pair(pair, registered)
       # Filled run after run: an error after a merge does not take the merge out of the history.
-      done = {merged: [], changes: 0}
+      done = {merged: [], changes: 0, files: {}, resolved: [], ran: false}
       report = begin
         raise @helper_running if @helper_running
 
@@ -510,6 +525,9 @@ module Wt
         PairReport.new(worktree: pair.worktree, id: pair.id, registered:, would_register: false, conflicts: [],
           pending: [], errors: [[nil, e.message]], **done)
       end
+      # Without a summary of Unison the number of changes says nothing: after an error the hub may hold them.
+      # A pair that failed before Unison brought nothing.
+      save_version(pair.worktree) if report.ran && (report.changes.positive? || report.errors.any?)
       save(pair, report)
       report
     end
@@ -551,7 +569,7 @@ module Wt
       errors << [nil, problem] if problem
       # Skipped and failed paths come in two lists: the report keeps the order of the paths.
       conflicts.sort_by! { it.first.b }
-      ids = conflict_ids(pair, result, conflicts, errors, records)
+      ids = conflict_ids(pair, result, conflicts, errors, records, done)
       conflicts = conflicts.zip(ids).map { |(path, reason), id| [path, reason, id] }
       PairReport.new(worktree: pair.worktree, id: pair.id, registered:, would_register: false, conflicts:, errors:, pending:,
         **done)
@@ -561,21 +579,39 @@ module Wt
 
     # One run of Unison for +pair+, run again without confirmbigdel when it stopped only on shared
     # files that one side deleted. Returns the result and the records of the merge helper by path, and
-    # adds to +done+ the clean merges and the number of items that Unison transferred.
+    # adds to +done+ that Unison ran, the clean merges, the number of items that it transferred and their names.
     # The merge runs only when wt writes and auto_merge_text is true; a pair whose directory is gone
     # gets no run: Pairs#synchronize reports the recovery.
     def unison(pair, runs, done)
       leftovers(pair)
+      before = states(pair) unless @dry_run
       run = MergeRun.open(pair.dir).tap { runs << it } if !@dry_run && @config.auto_merge_text && File.directory?(pair.dir)
       merge = run&.dir
-      result = @pairs.synchronize(pair, paths:, simulate: @dry_run, merge:)
+      result = @pairs.synchronize(pair, paths:, simulate: @dry_run, merge:) { done[:ran] = true }
       if emptied_files_only?(pair, result)
         result = @pairs.synchronize(pair, paths:, simulate: @dry_run, confirmbigdel: false, merge:)
       end
       records = run ? run.records : {}
       done[:changes] += result.transferred
+      name_files(pair, before, done) if result.transferred.positive?
       done[:merged] |= records.each_value.reject(&:conflict?).map(&:path)
       [result, records]
+    end
+
+    # The entries of the hub and of the worktree of +pair+, or nil when wt cannot read them: the
+    # names of the files are for the history only, and never stop a synchronization.
+    def states(pair)
+      [main, pair.worktree].map { Manifest.states(it, paths) }
+    rescue Error
+      nil
+    end
+
+    # Adds to +done+ the names of the files that a run of Unison changed since +before+: Unison only
+    # counts them, and a new directory is one item (section 14, E61). After a merge a second run may
+    # change the permissions of the same file: the first change counts.
+    def name_files(pair, before, done)
+      after = states(pair) if before
+      done[:files] = (Manifest.changes(before, after).merge(done[:files]) if after && done[:files])
     end
 
     # A simulation runs without the merge helper: a regular file changed on both sides is a merge
@@ -593,12 +629,13 @@ module Wt
     # (decisions of the user of 2026-12-14), with the copies of the base and of the candidate that
     # the merge helper left in +records+. A simulation, or a run that stopped or that wt cannot
     # read, shows the ids of the open entries and writes nothing. A failed write is an error of the pair.
-    def conflict_ids(pair, result, conflicts, errors, records)
+    # The entries that it closed are the resolved files of +done+.
+    def conflict_ids(pair, result, conflicts, errors, records, done)
       registry = (@registry ||= ConflictRegistry.new(@repository))
       trusted = !@dry_run && result.finished? && errors.none? { |path, _| path.nil? }
       return registry.open_ids(pair.id, conflicts) unless trusted
 
-      ids, failures = registry.update(pair, conflicts:, errors:, paths:, records:)
+      ids, failures, done[:resolved] = registry.update(pair, conflicts:, errors:, paths:, records:)
       errors.concat(failures)
       ids
     rescue Error, SystemCallError => e

@@ -19,7 +19,8 @@ module Wt
       Command.new("attach", "[<path>]", "Register a linked worktree and synchronize it with the main worktree"),
       Command.new("remove", "<path> [--json] [--quiet]", "Synchronize a linked worktree, then remove it with Git"),
       Command.new("list", "", "List the worktrees, whether they are registered and their last results"),
-      Command.new("log", "", "Show the history of the synchronizations, with their merges, conflicts and errors"),
+      Command.new("log", "[<file>]", "Show the history of the synchronizations, or the saved versions of a shared file"),
+      Command.new("compact", "[--clear]", "Reduce the space of the saved versions of the shared files"),
       Command.new("conflicts", "[--all] [--worktree <path>] [--json]", "List the open conflicts with their id, worktree and file"),
       Command.new("diff", "<file> [--worktree <path>]", "Show what the main worktree and a linked worktree changed in a conflict"),
       Command.new("resolve", "<file> [--worktree <path>] [--manual | --apply <merged-file> | --root | --local] [--json]",
@@ -59,17 +60,37 @@ module Wt
       "with 0 also when the last synchronization of a pair ended with a conflict or an error. 'wt status'",
       "tells whether a worktree that is not registered needs 'wt attach'."].freeze
 
-    # `wt log` (WT_PLAN.md, section 3; decisions of the user of 2026-12-22).
+    # `wt log` and `wt compact` (WT_PLAN.md, section 3; decisions of the user of 2026-12-22).
     LOG_NOTE = ["wt log shows the synchronizations of every worktree, also of the removed ones, from the oldest;",
       "the times are UTC. A synchronization is there only when it brought news: a file copied, deleted or",
       "merged, a new pair, or a result that is not the last one of the pair. So a conflict that stays",
       "open is there once, and a synchronization with nothing to do is not there. The number of changes",
-      "is the one of Unison: a new directory is one change, with all its files. The history keeps the",
-      "last #{History::LIMIT} entries. wt log reads .git/unison/state/history.jsonl and takes no lock. It exits",
-      "with 0 also when an entry is a conflict or an error.",
+      "is the one of Unison: a new directory is one change, with all its files, which have a line each. The",
+      "history keeps the last #{History::LIMIT} entries. wt log reads .git/unison/state/history.jsonl and takes no",
+      "lock. It exits with 0 also when an entry is a conflict or an error.",
       "",
-      "Known limit: a synchronization interrupted by a signal, for example with Ctrl-C, may have copied or",
-      "merged files without an entry."].freeze
+      "With <file>, wt log shows every saved version of a shared file, or of the files of a directory, from",
+      "the oldest: when wt saved it, the worktree that brought the change, and the difference from the version",
+      "before. <file> is the path that 'wt sync' prints, relative to the root of the worktree. wt saves the",
+      "shared files of the main worktree in .git/unison/history.git at every synchronization: first the",
+      "changes made there, then the ones that each linked worktree brings. A synchronization that changes",
+      "nothing saves nothing. 'wt compact' reduces the space.",
+      "",
+      "Known limits: a synchronization interrupted by a signal, for example with Ctrl-C, may have copied or",
+      "merged files without an entry; the entry of one that Unison did not finish may not name every file;",
+      "a change made in the main worktree during a synchronization may have a linked worktree as its",
+      "origin, and one that a linked worktree brought in a synchronization interrupted by a signal the main",
+      "worktree; of the permissions only the executable bit is saved, and an empty directory is not."].freeze
+
+    COMPACT_NOTE = ["wt saves the shared files in .git/unison/history.git at every synchronization that finds a change;",
+      "'wt log <file>' shows the versions. wt compact packs them, without losing any, and prints the space",
+      "before and after. wt never compacts by itself. It takes the lock, and exits with 11 when another wt",
+      "holds it.",
+      "",
+      "--clear deletes every saved version, for example to forget a text that must not stay there, or to start",
+      "again from a damaged history.git; the next synchronization saves the files as they are. The entries of",
+      "'wt log' stay. Copies of the text may also be in the backups of Unison (.git/unison/pairs), in the",
+      "conflicts (.git/unison/conflicts) and in .git/unison/state: --clear does not delete them."].freeze
 
     # The registry of the conflicts (WT_PLAN.md, section 5).
     CONFLICTS_NOTE = ["In a linked worktree wt conflicts lists the open conflicts of its pair; in the main worktree,",
@@ -255,8 +276,14 @@ module Wt
     end
 
     def run_log(args, options)
+      raise UsageError, "unexpected argument '#{args[1]}'" if args.size > 1
+
+      print_report(LogReport, options) { Log.new(args.first).run }
+    end
+
+    def run_compact(args, options)
       no_arguments!(args)
-      print_report(LogReport, options) { Log.new.run }
+      print_report(CompactReport, options) { Compact.new(clear: options.fetch(:clear, false)).run }
     end
 
     def run_hooks(args, options)
@@ -345,6 +372,7 @@ module Wt
         if %w[sync status remove].include?(command&.name)
           p.on("--quiet", "Show only conflicts and errors") { options[:quiet] = true }
         end
+        p.on("--clear", "Delete every saved version") { options[:clear] = true } if command&.name == "compact"
         p.on("--local", "Write .claude/settings.local.json of the main worktree") { options[:local] = true } if command&.name == "hooks"
         p.on("--json", JSON_HELP[command.name]) { options[:json] = true } if JSON_HELP.key?(command&.name)
         p.on("-h", "--help", "Show this help") { options[:help] = true }
@@ -367,6 +395,10 @@ module Wt
         if command&.name == "log"
           p.separator ""
           LOG_NOTE.each { p.separator(it) }
+        end
+        if command&.name == "compact"
+          p.separator ""
+          COMPACT_NOTE.each { p.separator(it) }
         end
         if command&.name == "conflicts"
           p.separator ""

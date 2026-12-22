@@ -191,7 +191,8 @@ Every command accepts `-h` and `--help`.
 | `wt attach` | `[<path>]` | Register a linked worktree (the current one without `<path>`) and synchronize it with the main worktree. |
 | `wt remove` | `<path>`, `--json`, `--quiet` | Synchronize a linked worktree, check it against the main worktree, then remove it with `git worktree remove` and delete its pair. |
 | `wt list` | none | List the worktrees, whether they are registered and their last results. |
-| `wt log` | none | Show the history of the synchronizations, with their merges, conflicts and errors. |
+| `wt log` | `[<file>]` | Show the history of the synchronizations, or the saved versions of a shared file. |
+| `wt compact` | `--clear` | Reduce the space of the saved versions, or delete them all. |
 | `wt conflicts` | `--all`, `--worktree <path>`, `--json` | List the open conflicts with their id, worktree and file. |
 | `wt diff` | `<file>`, `--worktree <path>` | Show what the main worktree and a linked worktree changed in a conflict. |
 | `wt resolve` | `<file>`, `--worktree <path>`, `--manual`, `--apply <merged-file>`, `--root`, `--local`, `--json` | Show a conflict, prepare its versions or write one version in both replicas. |
@@ -199,14 +200,17 @@ Every command accepts `-h` and `--help`.
 | `wt help` | `[command]` | Show help for wt or for a command. |
 | `wt version` | `[--json]` | Show the version of wt. |
 
-- `wt attach`, `wt list`, `wt log` and `wt diff` have no `--json` or `--quiet`.
+- `wt attach`, `wt list`, `wt log`, `wt compact` and `wt diff` have no `--json` or `--quiet`.
 - `wt list`, `wt log` and `wt conflicts` exit with 0 also when conflicts are open.
 - `wt log` shows the last 1000 entries of every worktree, also of the removed ones, from the oldest.
   A synchronization leaves an entry only when it brought news: a change in a replica, a new pair, or
-  a result (conflicts and errors included) that is not the last one of the pair. A new directory is
-  one change, with all its files. When wt cannot write the history, the synchronization keeps its
-  exit code and prints a `[WARNING]` line. A synchronization interrupted by a signal may have copied
-  or merged files without an entry.
+  a result (conflicts and errors included) that is not the last one of the pair. Below the entry there
+  is one line for each file that changed (`created`, `updated`, `deleted` or `merged`) and for each
+  conflict that closed (`resolved`). A new directory is one change, with all its files. When wt cannot
+  write the history, the synchronization keeps its exit code and prints a `[WARNING]` line. A
+  synchronization interrupted by a signal may have copied or merged files without an entry, and the
+  entry of one that Unison did not finish may not name every file.
+- `wt log <file>` shows the saved versions of a shared file (see [Saved versions](#saved-versions)).
 - `wt merge-helper` and `wt hook <event>` are internal commands: they are not public and `wt help`
   does not list them.
 - `wt sync --all` synchronizes every pair, pass after pass, until they converge; `wt sync
@@ -216,13 +220,53 @@ Every command accepts `-h` and `--help`.
   conflict, and nothing is deleted. A worktree whose shared files already match the main worktree
   is registered by `wt sync --all` too.
 
+## Saved versions
+
+The shared files are not in the Git repository of the project, so wt keeps their versions in a
+private one, `.git/unison/history.git`. Every synchronization saves the shared files of the main
+worktree when they changed: first the changes made there, then the ones that each linked worktree
+brings. It works without linked worktrees too. `wt sync --dry-run` and `wt status` save nothing.
+
+```sh
+wt log handoff.md
+```
+
+```text
+[SAVED] <time> main worktree
+new file mode 100644
+--- /dev/null
++++ b/handoff.md
+@@ -0,0 +1 @@
++Next step: the tests
+[SAVED] <time> .claude/worktrees/feature
+--- a/handoff.md
++++ b/handoff.md
+@@ -1 +1 @@
+-Next step: the tests
++Next step: the release
+```
+
+- The versions go from the oldest to the newest, also after their worktree is gone. `<file>` is the
+  path that `wt sync` prints, relative to the root of the worktree; a directory shows the versions of
+  its files. A file without versions prints `No saved versions of <file>` and exits with 0.
+- The bytes are saved as they are, whatever the Git configuration and the `.gitattributes` say. A
+  change in a file that is not text gets a line that says so.
+- `wt compact` packs the versions without losing any, and prints the space before and after. wt never
+  does it by itself: 1000 versions of the files of this project take 19 MB, and 0.8 MB after it.
+- `wt compact --clear` deletes every version, for example to forget a password, or to start again
+  when `history.git` is damaged. The entries of `wt log` stay, and so do the copies in the backups of
+  Unison (`.git/unison/pairs/`), in the conflicts (`.git/unison/conflicts/`) and in
+  `.git/unison/state/`.
+- A save that fails prints a `[WARNING]` line and changes neither the synchronization nor its exit
+  code. The hooks of Claude Code do not show warnings.
+
 ## Exit codes
 
 | Code | Meaning |
 |---|---|
 | 0 | Success; for `wt sync --all`, convergence verified. |
 | 10 | A conflict to resolve, or a worktree to attach. |
-| 11 | Lock timeout, a replica changed during the synchronization, or no convergence within `max_passes`. |
+| 11 | Lock timeout (`wt compact` too), a replica changed during the synchronization, or no convergence within `max_passes`. |
 | 20 | I/O, transfer, dependency or state error; invalid configuration or allowlist; a shared path tracked by Git; an interrupted `wt resolve`. |
 | 64 | Invalid command line. |
 | 130 | Interrupted by Ctrl-C (`wt: interrupted`). |
@@ -406,8 +450,13 @@ is `paths` in `config.yml`, in the `unison` directory of the Git common director
 - `wt status` and `wt sync --dry-run` simulate one pair at a time without merge: a real conflict
   can show as `[PENDING] merge` with exit 0, and a conflict between two linked worktrees shows
   only in `wt sync --all`.
-- The shared files are not in Git: wt keeps no history of them beyond its backups and conflict
-  entries in `.git/unison/`, and nothing carries them to another clone.
+- The shared files are not in the Git repository of the project: their saved versions stay in
+  `.git/unison/history.git`, and nothing carries them to another clone.
+- Saved versions: of the permissions only the executable bit is kept, and an empty directory is not
+  saved. A change made in the main worktree while wt synchronizes may have a linked worktree as its
+  origin, and one that a linked worktree brought in a synchronization interrupted by a signal the
+  main worktree. A large file that changes often makes `history.git` grow. A symbolic link named
+  `.gitmodules` inside a shared path stops every save, with a warning: Git refuses it.
 - `config.yml` is edited by hand.
 - A `[MISSING]` conflict entry, the `--manual` copies, kept copies and moved leftovers stay until
   a future `wt prune` (P1).
