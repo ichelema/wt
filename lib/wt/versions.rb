@@ -220,10 +220,17 @@ module Wt
       commit = commit.delete_suffix("\n") if commit.end_with?("\n\n")
       header, patch = commit.split("\n", 2)
       seconds, message = header.delete_prefix("\x01").split(" ", 2)
-      worktree = JSON.parse(message).fetch("worktree")
-      Version.new(time: Pairs.time(Time.at(seconds.to_i)), worktree: worktree && Pairs.decode(worktree),
+      Version.new(time: Pairs.time(Time.at(seconds.to_i)), worktree: origin(message),
         patch: patch.to_s.split(/^(?=diff --git )/n).map { file_patch(it) }.join)
-    rescue JSON::ParserError, KeyError, TypeError
+    end
+
+    # The linked worktree that the +message+ of #commit names, or nil for the main worktree.
+    def origin(message)
+      case JSON.parse(message.to_s, symbolize_names: true)
+      in {version: 1, worktree: nil} then nil
+      in {version: 1, worktree: String => encoded} if Pairs.base64?(encoded) then Pairs.decode(encoded)
+      end
+    rescue JSON::ParserError, NoMatchingPatternError
       raise Error, "#{dir}: a saved version is not one that wt wrote"
     end
 

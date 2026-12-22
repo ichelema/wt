@@ -340,13 +340,21 @@ class VersionsTest < Minitest::Test
     assert_equal names, Dir.glob("objects/??/*", base: history)
   end
 
+  # Any message but the one of wt: no JSON, no object, no worktree, a worktree that is not Base64 text
+  # (finding #6 of the review of PR #21).
   def test_a_commit_that_wt_did_not_write
     write("CLAUDE.md", "a\n")
     save
     tree = git(sandbox, "--git-dir", history, "rev-parse", "refs/heads/main^{tree}").chomp
-    git(sandbox, "--git-dir", history, "update-ref", "refs/heads/main", git(sandbox, "--git-dir", history, "commit-tree", "-m", "hi", tree).chomp)
+    valid = {"version" => 1, "worktree" => ["/w"].pack("m0")}
+    foreign = ["hi", "5", "null", "[]", *[{"version" => 2}, {"worktree" => "%%%"}, {"worktree" => 5}, {"worktree" => ["/w"]}].map { JSON.generate(valid.merge(it)) },
+      JSON.generate(valid.except("worktree"))]
+    [JSON.generate(valid), *foreign].each do |message|
+      git(sandbox, "--git-dir", history, "update-ref", "refs/heads/main", git(sandbox, "--git-dir", history, "commit-tree", "-m", message, tree).chomp)
+      next assert_equal ["/w"], @versions.log("CLAUDE.md").map(&:worktree) unless foreign.include?(message)
 
-    assert_equal "#{history}: a saved version is not one that wt wrote", assert_raises(Wt::Error) { @versions.log("CLAUDE.md") }.message
+      assert_equal "#{history}: a saved version is not one that wt wrote", assert_raises(Wt::Error, message) { @versions.log("CLAUDE.md") }.message
+    end
   end
 
   def test_the_compaction_keeps_every_version
