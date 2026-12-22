@@ -29,6 +29,12 @@ All notable changes to wt are listed here. The format follows
 - `wt compact` packs the saved versions and prints the space before and after; `wt compact --clear`
   deletes them all (ICH-809).
 
+### Fixed
+
+- A path taken out of `paths` and put back no longer deletes files: a file that one replica lost while the
+  path was not shared comes back at the first synchronization, and the changes go on with the common
+  version of before. Until now `wt sync` deleted it in every replica, with exit code 0 (ICH-803).
+
 ## [0.2.0] - 2026-12-21
 
 ### Added

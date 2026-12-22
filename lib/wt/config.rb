@@ -46,6 +46,12 @@ module Wt
       paths.reject { |path| plain.include?(path) && plain.any? { path.start_with?("#{it}/") } }
     end
 
+    # Whether +path+ is one of +paths+ or lies inside one of them.
+    def self.covered?(path, paths) = paths.any? { path == it || path.start_with?("#{it}/") }
+
+    # What both lists cover: of "memory" in one and "memory/sub" in the other, "memory/sub".
+    def self.common(paths, others) = (paths.select { covered?(it, others) } + others.select { covered?(it, paths) }).uniq
+
     # The safe loader accepts only basic types: no aliases, no symbols, no objects. The file is read
     # as UTF-8, or in the encoding of its byte order mark. Binary mode, because Ruby refuses to open
     # a UTF-16 file in text mode; other bytes are a syntax error for the parser.

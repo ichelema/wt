@@ -45,8 +45,17 @@ module Wt
       STATE_DIRS.each { private_dir(File.join(repository.state_dir, it)) }
       created = write_config(repository.config_path, config)
       excludes = Excludes.update(repository.exclude_path, config.paths)
+      keep_bases(repository, config)
       Result.new(state_dir: repository.state_dir, created:, paths: config.paths, hook: Hook.install(repository),
         exclude_file: repository.exclude_path, removed: shown(repository, excludes.removed))
+    end
+
+    # A path taken out of config.yml by hand leaves the pairs here too, also when no synchronization runs
+    # before it comes back (ICH-803). A registry that wt cannot read stops every synchronization already.
+    def keep_bases(repository, config)
+      Pairs.new(repository).keep_bases(config.paths)
+    rescue Error
+      nil
     end
 
     # The lines that left the block whose paths Git no longer ignores: another line of info/exclude,
