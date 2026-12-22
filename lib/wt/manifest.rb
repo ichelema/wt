@@ -19,6 +19,27 @@ module Wt
     # run of Unison can change.
     def self.states(root, paths) = scan(root, paths, digest: true, permissions: true)
 
+    # What a synchronization changed, from the manifests of its two replicas +before+ and +after+ it:
+    # {path => "create", "update" or "delete"}. They are the entries that changed in a replica and that
+    # are now the same in both; a file that an agent changed meanwhile in one replica is not. A
+    # directory is there only when nothing below it is.
+    def self.changes(before, after)
+      hub, worktree = after
+      paths = [*before, *after].flat_map(&:keys).uniq.select do |path|
+        hub[path] == worktree[path] && before.any? { it[path] != hub[path] }
+      end
+      parents = paths.to_set { File.dirname(it) }
+      paths.sort.each_with_object({}) do |path, changes|
+        type, = hub[path] || before.filter_map { it[path] }.first
+        next if type == "directory" && parents.include?(path)
+
+        changes[path] = if hub[path].nil? then "delete"
+        elsif before.any? { it[path].nil? } then "create"
+        else "update"
+        end
+      end
+    end
+
     def self.scan(root, paths, **options)
       entries = {}
       paths.each { add(entries, root.b, it.b, **options) }

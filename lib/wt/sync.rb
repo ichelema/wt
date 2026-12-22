@@ -603,27 +603,12 @@ module Wt
       nil
     end
 
-    # Adds to +done+ the files that a run of Unison changed, as {path => change}: Unison only counts
-    # them, and a new directory is one item (section 14, E61). They are the entries that changed in a
-    # replica since +before+ and that are now the same in both; a file that an agent changed meanwhile
-    # in one replica is not. A directory is there only when nothing below it is.
+    # Adds to +done+ the names of the files that a run of Unison changed since +before+: Unison only
+    # counts them, and a new directory is one item (section 14, E61). After a merge a second run may
+    # change the permissions of the same file: the first change counts.
     def name_files(pair, before, done)
       after = states(pair) if before
-      return done[:files] = nil unless after && done[:files]
-
-      hub, worktree = after
-      names = [*before, *after].flat_map(&:keys).uniq.select do |path|
-        hub[path] == worktree[path] && before.any? { it[path] != hub[path] }
-      end
-      parents = names.to_h { [File.dirname(it), true] }
-      directory = ->(path) { [hub, *before].filter_map { it[path] }.first.first == "directory" }
-      names.reject { directory.call(it) && parents.key?(it) }.sort.each do |path|
-        # After a merge a second run may change the permissions of the same file: the first change counts.
-        done[:files][utf8(path)] ||= if hub[path].nil? then "delete"
-        elsif before.any? { it[path].nil? } then "create"
-        else "update"
-        end
-      end
+      done[:files] = (Manifest.changes(before, after).merge(done[:files]) if after && done[:files])
     end
 
     # A simulation runs without the merge helper: a regular file changed on both sides is a merge
