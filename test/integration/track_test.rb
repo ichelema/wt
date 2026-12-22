@@ -306,6 +306,33 @@ class TrackTest < Minitest::Test
     assert_equal "CLAUDE.md\ndocs\n", run_wt("tracked")
   end
 
+  # wt track must know what is inside, for a Git repository; wt untrack only says less.
+  def test_a_copy_that_wt_cannot_read
+    share_docs
+    write_file(@main, "notes/n.md", "n\n")
+    File.chmod(0, File.join(@main, "notes"))
+
+    assert_match(/\Awt: invalid shared paths:\n  notes: cannot read .*Permission denied/, run_wt("track", "notes", code: 20))
+    File.chmod(0, File.join(@tree, "docs"))
+    out = run_wt("untrack", "docs")
+
+    assert_includes out, "Removed docs"
+    refute_includes out, "Not the same"
+  end
+
+  # The bases of the pairs after config.yml: the next command does it, and the change is done.
+  def test_a_registry_that_wt_cannot_write_at_the_end
+    share_docs
+    patch = "Wt::Pairs.prepend(Module.new { def keep_bases(paths) = paths.include?(\"docs\") ? super : raise(Wt::Error, \"no\") })\n"
+
+    assert_equal 0, wt_with_patch(patch, "untrack", "docs", dir: @main).first
+    File.unlink(File.join(@tree, "docs/a.md"))
+    run_wt("track", "docs")
+    sync
+
+    assert_equal "a\n", File.read(File.join(@tree, "docs/a.md"))
+  end
+
   def test_files_that_wt_may_not_write
     share_docs
     File.chmod(0o444, @exclude)

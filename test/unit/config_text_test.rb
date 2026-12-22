@@ -70,6 +70,14 @@ class ConfigTextTest < Minitest::Test
     end
   end
 
+  # The last protection: a result that does not read as the list that wt wants is never written.
+  def test_a_result_that_reads_as_another_list
+    wrong = text("version: 1\npaths:\n- a\n")
+    wrong.define_singleton_method(:scalar) { |_| "other" }
+
+    assert_match(/\Awt can change the list of paths/, assert_raises(Wt::Error) { wrong.add("b") }.message)
+  end
+
   def test_a_configuration_that_is_not_valid
     assert_raises(Wt::Error) { text("version: 2\npaths:\n- a\n") }
   end

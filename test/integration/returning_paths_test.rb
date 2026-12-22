@@ -132,6 +132,45 @@ class ReturningPathsTest < Minitest::Test
     assert_equal [%w[memory docs]], registry.map { it["paths"] }
   end
 
+  # A registry that wt cannot read stops every synchronization, and not wt init.
+  def test_wt_init_with_a_registry_that_is_not_valid
+    untracked("docs/a.md")
+    File.write(File.join(@state, "state", "pairs.json"), "{")
+    share("memory", "docs")
+
+    assert_includes sync(code: 20), "invalid registry"
+  end
+
+  # Every command that synchronizes limits the bases of every pair, whatever pair it runs.
+  def test_every_command_that_synchronizes_sees_the_path_leave
+    other = add_worktree(@main, File.join(sandbox, "other"), "--detach")
+    hub("docs/a.md", "a\n")
+    hub("memory/c.md", "c\n")
+    share("memory", "docs")
+    sync
+    hub("memory/c.md", "hub\n")
+    tree("memory/c.md", "tree\n")
+    sync(code: 10)
+    wt("resolve", "memory/c.md", "--manual", dir: @tree)
+    event = ->(name) { JSON.generate("session_id" => "s", "hook_event_name" => name, "cwd" => @main) }
+    {
+      "resolve" => -> { wt("resolve", "memory/c.md", "--root", dir: @tree) },
+      "sync" => -> { wt("sync", dir: @tree) },
+      "session-start" => -> { wt_hook("session-start", event["SessionStart"], dir: @main) },
+      "stop" => -> { wt_hook("stop", event["Stop"], dir: @main) },
+      "attach" => -> { wt("attach", @tree, dir: @main) },
+      "remove" => -> { wt("remove", other, dir: @main) }
+    }.each do |name, command|
+      assert_equal [%w[memory docs]], registry.map { it["paths"] }.uniq, name
+      share("memory", init: false)
+
+      assert_equal 0, command.call.first, name
+      assert_equal [["memory"]], registry.map { it["paths"] }.uniq, name
+      share("memory", "docs", init: false)
+      sync
+    end
+  end
+
   # The files of a pair of an earlier wt have a base, and no list: the first synchronization writes it.
   def test_a_pair_of_an_earlier_wt
     hub("docs/a.md", "a\n")

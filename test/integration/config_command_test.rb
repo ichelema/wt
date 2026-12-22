@@ -215,6 +215,20 @@ class ConfigCommandTest < Minitest::Test
     assert_equal "/docs\n", block
   end
 
+  # The pairs say which paths were shared: the file that is not valid does not.
+  def test_edit_of_a_broken_file_keeps_the_path_of_an_open_conflict
+    write_file(@main, "memory/a.md", "hub\n")
+    write_file(@tree, "memory/a.md", "tree\n")
+    assert_equal 0, wt("attach", @tree, dir: @main).first - 10
+    configure("version: 1\npaths: [\n")
+    code, _, err = edit(%(printf 'version: 1\\npaths: [docs]\\n' > "$1"))
+
+    assert_equal 20, code
+    assert_match(/\Awt: there are open conflicts in a path that is no longer shared.*\n  memory\/a\.md \(c-\h{8}\): wt resolve/, err)
+    assert_equal "version: 1\npaths: [\n", File.read(@config)
+    assert_equal 0, edit(%(printf 'version: 1\\npaths: [docs, memory]\\n' > "$1")).first
+  end
+
   def test_edit_stops_before_any_write
     File.write(@exclude, "# END wt-sync\n")
     code, _, err = edit("sed -i 's/memory/docs/' \"$1\"")

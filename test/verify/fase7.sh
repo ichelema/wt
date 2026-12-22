@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Verify of the phase 7 batches on the installed gem. Batch 7a (ICH-800, ICH-801): wt diff (groups A
 # to D) and wt log (groups E to H). ICH-814 and ICH-809: the saved versions, wt log <file> and wt
-# compact (groups I to L).
+# compact (groups I to L). Batch 7b (ICH-802, ICH-803): wt config, wt tracked, wt track and wt untrack
+# (groups M to P).
 # Usage: fase7.sh <temporary dir with bin/ and gh/> <dir of the ruby binary>
 # One line per proof; the full capture only on a mismatch. See section 10 of .claude/skills/verify/SKILL.md.
 V=$1
@@ -264,6 +265,74 @@ check "wt log resta" 0 "  merged: memory/m.md" "$S" log
 check "sync riparte" 0 "" "$S" sync; check "la prima versione nuova" 0 "+danno" "$S" log memory/danno.md
 expect "una sola versione" test "$(versions)" = 1
 run "log <file> da una directory corrente cancellata: 20" 20 "wt: " "$V/cwd" sh -c 'mkdir gone9 && cd gone9 && rmdir ../gone9 && exec wt log memory/m.md'
+
+section "M. CLI di wt config e di wt tracked"
+Q="$F/conf"; QW="$Q/.claude/worktrees"; C="$Q/.git/unison/config.yml"; QX="$Q/.git/info/exclude"
+newrepo "$Q"; mkdir -p "$Q/memory" "$Q/docs"; echo m > "$Q/memory/m.md"; echo a > "$Q/docs/a.md"; echo b > "$Q/docs/b.md"
+for c in "config show" "config validate" "config edit" tracked "track docs" "untrack docs"; do check "$c senza wt init: 20" 20 "run 'wt init'" "$Q" $c; done
+for c in config tracked track untrack; do check "help $c" 0 "Usage: wt $c" "$V/cwd" help $c; expect "help elenca $c" sh -c "( cd '$V/cwd' && env -i PATH='$DEF' GEM_HOME='$V/gh' GEM_PATH='$V/gh' wt help ) | grep -q '^  $c '"; done
+check "init" 0 "Initialized wt" "$Q" init; nohook "$Q" --detach "$QW/a"; check "sync --all" 0 "[REGISTERED]" "$Q" sync --all
+check "config senza sottocomando: 64" 64 "missing subcommand: show, edit or validate" "$Q" config
+check "config bogus: 64" 64 "unknown subcommand 'bogus'" "$Q" config bogus
+check "track senza percorso: 64" 64 "missing <path>" "$Q" track; check "untrack con due: 64" 64 "unexpected argument 'b'" "$Q" untrack a b
+printf '# mia\nversion: 1\npaths:\n  - CLAUDE.md # istruzioni\n  - memory/\n  - memory/sub\n' > "$C"; check "init dopo la modifica a mano" 0 "" "$Q" init
+check "show: valori di default" 0 "max_passes: 5 # default" "$Q" config show; expect "show: percorso del file" has "# $REAL/f7/conf/.git/unison/config.yml"; cp "$V/out" "$F/show"
+check "show dal worktree" 0 "" "$QW/a" config show; expect "stesso risultato" cmp -s "$V/out" "$F/show"
+check "tracked" 0 "memory" "$QW/a" tracked; expect "tracked: due righe" test "$(wc -l < "$V/out")" = 2
+P1=$(print "$Q/.git/unison"); check "validate" 0 "is valid. Shared paths: 2, checked in 2 worktrees" "$Q" config validate; expect "validate non scrive" test "$(print "$Q/.git/unison")" = "$P1"
+
+section "N. wt config edit"
+ed() { printf '#!/bin/sh\n%s\n' "$1" > "$F/ed.sh"; chmod +x "$F/ed.sh"; WTX=(GIT_EDITOR="$F/ed.sh" TERM=xterm); }
+drafts() { ls "$Q/.git/unison" | grep -c '^config.draft-'; }
+sum() { sha256sum "$C" "$QX"; }
+ed 'echo "max_pases: 3" >> "$1"'; S1=$(sum); check "testo non valido: 20" 20 'unknown key "max_pases"' "$Q" config edit
+expect "configurazione ed esclusioni di prima" test "$(sum)" = "$S1"; expect "una bozza" test "$(drafts)" = 1
+ed 'sed -i "s/max_pases/max_passes/" "$1"'; check "la bozza si riapre e diventa la configurazione" 0 "Opening the draft of the last 'wt config edit'" "$Q" config edit
+expect "nessuna bozza" test "$(drafts)" = 0; expect "il commento resta" grep -q '^  - CLAUDE.md # istruzioni$' "$C"; WTX=(); check "show" 0 "max_passes: 3" "$Q" config show
+ed 'sed -i "s/^  - CLAUDE.md.*/  - docs/" "$1"'; check "un percorso cambiato" 0 "Removed from" "$QW/a" config edit; expect "info/exclude aggiornato" grep -qx /docs "$QX"; WTX=(); check "doctor" 0 "" "$Q" doctor
+ed true; check "nessun cambio" 0 "nothing changed" "$Q" config edit; ed ': > "$1"'; check "testo vuoto: rinuncia" 0 "the text is empty" "$Q" config edit
+ed 'exit 3'; check "editor fallito: 20" 20 "exited with 3" "$Q" config edit; WTX=(GIT_EDITOR=wt-nessuno); check "editor mancante: 20" 20 "exited with 127" "$Q" config edit
+ed "echo '# altro' >> '$C'; echo '# mio' >> \"\$1\""; check "config.yml cambiato intanto: 20" 20 "wt did not overwrite it. Your text is in" "$Q" config edit; expect "il cambio degli altri resta" grep -q '^# altro$' "$C"
+mv "$Q"/.git/unison/config.draft-* "$F/"
+echo editor > "$Q/memory/e.md"; ed "cd '$Q' && wt sync --all > '$F/durante' 2>&1; echo \$? > '$F/durante.code'; echo '# fine' >> \"\$1\""
+check "sync --all con l'editor aperto" 0 "Wrote" "$Q" config edit; expect "la sync esce con 0" test "$(cat "$F/durante.code")" = 0; expect "il file è arrivato" test -e "$QW/a/memory/e.md"
+WTX=(); cp "$C" "$F/buona"; echo 'paths: [' > "$C"; for c in "config show" "config validate" tracked; do check "$c con un file rotto: 20" 20 "invalid configuration" "$Q" $c; done
+ed "cp '$F/buona' \"\$1\""; check "edit apre un file rotto e lo corregge" 0 "Wrote" "$Q" config edit; WTX=()
+VI=; for e in vi vim nvim; do [ -x "/usr/bin/$e" ] && VI=$e && break; done
+if command -v tmux >/dev/null && [ -n "$VI" ]; then
+  printf '#!/usr/bin/env bash\ncd "%s"\nenv -i HOME="%s" PATH="%s" GEM_HOME="%s" GEM_PATH="%s" TERM=xterm GIT_EDITOR="%s -u NONE" wt config edit\necho $? > "%s"\n' "$Q" "$F/home" "$DEF" "$V/gh" "$V/gh" "$VI" "$F/vi.code" > "$F/vi.sh"
+  tmux -L wtverify7 new-session -d -x 120 -y 40 "bash '$F/vi.sh'"; sleep 1.5
+  tmux -L wtverify7 send-keys C-c; sleep 0.3; tmux -L wtverify7 send-keys Escape ':$put =\"# da vi\"' Enter ':wq' Enter
+  for _ in $(seq 50); do [ -e "$F/vi.code" ] && break; sleep 0.1; done
+  expect "vi vero in tmux, con un Ctrl-C: 0" test "$(cat "$F/vi.code" 2>/dev/null)" = 0; expect "il testo di vi è nella configurazione" grep -q '^# da vi$' "$C"
+  tmux -L wtverify7 kill-server 2>/dev/null
+fi
+
+section "O. wt track e wt untrack"
+check "untrack docs" 0 "Its files stay in every worktree" "$Q" untrack docs; expect "i file restano" test -e "$Q/docs/a.md" -a -e "$QW/a/docs/a.md"
+expect "Git li mostra" sh -c "git -C '$Q' status --porcelain | grep -q docs"; expect "git worktree remove rifiuta" sh -c "! git -C '$Q' worktree remove '$QW/a' 2>/dev/null"
+mv "$QW/a/docs/a.md" "$F/tolto.md"; echo del-worktree >> "$QW/a/docs/b.md"
+check "track docs" 0 "Run 'wt sync --all'" "$QW/a" track ./docs/; expect "il commento resta" grep -q '^# mia$' "$C"; check "doctor senza wt init" 0 "" "$Q" doctor
+check "sync: niente si cancella" 0 "[OK]" "$Q" sync --all; expect "il file cancellato torna" test -e "$QW/a/docs/a.md" -a -e "$Q/docs/a.md"; expect "la modifica passa" grep -q del-worktree "$Q/docs/b.md"
+rm "$QW/a/docs/a.md"; check "sync: una cancellazione vera passa" 0 "[OK]" "$Q" sync --all; expect "cancellato nel main" test ! -e "$Q/docs/a.md"
+S1=$(sum); check "track di un percorso interno: 0" 0 "it is inside docs" "$Q" track docs/x; check "track già presente: 0" 0 "already a shared path" "$Q" track docs
+git -C "$QW/a" -c user.name=v -c user.email=v@e commit -q --allow-empty -m x; echo t > "$QW/a/solo.md"; git -C "$QW/a" add solo.md
+check "track tracciato solo in un worktree: 20" 20 "is tracked by Git in $REAL/f7/conf/.claude/worktrees/a" "$Q" track solo.md; expect "il messaggio dice git rm --cached" grep -q "git rm -r --cached -- solo.md" "$V/err"
+for p in ../x /etc .git/x . .claude; do check "track $p: 20" 20 "invalid shared paths" "$Q" track "$p"; done
+check "untrack sconosciuto: 20" 20 "is not a shared path" "$Q" untrack nulla; check "untrack interno: 20" 20 "is inside the shared path docs" "$Q" untrack docs/b.md
+echo hub > "$Q/docs/b.md"; echo wt > "$QW/a/docs/b.md"; check "conflitto" 10 "docs/b.md" "$Q" sync --all; check "untrack con un conflitto: 20" 20 "wt resolve docs/b.md --worktree" "$Q" untrack docs
+expect "nessun rifiuto ha scritto" test "$(sum)" = "$S1"
+git -C "$Q" add -f docs/b.md; git -C "$Q" -c user.name=v -c user.email=v@e commit -q -m docs
+check "docs tracciato: sync ferma" 20 "docs: contains files tracked by Git" "$Q" sync --all; check "untrack ne esce, con il conflitto" 0 "stays in 'wt conflicts'" "$Q" untrack docs; check "sync riparte" 0 "[OK]" "$Q" sync --all
+check "untrack dell'ultimo: 20" 20 "the only shared path" "$Q" untrack memory
+printf 'version: 1\npaths: [memory]\n' > "$C"; check "lista su una riga: 20" 20 "run 'wt config edit'" "$Q" track note
+
+section "P. Ambiente ostile"
+printf 'version: 1\npaths:\n  - memory\n' > "$S/.git/unison/config.yml"
+check "track non ASCII senza locale" 0 "Added docs è" "$F/wörk" track "docs è"; check "tracked" 0 "docs è" "$F/wörk" tracked; check "show" 0 "docs è" "$F/wörk" config show; check "untrack" 0 "Removed docs è" "$F/wörk" untrack "docs è"
+check "track di un nome non UTF-8: 20" 20 "it must be UTF-8 text" "$F/wörk" track "$NU"
+WTX=(GIT_DIR="$Q/.git"); check "track con GIT_DIR ereditata" 0 "caffè/.git/unison/config.yml" "$F/wörk" track note; WTX=()
+for c in "config show" tracked "track x" "untrack x"; do run "$c da una directory corrente cancellata: 20" 20 "wt: " "$V/cwd" sh -c 'mkdir gone7 && cd gone7 && rmdir ../gone7 && exec wt '"$c"; done
 
 section "Z. HOME e ~/.unison"
 expect "la HOME di prova resta vuota" test -z "$(ls -A "$F/home")"
