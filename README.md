@@ -208,7 +208,8 @@ Every command accepts `-h` and `--help`.
   is one line for each file that changed (`created`, `updated`, `deleted` or `merged`) and for each
   conflict that closed (`resolved`). A new directory is one change, with all its files. When wt cannot
   write the history, the synchronization keeps its exit code and prints a `[WARNING]` line. A
-  synchronization interrupted by a signal may have copied or merged files without an entry.
+  synchronization interrupted by a signal may have copied or merged files without an entry, and the
+  entry of one that Unison did not finish may not name every file.
 - `wt log <file>` shows the saved versions of a shared file (see [Saved versions](#saved-versions)).
 - `wt merge-helper` and `wt hook <event>` are internal commands: they are not public and `wt help`
   does not list them.

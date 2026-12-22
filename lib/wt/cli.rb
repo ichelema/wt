@@ -77,9 +77,9 @@ module Wt
       "nothing saves nothing. 'wt compact' reduces the space.",
       "",
       "Known limits: a synchronization interrupted by a signal, for example with Ctrl-C, may have copied or",
-      "merged files without an entry; a change made in the main worktree during a synchronization may have",
-      "a linked worktree as its origin; of the permissions only the executable bit is saved, and an empty",
-      "directory is not."].freeze
+      "merged files without an entry; the entry of one that Unison did not finish may not name every file;",
+      "a change made in the main worktree during a synchronization may have a linked worktree as its",
+      "origin; of the permissions only the executable bit is saved, and an empty directory is not."].freeze
 
     COMPACT_NOTE = ["wt saves the shared files in .git/unison/history.git at every synchronization that finds a change;",
       "'wt log <file>' shows the versions. wt compact packs them, without losing any, and prints the space",
