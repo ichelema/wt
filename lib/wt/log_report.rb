@@ -5,8 +5,6 @@ module Wt
   # oldest, then its merges, the other files it changed, the conflicts it closed, its open conflicts
   # and its errors, one per line.
   module LogReport
-    CHANGES = {"create" => "created", "update" => "updated", "delete" => "deleted"}.freeze
-
     # `wt log` has no --quiet: +quiet+ is there for CLI#print_report. The lines that wt cannot read
     # come last, next to the message on stderr.
     def self.lines(report, quiet: false)
@@ -39,10 +37,10 @@ module Wt
     end
 
     def self.details(entry)
-      # One line for each file: how it changed, or that its conflict is closed.
+      # One line for each file: how it changed (one of History::CHANGES), or that its conflict is closed.
       named = [*entry.merged, *entry.resolved].map(&:b)
       entry.merged.map { "  #{entry.confirmed?(it) ? "merged" : "merge not confirmed"}: #{it}" } +
-        (entry.files || {}).reject { |path, _| named.include?(path.b) }.map { |path, change| "  #{CHANGES.fetch(change)}: #{path}" } +
+        (entry.files || {}).reject { |path, _| named.include?(path.b) }.map { |path, change| "  #{change}d: #{path}" } +
         entry.resolved.map { "  resolved: #{it}" } +
         entry.conflicts.map { |path, reason, id| "  conflict: #{path} (#{reason})#{" #{id}" if id}" } +
         entry.errors.map { |path, reason| "  error: #{"#{path}: " if path}#{reason}" }
