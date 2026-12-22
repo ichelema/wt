@@ -454,7 +454,8 @@ is `paths` in `config.yml`, in the `unison` directory of the Git common director
   `.git/unison/history.git`, and nothing carries them to another clone.
 - Saved versions: of the permissions only the executable bit is kept, and an empty directory is not
   saved. A change made in the main worktree while wt synchronizes may have a linked worktree as its
-  origin. A large file that changes often makes `history.git` grow. A symbolic link named
+  origin, and one that a linked worktree brought in a synchronization interrupted by a signal the
+  main worktree. A large file that changes often makes `history.git` grow. A symbolic link named
   `.gitmodules` inside a shared path stops every save, with a warning: Git refuses it.
 - `config.yml` is edited by hand.
 - A `[MISSING]` conflict entry, the `--manual` copies, kept copies and moved leftovers stay until

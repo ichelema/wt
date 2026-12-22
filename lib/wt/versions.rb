@@ -142,11 +142,14 @@ module Wt
     end
 
     # The files of the hub that are not in the last version as they are, {path => target of the link, or
-    # nil for a file}, and the paths that the hub no longer has.
+    # nil for a file}, and the paths that the hub no longer has. The leftovers of a killed merge are not
+    # shared files: the next synchronization moves them out of the hub.
     def changes(paths)
       saved = tree(paths)
       changed = {}
       Manifest.names(@repository.main_worktree, paths).each do |path, (type, target)|
+        next if path.include?("/#{Leftovers::PREFIX}")
+
         entry = case type
         when "link" then ["120000", blob(StringIO.new(target), target.bytesize)]
         when "file" then open_file(path) { |file, size, mode| [mode, blob(file, size)] }

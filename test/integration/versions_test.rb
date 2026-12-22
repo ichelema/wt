@@ -137,6 +137,49 @@ class SavedVersionsTest < Minitest::Test
     assert_equal [[".wts/other", "last\n"]], versions("memory/last.md")
   end
 
+  # A run that Unison did not finish has no summary, and a state that wt cannot write raises after it: the
+  # hub may hold the changes of the worktree all the same (finding #3 of the review of PR #21).
+  def test_the_origin_after_a_run_that_did_not_finish
+    sync
+    unfinished = {
+      "killed" => "Wt::Unison.prepend(Module.new { def sync(**) = super.with(status: nil, complete: false, transferred: 0) })\n",
+      "aborted" => "Wt::Unison.prepend(Module.new { def sync(**) = super.with(status: 3, complete: false, aborted: true, transferred: 0) })\n",
+      "raised" => "Wt::Pairs.prepend(Module.new { def synchronize(...) = super.then { raise Wt::Error, \"boom\" } })\n"
+    }
+    unfinished.each do |name, code|
+      hub("memory/#{name}-hub.md", "hub\n")
+      tree("memory/#{name}.md", "worktree\n")
+
+      assert_equal 20, wt_with_patch(code, "sync", dir: @tree).first, name
+      # The archives may not be the ones that wt knows: the pair needs a new base before the next case.
+      assert_equal 0, wt("attach", @tree, dir: @main).first, name
+
+      assert_equal [[@tree, "worktree\n"]], versions("memory/#{name}.md"), name
+      assert_equal [[HUB, "hub\n"]], versions("memory/#{name}-hub.md"), name
+    end
+  end
+
+  # The files that a merge killed halfway leaves in the hub are not shared files: the next synchronization
+  # moves them away (WT_PLAN.md, section 7).
+  def test_the_leftovers_of_a_merge_are_not_saved
+    hub("memory/a.md", LINES.join)
+    sync
+    code = <<~RUBY
+      Wt::Unison.prepend(Module.new do
+        def sync(**)
+          File.write(#{File.join(@main, "memory/.unison.merge1-a.md").dump}, "left\n")
+          super.with(status: nil, complete: false, transferred: 0)
+        end
+      end)
+    RUBY
+    tree("memory/b.md", "b\n")
+
+    assert_equal 20, wt_with_patch(code, "sync", dir: @tree).first
+    assert_path_exists File.join(@main, "memory/.unison.merge1-a.md")
+    assert_empty versions("memory/.unison.merge1-a.md")
+    assert_equal [[@tree, "b\n"]], versions("memory/b.md")
+  end
+
   # wt resolve writes the hub out of a synchronization: the version before it is saved, and the one it
   # writes comes from the worktree of the conflict.
   def test_wt_resolve

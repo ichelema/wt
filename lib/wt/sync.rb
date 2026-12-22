@@ -420,11 +420,10 @@ module Wt
     # an entry only for news: a change in a replica, a new pair, or a result that is not the last one
     # of the pair. The hooks run `wt sync --all` at every turn, and the same open conflict would push
     # every other entry out (decision of the user of 2026-12-22). The history comes first: a wt killed
-    # in between writes the entry twice, never not at all. The version of the hub comes before both.
+    # in between writes the entry twice, never not at all.
     def save(pair, report)
       return if @dry_run
 
-      save_version(pair.worktree) if report.changes.positive?
       result = {outcome: report.outcome, code: report.code, conflicts: report.conflicts, errors: report.errors}
       if report.registered || report.changes.positive? || report.merged.any? || news?(pair, report)
         warning = History.new(@repository).add(History::Entry.new(time: Pairs.now, pair: pair.id, worktree: pair.worktree,
@@ -525,6 +524,8 @@ module Wt
         PairReport.new(worktree: pair.worktree, id: pair.id, registered:, would_register: false, conflicts: [],
           pending: [], errors: [[nil, e.message]], **done)
       end
+      # Without a summary of Unison the number of changes says nothing: after an error the hub may hold them.
+      save_version(pair.worktree) if report.changes.positive? || report.errors.any?
       save(pair, report)
       report
     end
