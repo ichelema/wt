@@ -13,10 +13,10 @@ module Wt
     def run
       Sync.locked do |repository, _config|
         bytes = Config.read(repository.config_path)
-        check(Config.parse(bytes, repository.config_path).paths)
+        text = ConfigText.new(bytes, repository.config_path)
+        check(text.paths)
         different = different_copies(repository)
-        text = ConfigText.new(bytes, repository.config_path).remove(@path)
-        change = SharedPaths.new(repository).change(was: bytes, bytes: text, check: false)
+        change = SharedPaths.new(repository).change(was: bytes, bytes: text.remove(@path), check: false)
         ["Removed #{@path} from the shared paths in #{repository.config_path}. Its files stay in every worktree",
           *change.lines, git_line(repository), *different]
       end

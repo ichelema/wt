@@ -5,7 +5,7 @@ module Wt
   # checks of a synchronization in every worktree. It writes config.yml and the block of info/exclude,
   # never the index of Git, and synchronizes nothing.
   class Track
-    TRACKED = /: (is tracked by Git|contains files tracked by Git)/
+    TRACKED = /: #{Regexp.union(Allowlist::TRACKED, Allowlist::TRACKED_INSIDE)}/
 
     def initialize(path)
       @path = SharedPaths.argument(path)
@@ -15,12 +15,12 @@ module Wt
     def run
       Sync.locked do |repository, _config|
         bytes = Config.read(repository.config_path)
-        paths = Config.parse(bytes, repository.config_path).paths
-        next covered(repository, paths) if Config.covered?(@path, paths)
+        text = ConfigText.new(bytes, repository.config_path)
+        next covered(repository, text.paths) if Config.covered?(@path, text.paths)
 
         check(repository)
-        change = SharedPaths.new(repository).change(was: bytes, bytes: ConfigText.new(bytes, repository.config_path).add(@path))
-        inside = paths - change.paths
+        change = SharedPaths.new(repository).change(was: bytes, bytes: text.add(@path))
+        inside = text.paths - change.paths
         ["Added #{@path} to the shared paths in #{repository.config_path}",
           *("It takes the place of #{inside.join(", ")}" if inside.any?),
           *change.lines,

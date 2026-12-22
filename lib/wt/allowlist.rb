@@ -7,6 +7,10 @@ module Wt
   # linked worktree may track a path that the main worktree does not. +replicas+ are the worktrees
   # to check; the main worktree comes first, and its problems keep the plain wording.
   module Allowlist
+    # The two reasons that `git rm --cached` removes (Track).
+    TRACKED = "is tracked by Git"
+    TRACKED_INSIDE = "contains files tracked by Git"
+
     def self.problems(paths, repository, replicas: [repository.main_worktree])
       paths.filter_map do |path|
         reason = rejection(path, repository, replicas)
@@ -91,9 +95,9 @@ module Wt
       # Compared as bytes: a tracked name may not be valid UTF-8.
       tracked = result.stdout.b.split("\0")
       entry = prefixes.find { tracked.include?(it.b) }
-      return (entry == relative) ? "is tracked by Git" : "is inside #{entry}, which is tracked by Git" if entry
+      return (entry == relative) ? TRACKED : "is inside #{entry}, which is tracked by Git" if entry
 
-      "contains files tracked by Git" if tracked.any? { it.start_with?("#{relative}/".b) }
+      TRACKED_INSIDE if tracked.any? { it.start_with?("#{relative}/".b) }
     end
 
     private_class_method :rejection, :replica_rejection, :on_disk_rejection, :worktree_rejection, :tracked_rejection

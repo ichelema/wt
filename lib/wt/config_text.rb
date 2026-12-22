@@ -14,15 +14,17 @@ module Wt
       @config = Config.parse(bytes, file)
     end
 
+    def paths = @config.paths
+
     # With +path+ after the last item, and without the items inside it.
     def add(path)
-      rewrite(path, @config.paths.reject { Config.covered?(it, [path]) } + [path]) do |line, column|
+      rewrite(path, paths.reject { Config.covered?(it, [path]) } + [path]) do |line, column|
         "#{line.byteslice(0, column)}#{scalar(path)}#{line[/\r?\n\z/] || "\n"}".b
       end
     end
 
     # Without +path+ and the items inside it.
-    def remove(path) = rewrite(path, @config.paths - [path])
+    def remove(path) = rewrite(path, paths - [path])
 
     private
 
