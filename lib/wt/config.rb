@@ -41,16 +41,18 @@ module Wt
     end
 
     # "memory/sub" next to "memory" is the same synchronization: only "memory" stays
-    # (WT_PLAN.md, section 4), so that no comparison of wt sees a file twice. A path that the
-    # allowlist rejects by its shape (absolute, "..", ".git") neither absorbs nor is absorbed:
-    # "memory/../src" is not inside "memory", and the error lists every rejected path.
-    def self.outermost(paths)
-      plain = paths.reject { it.start_with?("/") || it.split("/").any? { |part| part == ".." || part.casecmp?(".git") } }
-      paths.reject { |path| plain.include?(path) && plain.any? { path.start_with?("#{it}/") } }
-    end
+    # (WT_PLAN.md, section 4), so that no comparison of wt sees a file twice.
+    def self.outermost(paths) = paths.reject { covered?(it, paths - [it]) }
 
-    # Whether +path+ is one of +paths+ or lies inside one of them.
-    def self.covered?(path, paths) = paths.any? { path == it || path.start_with?("#{it}/") }
+    # Whether +path+ is one of +paths+ or lies inside one of them. A path that the allowlist rejects by its
+    # shape (absolute, "..", ".git") neither absorbs nor is absorbed: "memory/../src" is not inside
+    # "memory", and the error lists every rejected path.
+    def self.covered?(path, paths) = paths.include?(path) || (plain?(path) && paths.any? { path.start_with?("#{it}/") })
+
+    # As bytes: the path of a conflict may not be valid UTF-8.
+    def self.plain?(path)
+      !path.start_with?("/") && path.b.split("/").none? { it == ".." || it.casecmp?(".git") }
+    end
 
     # What both lists cover: of "memory" in one and "memory/sub" in the other, "memory/sub".
     def self.common(paths, others) = (paths.select { covered?(it, others) } + others.select { covered?(it, paths) }).uniq
@@ -121,6 +123,6 @@ module Wt
       relative.empty? ? "." : relative
     end
 
-    private_class_method :check_structure, :invalid_paths, :outermost
+    private_class_method :check_structure, :invalid_paths, :outermost, :plain?
   end
 end

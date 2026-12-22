@@ -145,6 +145,28 @@ class TrackTest < Minitest::Test
     end
   end
 
+  # "memory/../src" is not inside memory, and wt refuses it like every path of that form (finding 2 of the
+  # review of PR #22).
+  def test_a_path_that_only_looks_inside_a_shared_one
+    {"memory/../src" => "has a '..' segment", "memory/../../etc" => "has a '..' segment", "memory/.git" => "has a '.git' segment",
+     "memory/sub/.GIT/x" => "has a '.git' segment"}.each do |path, reason|
+      unchanged do
+        assert_equal "wt: invalid shared paths:\n  #{path}: #{reason}\n", run_wt("track", path, code: 20)
+        assert_equal "wt: #{path} is not a shared path: 'wt tracked' lists them\n", run_wt("untrack", path, code: 20)
+      end
+    end
+    # Written by hand next to memory, or without it: neither takes the other with it.
+    by_hand = CONFIG.sub("  - memory\n", "  - memory\n  - memory/../src\n")
+    {"memory" => "memory/../src", "memory/../src" => "memory"}.each do |path, other|
+      File.write(@config, by_hand)
+      run_wt("untrack", path)
+
+      assert_equal "CLAUDE.md\n#{other}\n", run_wt("tracked")
+    end
+    File.write(@config, CONFIG.sub("  - memory\n", "  - memory/../src\n"))
+    unchanged { assert_includes run_wt("track", "memory", code: 20), "memory/../src: has a '..' segment\n" }
+  end
+
   def test_a_list_that_wt_cannot_change
     File.write(@config, "version: 1\npaths: [CLAUDE.md, memory]\n")
     unchanged do
