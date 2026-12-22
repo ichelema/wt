@@ -194,7 +194,9 @@ WTHOME="$F/empty-home" check "--local per doctor" 0 "Wrote" "$D" hooks install -
 WTHOME="$F/empty-home" check "doctor con gli hook solo locali: nota sui worktree" 0 "a session started in a linked worktree may not read $REAL/f6/doc/.claude/settings.local.json" "$D" doctor
 mkdir -p "$F/fakebin"; printf '#!/bin/sh\necho "error: unrecognized subcommand" >&2\nexit 2\n' > "$F/fakebin/wt"; chmod 755 "$F/fakebin/wt"
 WTPATH="$F/fakebin:$DEF" run "doctor con un altro wt prima nel PATH: warning" 0 "$F/fakebin/wt is not wt" "$D" "$V/bin/wt" doctor
-WTPATH="$RB:/usr/bin" run "doctor senza wt nel PATH: warning" 0 "wt is not in the PATH" "$D" "$V/bin/wt" doctor
+# Only ruby: a wt-sync installed by the user puts wt in $RB.
+mkdir -p "$F/ruby-only"; ln -s "$RB/ruby" "$F/ruby-only/ruby"
+WTPATH="$F/ruby-only:/usr/bin" run "doctor senza wt nel PATH: warning" 0 "wt is not in the PATH" "$D" "$V/bin/wt" doctor
 mkdir -p "$F/empty-home/.claude"; printf 'not json' > "$F/empty-home/.claude/settings.json"
 D1=$(print "$D/.claude/settings.local.json"); E1=$(print "$D/.git/info/exclude")
 WTHOME="$F/empty-home" check "doctor con il file globale non valido: warning" 0 "is not valid JSON" "$D" doctor

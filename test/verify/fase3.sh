@@ -11,6 +11,7 @@ V=$1
 RB=$2
 DEF="$V/bin:$RB:/usr/bin"
 REAL=$(realpath "$V")
+VERSION=$("$RB/ruby" -r "$(realpath "$(dirname "$0")/../../lib/wt/version.rb")" -e 'print Wt::VERSION')   # of this checkout: the gem under test
 mkdir -p "$V/home" "$V/cwd"
 export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1   # only for the git commands of the scenarios
 N=0; OKN=0
@@ -75,7 +76,7 @@ section "A. la gem contiene il motore e lo carica da sola"
 expect "la gem contiene lib/wt/unison.rb e lib/wt/pairs.rb" bash -c "tar -xOf '$V/wt-sync.gem' metadata.gz | gunzip | grep -q 'lib/wt/unison.rb' && tar -xOf '$V/wt-sync.gem' metadata.gz | gunzip | grep -q 'lib/wt/pairs.rb'"
 R="$V/f3/repo"; mkdir -p "$V/f3"; newrepo "$R"; mkdir -p "$R/memory/sub"; echo "# hub" > "$R/CLAUDE.md"; echo n > "$R/memory/n.md"; echo s > "$R/memory/sub/s.md"
 check "wt init" 0 "Initialized wt in $REAL/f3/repo/.git/unison" "$R" init
-drive "require \"wt\" carica la gem installata, non il worktree" 0 "/gh/gems/wt-sync-0.1.0/lib/wt/pairs.rb" source "$R" "$R"
+drive "require \"wt\" carica la gem installata, non il worktree" 0 "/gh/gems/wt-sync-$VERSION/lib/wt/pairs.rb" source "$R" "$R"
 
 section "B. percorsi sovrapposti (E19, decisione dell'utente)"
 printf 'version: 1\npaths:\n  - memory/sub\n  - CLAUDE.md\n  - memory\n' > "$R/.git/unison/config.yml"

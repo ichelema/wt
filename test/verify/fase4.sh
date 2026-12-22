@@ -8,7 +8,8 @@
 V=$1
 RB=$2
 DEF="$V/bin:$RB:/usr/bin"
-NOWT="$RB:/usr/bin"
+# Only ruby: a wt-sync installed by the user puts wt in $RB.
+NOWT="$V/f4/ruby-only:/usr/bin"; mkdir -p "$V/f4/ruby-only"; ln -s "$RB/ruby" "$V/f4/ruby-only/ruby"
 REAL=$(realpath "$V")
 mkdir -p "$V/home" "$V/cwd"
 export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1   # only for the git commands of the scenarios

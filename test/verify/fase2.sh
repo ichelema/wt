@@ -6,6 +6,7 @@ V=$1
 RB=$2
 DEF="$V/bin:$RB:/usr/bin"
 REAL=$(realpath "$V")
+VERSION=$("$RB/ruby" -r "$(realpath "$(dirname "$0")/../../lib/wt/version.rb")" -e 'print Wt::VERSION')   # of this checkout: the gem under test
 mkdir -p "$V/home" "$V/cwd"
 export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1   # only for the git commands of the scenarios
 N=0; OKN=0
@@ -36,8 +37,8 @@ wtlines() { grep -c '^/' "$1"; }
 names() { LC_ALL=C ls -A "$1" | tr '\n' ' '; }
 
 section "A. CLI comune"
-check "version" 0 "wt 0.1.0" "$V/cwd" version
-check "version --json" 0 '{"version":"0.1.0"}' "$V/cwd" version --json
+check "version" 0 "wt $VERSION" "$V/cwd" version
+check "version --json" 0 "{\"version\":\"$VERSION\"}" "$V/cwd" version --json
 check "help elenca init e doctor" 0 "doctor [--json]" "$V/cwd" help
 # `hooks install` is public (batch 6a); the internal commands are `merge-helper` and `hook`.
 expect "help non elenca i comandi interni" bash -c "! grep -qE 'merge-helper|^  hook ' '$V/out'"
