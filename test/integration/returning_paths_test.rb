@@ -240,7 +240,10 @@ class ReturningPathsTest < Minitest::Test
     gone(@tree, "docs/a.md")
     hub("memory/m.md", "m\n")
     share("memory", "docs", "notes")
+    simulated = sync("--dry-run", code: 20)
     out = sync(code: 20)
+
+    assert_equal out.lines.grep(/ERROR|CONFLICT/), simulated.lines.grep(/ERROR|CONFLICT/)
 
     assert_match(/\[ERROR\] #{Regexp.escape(@tree)}: docs: docs\/f\.md, docs\/sub: a directory in one worktree/, out)
     assert_equal [LINES.join, "in\n"], ["docs/sub/s.md", "docs/f.md/in.md"].map { File.read(File.join(@main, it)) }
@@ -302,6 +305,43 @@ class ReturningPathsTest < Minitest::Test
     assert_equal 0, code
     assert_includes status, "docs/a.md"
     assert_equal before, snapshot(@state).except(".")
+  end
+
+  # The simulation compares with the old base too, as the synchronization does: what one side alone changed
+  # is a change, and only what both changed is a conflict or a merge (finding 1 of the review of PR #22).
+  def test_a_simulation_tells_a_change_of_one_side_from_a_conflict
+    untracked("docs/mode.md", "docs/text.md", "docs/gone.md", "docs/dir/s.md", "docs/both.md", "docs/same.md")
+    File.chmod(0o755, File.join(@tree, "docs/mode.md"))
+    tree("docs/text.md", "tree\n")
+    gone(@tree, "docs/gone.md")
+    gone(@main, "docs/dir")
+    tree("docs/dir/s.md", "changed\n")
+    tree("docs/new.md", "new\n")
+    [@main, @tree].each { write_file(it, "docs/same.md", "same\n") }
+    share("memory", "docs")
+    changes = ["create docs/dir", "create docs/gone.md", "create docs/new.md", "update docs/mode.md", "update docs/text.md"]
+    pending = ->(out) { out.scan(/\[PENDING\] .*: (.*)$/).flatten.sort }
+
+    assert_equal changes, pending.call(sync("--dry-run"))
+    config = File.join(@state, "config.yml")
+    File.write(config, File.read(config).sub("auto_merge_text: true", "auto_merge_text: false"))
+
+    assert_equal changes, pending.call(sync("--dry-run"))
+    assert_equal 0, wt("status", dir: @main).first
+    hub("docs/both.md", "hub\n")
+    tree("docs/both.md", "tree\n")
+    simulated = sync("--dry-run", code: 10)
+
+    assert_equal changes, pending.call(simulated)
+    assert_equal ["docs/both.md"], simulated.scan(/\[CONFLICT\] \S+: (\S+)/).flatten
+    File.write(config, File.read(config).sub("auto_merge_text: false", "auto_merge_text: true"))
+
+    assert_equal [*changes, "merge docs/both.md"].sort, pending.call(sync("--dry-run"))
+    File.write(config, File.read(config).sub("auto_merge_text: true", "auto_merge_text: false"))
+
+    assert_equal ["docs/both.md"], sync(code: 10).scan(/\[CONFLICT\] \S+: (\S+)/).flatten
+    assert_equal docs(@main).first.except("docs/both.md"), docs(@tree).first.except("docs/both.md")
+    assert_equal "changed\n", File.read(File.join(@main, "docs/dir/s.md"))
   end
 
   # Every path is new: there is no path to synchronize with the old base.

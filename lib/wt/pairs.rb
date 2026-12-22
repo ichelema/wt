@@ -375,13 +375,16 @@ module Wt
         archives = empty_archives
         result = @unison.sync(pair_dir: archives, roots: roots(pair), paths: [path])
         yield
-        problem = unfinished(pair, path, result)
-        result.with(status: problem ? 2 : 0, complete: !problem, aborted: false, indeterminate: false, skipped: [],
-          failed: problem ? [[path, problem]] : [], diagnostic: "", emptied: [])
+        brought(result, path, unfinished(pair, path, result))
       ensure
         remove_copies
       end
       results.reduce(:join)
+    end
+
+    def brought(result, path, problem)
+      result.with(status: problem ? 2 : 0, complete: !problem, aborted: false, indeterminate: false, skipped: [],
+        failed: problem ? [[path, problem]] : [], diagnostic: "", emptied: [])
     end
 
     # Why the path that comes back cannot run with the old base after +result+, or nil.
@@ -634,21 +637,40 @@ module Wt
     # copy, runs the simulation on it and removes it. Unison needs only the archives there (E34).
     # The fingerprint is the one of the copy: archives saved between a check of the originals and
     # the copy (a Unison that outlived a killed wt) would go unseen. Signals wait for the cleanup; a
-    # kill -9 leaves the copy to remove_copies. A path that comes back runs on empty archives: the files
-    # that wt would bring back, and as changed on both sides also a file that only one side changed.
+    # kill -9 leaves the copy to remove_copies.
     def simulation(pair, paths:, confirmbigdel:)
       Runner.holding_signals do
         copy = copy_archives(pair)
         check_archives(pair, dir: copy)
-        simulate = ->(dir, list) { @unison.sync(pair_dir: dir, roots: roots(pair), paths: list, simulate: true, confirmbigdel:) }
         trusted, returning = trusted_paths(pair, paths)
-        next simulate.call(copy, trusted) if returning.empty?
-
-        back = simulate.call(empty_archives, returning)
-        trusted.any? ? simulate.call(copy, trusted).join(back) : back
+        results = trusted.any? ? [simulate(pair, copy, trusted, confirmbigdel:)] : []
+        results.concat(returning.map { simulate_back(pair, copy, it) }).reduce(:join)
       ensure
         remove_copies
       end
+    end
+
+    def simulate(pair, dir, paths, confirmbigdel: true)
+      @unison.sync(pair_dir: dir, roots: roots(pair), paths:, simulate: true, confirmbigdel:)
+    end
+
+    # What #synchronize would do with a +path+ that comes back: #bring_back copies what one side misses,
+    # which the old base, in +copy+, calls a deletion; then only what both sides hold can change.
+    def simulate_back(pair, copy, path)
+      first = simulate(pair, empty_archives, [path])
+      copies, others = first.skipped.partition { |_, reason| reason.start_with?("would ") }
+      problem = unfinished(pair, path, first.with(skipped: others))
+      return brought(first, path, problem) if problem
+
+      changes = simulate(pair, copy, [path], confirmbigdel: false)
+      changes.with(skipped: copies + changes.skipped.select { |name, _| roots(pair).all? { exist?(it, name) } })
+    end
+
+    def exist?(root, path)
+      File.lstat(File.join(root.b, path.b))
+      true
+    rescue SystemCallError
+      false
     end
 
     def copy_archives(pair)
