@@ -126,7 +126,7 @@ module Wt
       "names the ones that are not the same. Git shows them again, and 'git worktree remove' refuses a",
       "worktree that holds them. The last shared path cannot leave, nor a path with an open conflict that",
       "'wt resolve' can still close. wt untrack changes config.yml, where it keeps your comments, and",
-      ".git/info/exclude."].freeze
+      ".git/info/exclude; then 'wt sync --all' synchronizes the paths that stay."].freeze
 
     # The registry of the conflicts (WT_PLAN.md, section 5).
     CONFLICTS_NOTE = ["In a linked worktree wt conflicts lists the open conflicts of its pair; in the main worktree,",

@@ -185,7 +185,8 @@ class TrackTest < Minitest::Test
 
     assert_equal "Removed docs from the shared paths in #{@config}. Its files stay in every worktree\n" \
                  "Removed from #{@exclude}: /docs. Git shows these paths again\n'git worktree remove' refuses a worktree that holds docs\n" \
-                 "Not the same in #{@tree}: docs/a.md, docs/new/c.md\n", run_wt("untrack", "docs/", dir: @tree)
+                 "Not the same in #{@tree}: docs/a.md, docs/new/c.md\n" \
+                 "wt synchronized nothing: run 'wt sync --all' for the paths that stay shared\n", run_wt("untrack", "docs/", dir: @tree)
     assert_equal copies, [@main, @tree].map { snapshot(File.join(it, "docs")) }
     assert_equal CONFIG, config
     assert_equal "/CLAUDE.md\n/memory\n", block

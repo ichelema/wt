@@ -18,7 +18,8 @@ module Wt
         different = different_copies(repository)
         change = SharedPaths.new(repository).change(was: bytes, bytes: text.remove(@path), check: false)
         ["Removed #{@path} from the shared paths in #{repository.config_path}. Its files stay in every worktree",
-          *change.lines, git_line(repository), *different]
+          *change.lines, git_line(repository), *different,
+          "wt synchronized nothing: run 'wt sync --all' for the paths that stay shared"]
       end
     rescue SystemCallError => e
       raise Error, "cannot change the shared paths: #{e.message}"
