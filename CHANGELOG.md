@@ -34,6 +34,9 @@ All notable changes to wt are listed here. The format follows
   of Git: a text that is not valid does not replace it and stays in a draft, which the next edit opens
   again; a valid one also updates the block of `.git/info/exclude`. An error on `paths` in
   `config.yml` now names every item that is not valid (ICH-802).
+- `wt track <path>` adds a path to the shared paths, after the checks of a synchronization in every
+  worktree, and `wt untrack <path>` takes one out and keeps its files. Both also update the block of
+  `.git/info/exclude`, so `wt init` is not needed, and keep the comments of `config.yml` (ICH-803).
 
 ### Fixed
 

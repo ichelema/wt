@@ -154,6 +154,20 @@ These are the defaults `wt init` writes. `version` must be `1`; `paths` a non-em
 or equal to 0; `auto_merge_text` `true` or `false`. An unknown key, a repeated key, the merge key
 `<<` or a second YAML document stops wt with exit code 20.
 
+`wt track <path>` and `wt untrack <path>` change `paths` and the block of `.git/info/exclude`, and keep
+the comments of the file; a list written on one line, `paths: [a, b]`, needs `wt config edit`. Then
+`wt sync --all` brings a new path to every worktree.
+
+- `wt track` checks the path in the main worktree and in every linked one, with the rules below, and
+  writes nothing when it refuses it (exit code 20). A path that Git tracks must leave Git first:
+  `git rm -r --cached -- <path>`, then a commit. A path inside a shared one is shared already; a path
+  that contains shared ones takes their place.
+- `wt untrack` deletes no file, and names the copies that are not the same in two worktrees. Git shows
+  the path again, and `git worktree remove` refuses a worktree that holds it; when another rule of Git
+  still ignores the path, it deletes that copy without a warning, and `wt untrack` says so. A path with
+  an open conflict stays until you resolve it, unless wt can no longer synchronize it. The last path of
+  the list stays too.
+
 `wt config show` prints the values in use, also the ones that the file does not hold; `wt tracked`
 lists the shared paths alone. `wt config validate` checks the file, and the rules below in the main
 worktree and in every linked one: it lists every path that is not valid and exits with 20.
@@ -163,7 +177,7 @@ then `vi`), and takes the lock only after the editor closes. A text that `wt con
 accept becomes the configuration, and the block of `.git/info/exclude` follows it. Otherwise the
 configuration does not change, wt exits with 20, and the next `wt config edit` opens the draft again;
 save an empty text to give up. When `config.yml` changed while the editor was open, wt does not
-overwrite it, and says where your text is.
+overwrite it, and says where your text is. A path leaves the list with the rules of `wt untrack`.
 
 After a change by hand run `wt init`, so that the block of `.git/info/exclude` follows the new list.
 `wt doctor` fails when `wt init` would change that file.
@@ -204,6 +218,8 @@ Every command accepts `-h` and `--help`.
 | `wt doctor` | `--json` | Check Ruby, Git, Unison, the repository, the state, the configuration, the exclusions, the Git hook, the Claude Code hooks and the `wt` in the `PATH`. |
 | `wt config` | `show`, `edit`, `validate` | Show, change or check the configuration of this repository. |
 | `wt tracked` | none | List the shared paths. |
+| `wt track` | `<path>` | Add a path to the shared paths. |
+| `wt untrack` | `<path>` | Take a path out of the shared paths, and keep its files. |
 | `wt sync` | `--all`, `--dry-run`, `--json`, `--quiet` | Synchronize the shared files with the main worktree; in the main worktree it is `wt sync --all`. |
 | `wt status` | `--worktree <path>`, `--json`, `--quiet` | Show the last results, the pending changes and the worktrees to attach. |
 | `wt attach` | `[<path>]` | Register a linked worktree (the current one without `<path>`) and synchronize it with the main worktree. |
@@ -218,8 +234,8 @@ Every command accepts `-h` and `--help`.
 | `wt help` | `[command]` | Show help for wt or for a command. |
 | `wt version` | `[--json]` | Show the version of wt. |
 
-- `wt attach`, `wt config`, `wt tracked`, `wt list`, `wt log`, `wt compact` and `wt diff` have no `--json`
-  or `--quiet`.
+- `wt attach`, `wt config`, `wt tracked`, `wt track`, `wt untrack`, `wt list`, `wt log`, `wt compact` and
+  `wt diff` have no `--json` or `--quiet`.
 - `wt list`, `wt log` and `wt conflicts` exit with 0 also when conflicts are open.
 - `wt log` shows the last 1000 entries of every worktree, also of the removed ones, from the oldest.
   A synchronization leaves an entry only when it brought news: a change in a replica, a new pair, or
@@ -435,7 +451,8 @@ is `paths` in `config.yml`, in the `unison` directory of the Git common director
   stops each session only once per conflict.
 - Never delete or edit the state of wt (archives, pairs, registry, conflict
   entries) by hand; only the working copies of `--manual` are yours to read and
-  edit. Leave `config.yml` to the user.
+  edit. Leave `config.yml` to the user: run `wt track`, `wt untrack` or
+  `wt config edit` only when the user asks for it.
 - Never commit the shared resources to the main Git repository.
 - A synchronization updates files on disk, not context already loaded into an AI
   session. Re-read shared instructions and memory when needed.

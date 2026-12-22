@@ -11,7 +11,28 @@ module Wt
     # +paths+ are the shared paths now, +removed+ the lines that left the block of info/exclude and whose
     # paths Git no longer ignores. +left+ holds the open conflicts (ConflictRegistry::Entry) under a path that wt
     # could not synchronize any more: they stay open, and wt resolve refuses them.
-    Change = Data.define(:paths, :exclude_file, :removed, :left)
+    Change = Data.define(:paths, :exclude_file, :removed, :left) do
+      # What the user must know after the change, whatever command made it.
+      def lines
+        [*SharedPaths.removed_line(exclude_file, removed), *left.map do |entry|
+          "The conflict #{entry.id} (#{ConflictRegistry.text(entry.path)}) stays in 'wt conflicts': wt could not synchronize " \
+          "its path any more"
+        end]
+      end
+    end
+
+    # The path that an argument of the command line names, as config.yml holds it.
+    def self.argument(text)
+      path = text.dup.force_encoding(Encoding::UTF_8)
+      return Config.normalize(path) if Config.path?(path)
+
+      raise Error, "#{ConflictRegistry.text(path).inspect} cannot be a shared path: it must be UTF-8 text, not empty, without " \
+                   "NUL bytes or line breaks"
+    end
+
+    def self.removed_line(file, removed)
+      "Removed from #{file}: #{removed.join(", ")}. Git shows these paths again" if removed.any?
+    end
 
     # Why wt sync would refuse each of +paths+, in any worktree that wt can use: the rules of the allowlist,
     # and a Git repository inside the path (decision of the user of 2026-12-13).

@@ -15,6 +15,8 @@ module Wt
       Command.new("doctor", "[--json]", "Check the dependencies, the configuration and the state"),
       Command.new("config", "show | edit | validate", "Show, change or check the configuration of this repository"),
       Command.new("tracked", "", "List the shared paths"),
+      Command.new("track", "<path>", "Add a path to the shared paths"),
+      Command.new("untrack", "<path>", "Take a path out of the shared paths, and keep its files"),
       Command.new("sync", "[--all] [--dry-run] [--json] [--quiet]", "Synchronize the shared files with the main worktree"),
       Command.new("status", "[--worktree <path>] [--json] [--quiet]",
         "Show the last results, the pending changes and the worktrees to attach"),
@@ -109,6 +111,22 @@ module Wt
     # `wt tracked` (WT_PLAN.md, section 3).
     TRACKED_NOTE = ["One path for each line, relative to the root of the repository, as 'wt sync' uses them: 'memory/'",
       "is memory, and a path inside another one is not listed. 'wt config validate' checks them."].freeze
+
+    # `wt track` and `wt untrack` (WT_PLAN.md, sections 3 and 4; decisions of the user of 2026-12-22).
+    TRACK_NOTE = ["<path> is relative to the root of the repository; it may not exist yet. wt checks it in the main",
+      "worktree and in every linked one, as 'wt config validate' does, and writes nothing when it refuses",
+      "it. A path that Git tracks is refused: take it out of Git first ('git rm --cached'). A path inside",
+      "a shared one is shared already; one that contains shared paths takes their place. wt track changes",
+      "config.yml, where it keeps your comments, and .git/info/exclude; then run 'wt sync --all'.",
+      "",
+      "A path that was shared before deletes nothing when it comes back: a file that one worktree lost",
+      "meanwhile comes back too, and the changes go on with the common version of before."].freeze
+
+    UNTRACK_NOTE = ["<path> is one of the paths that 'wt tracked' lists. Its files stay in every worktree, as they are: wt",
+      "names the ones that are not the same. Git shows them again, and 'git worktree remove' refuses a",
+      "worktree that holds them. The last shared path cannot leave, nor a path with an open conflict that",
+      "'wt resolve' can still close. wt untrack changes config.yml, where it keeps your comments, and",
+      ".git/info/exclude."].freeze
 
     # The registry of the conflicts (WT_PLAN.md, section 5).
     CONFLICTS_NOTE = ["In a linked worktree wt conflicts lists the open conflicts of its pair; in the main worktree,",
@@ -206,13 +224,9 @@ module Wt
       result = Init.new.run
       @output.text("#{result.created ? "Initialized wt in" : "wt is already initialized in"} #{result.state_dir}")
       @output.text("Shared paths: #{result.paths.join(", ")}")
-      removed_lines(result.exclude_file, result.removed)
+      SharedPaths.removed_line(result.exclude_file, result.removed)&.then { @output.text(it) }
       hook_lines(result.hook).each { @output.text(it) }
       EXIT_OK
-    end
-
-    def removed_lines(file, removed)
-      @output.text("Removed from #{file}: #{removed.join(", ")}. Git shows these paths again") if removed.any?
     end
 
     def run_config(args, _options)
@@ -230,21 +244,24 @@ module Wt
 
       @output.text("Wrote #{report.file}")
       @output.text("Shared paths: #{report.change.paths.join(", ")}")
-      change_lines(report.change)
-    end
-
-    # What follows a change of the shared paths, whatever command made it.
-    def change_lines(change)
-      removed_lines(change.exclude_file, change.removed)
-      change.left.each do |entry|
-        @output.text("The conflict #{entry.id} (#{ConflictRegistry.text(entry.path)}) stays in 'wt conflicts': wt could not " \
-                     "synchronize its path any more")
-      end
+      report.change.lines.each { @output.text(it) }
     end
 
     def run_tracked(args, _options)
       no_arguments!(args)
       ConfigReport.tracked.each { @output.text(it) }
+      EXIT_OK
+    end
+
+    def run_track(args, _options) = change_paths(Track, args)
+
+    def run_untrack(args, _options) = change_paths(Untrack, args)
+
+    def change_paths(command, args)
+      raise UsageError, "missing <path>" if args.empty?
+      raise UsageError, "unexpected argument '#{args[1]}'" if args.size > 1
+
+      command.new(args.first).run.each { @output.text(it) }
       EXIT_OK
     end
 
@@ -460,6 +477,14 @@ module Wt
         if command&.name == "tracked"
           p.separator ""
           TRACKED_NOTE.each { p.separator(it) }
+        end
+        if command&.name == "track"
+          p.separator ""
+          TRACK_NOTE.each { p.separator(it) }
+        end
+        if command&.name == "untrack"
+          p.separator ""
+          UNTRACK_NOTE.each { p.separator(it) }
         end
         if command&.name == "conflicts"
           p.separator ""
