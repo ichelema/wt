@@ -431,6 +431,28 @@ class VersionsTest < Minitest::Test
     assert_equal({"memory/a.md" => ["100644", "cut\n"], "memory/c.md" => ["100644", "c\n"]}, saved)
   end
 
+  # A file that wt cannot read any more when it sends it: the warning names the file, and not Git.
+  def test_a_file_that_cannot_be_read_while_it_is_sent
+    write("memory/a.md", "one\n")
+    save
+    file = File.join(@hub, "memory/a.md")
+    {
+      "Too many levels of symbolic links" => -> { File.unlink(file).then { File.symlink("b.md", file) } },
+      "Permission denied" => -> { File.chmod(0, file) }
+    }.each do |reason, change|
+      write("memory/a.md", "two\n")
+      late = Intercepted.new("fast-import") { |run| change.call.then { run.call } }
+
+      assert_equal "cannot save the shared files in #{history}: #{reason} @ rb_sysopen - #{file}", versions(late).save(PATHS)
+      assert_equal({"memory/a.md" => ["100644", "one\n"]}, saved)
+      File.unlink(file)
+    end
+    write("memory/a.md", "two\n")
+    save
+
+    assert_equal({"memory/a.md" => ["100644", "two\n"]}, saved)
+  end
+
   # An agent replaces the file after wt listed it: no link is followed, and no pipe is waited for.
   def test_a_file_that_becomes_something_else
     write("CLAUDE.md", "a\n")

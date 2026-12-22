@@ -57,20 +57,17 @@ module Wt
     # saving its state (Unison, section 14, E25); the timeout of a hook may stop wt alone. run waits
     # for the end of the program, then raises the signal. Leaving at once would close the pipes
     # under the threads that read them, and lose the status. The block, when given, writes the stdin of the
-    # program; its error comes out after the end of the program too.
+    # program; its error comes out after the end of the program too, and as it is: the program ran.
     def run(*command, chdir: nil, env: {}, &input)
       program, *arguments = command
       options = chdir ? {chdir:} : {}
-      self.class.holding_signals do
+      result, error = self.class.holding_signals do
         # A lone string would be split into words, or handed to a shell: the [program, argv0] form never is.
         Open3.popen3(GIT_LOCAL_ENV.merge(env), [program, program], *arguments, **options) do |stdin, stdout, stderr, process|
           readers = [stdout, stderr].map { |io| Thread.new { io.read } }
           error = feed(stdin, &input)
           status = process.value
-          result = Result.new(stdout: readers[0].value, stderr: readers[1].value, status: status.exitstatus)
-          raise error if error
-
-          result
+          [Result.new(stdout: readers[0].value, stderr: readers[1].value, status: status.exitstatus), error]
         end
       end
     rescue Errno::ENOENT
@@ -80,6 +77,10 @@ module Wt
       raise Error, "#{program}: command not found"
     rescue SystemCallError => e
       raise Error, "cannot run #{program}: #{e.message}"
+    else
+      raise error if error
+
+      result
     end
 
     private

@@ -80,14 +80,28 @@ class RunnerTest < Minitest::Test
     assert_equal ["no\n", 3], [result.stderr, result.status]
   end
 
-  # An error of the block that writes the input comes out alone, after the end of the program.
+  # An error of the block that writes the input comes out alone, after the end of the program, and as it
+  # is: the program ran, and a file that the block does not find is not a missing program.
   def test_an_error_while_the_input_is_written
     out, err = capture_subprocess_io do
-      assert_raises(ArgumentError) { @runner.run("cat") { raise ArgumentError, "no" } }
-      assert_equal "cannot run cat: No space left on device", assert_raises(Wt::Error) { @runner.run("cat") { raise Errno::ENOSPC } }.message
+      [ArgumentError, Errno::ENOSPC, Errno::ENOENT].each do |error|
+        raised = assert_raises(error) { @runner.run("cat", chdir: "/") { raise error, "no" } }
+
+        assert_equal error.new("no").message, raised.message
+      end
     end
 
     assert_equal ["", ""], [out, err]
+  end
+
+  # The user pressed Ctrl-C while the input was written: an error of the block does not hide it.
+  def test_a_signal_comes_out_before_an_error_of_the_input
+    assert_raises(Interrupt) do
+      @runner.run("cat") do
+        Process.kill(:INT, Process.pid)
+        raise Errno::ENOSPC
+      end
+    end
   end
 
   def test_a_program_killed_by_a_signal_has_no_exit_status
