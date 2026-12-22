@@ -13,6 +13,10 @@ module Wt
     COMMANDS = [
       Command.new("init", "", "Set up wt in this repository"),
       Command.new("doctor", "[--json]", "Check the dependencies, the configuration and the state"),
+      Command.new("config", "show | edit | validate", "Show, change or check the configuration of this repository"),
+      Command.new("tracked", "", "List the shared paths"),
+      Command.new("track", "<path>", "Add a path to the shared paths"),
+      Command.new("untrack", "<path>", "Take a path out of the shared paths, and keep its files"),
       Command.new("sync", "[--all] [--dry-run] [--json] [--quiet]", "Synchronize the shared files with the main worktree"),
       Command.new("status", "[--worktree <path>] [--json] [--quiet]",
         "Show the last results, the pending changes and the worktrees to attach"),
@@ -92,6 +96,39 @@ module Wt
       "'wt log' stay. Copies of the text may also be in the backups of Unison (.git/unison/pairs), in the",
       "conflicts (.git/unison/conflicts) and in .git/unison/state: --clear does not delete them."].freeze
 
+    # `wt config` (WT_PLAN.md, sections 3 and 4; decisions of the user of 2026-12-22).
+    CONFIG_NOTE = ["The configuration is .git/unison/config.yml, one for every worktree of the repository.",
+      "",
+      "show prints it with the values in use: '# default' marks the ones that the file does not hold.",
+      "validate checks the file and, in the main worktree and in every linked one, the rules on the shared",
+      "paths. It lists every path that is not valid, takes no lock and writes nothing.",
+      "edit opens a draft in the editor of Git (GIT_EDITOR, core.editor, VISUAL, EDITOR, then vi). When",
+      "'wt config validate' would accept the text, it becomes the configuration, and the lines of wt in",
+      ".git/info/exclude follow it. Otherwise the configuration does not change, wt exits with 20, and the",
+      "next 'wt config edit' opens the draft again: save it to use it, also without a change, or save an",
+      "empty text to give up. A path with an open conflict cannot leave, as in 'wt untrack'. wt holds no",
+      "lock while the editor is open."].freeze
+
+    # `wt tracked` (WT_PLAN.md, section 3).
+    TRACKED_NOTE = ["One path for each line, relative to the root of the repository, as 'wt sync' uses them: 'memory/'",
+      "is memory, and a path inside another one is not listed. 'wt config validate' checks them."].freeze
+
+    # `wt track` and `wt untrack` (WT_PLAN.md, sections 3 and 4; decisions of the user of 2026-12-22).
+    TRACK_NOTE = ["<path> is relative to the root of the repository; it may not exist yet. wt checks it in the main",
+      "worktree and in every linked one, as 'wt config validate' does, and writes nothing when it refuses",
+      "it. A path that Git tracks is refused: take it out of Git first ('git rm --cached'). A path inside",
+      "a shared one is shared already; one that contains shared paths takes their place. wt track changes",
+      "config.yml, where it keeps your comments, and .git/info/exclude; then run 'wt sync --all'.",
+      "",
+      "A path that was shared before deletes nothing when it comes back: a file that one worktree lost",
+      "meanwhile comes back too, and the changes go on with the common version of before."].freeze
+
+    UNTRACK_NOTE = ["<path> is one of the paths that 'wt tracked' lists. Its files stay in every worktree, as they are: wt",
+      "names the ones that are not the same. Git shows them again, and 'git worktree remove' refuses a",
+      "worktree that holds them. The last shared path cannot leave, nor a path with an open conflict that",
+      "'wt resolve' can still close. wt untrack changes config.yml, where it keeps your comments, and",
+      ".git/info/exclude; then 'wt sync --all' synchronizes the paths that stay."].freeze
+
     # The registry of the conflicts (WT_PLAN.md, section 5).
     CONFLICTS_NOTE = ["In a linked worktree wt conflicts lists the open conflicts of its pair; in the main worktree,",
       "or with --all, the open conflicts of every pair. A conflict whose pair has no usable worktree is",
@@ -136,6 +173,14 @@ module Wt
       "removes the hooks but an edit by hand; a hook that fails, for example without wt in the PATH,",
       "does not block the command, so 'git worktree remove' runs without a synchronization; Claude",
       "Code may write the same file at the same time, and one of the two changes is lost."].freeze
+
+    # What `wt help <command>` says after the options.
+    NOTES = {
+      "sync" => SIMULATION_NOTE, "status" => SIMULATION_NOTE, "attach" => ATTACH_NOTE, "remove" => REMOVE_NOTE, "list" => LIST_NOTE, "log" => LOG_NOTE,
+      "compact" => COMPACT_NOTE, "config" => CONFIG_NOTE, "tracked" => TRACKED_NOTE, "track" => TRACK_NOTE,
+      "untrack" => UNTRACK_NOTE, "conflicts" => CONFLICTS_NOTE, "diff" => DIFF_NOTE, "resolve" => RESOLVE_NOTE,
+      "hooks" => HOOKS_NOTE
+    }.freeze
 
     MAIN_USAGE = "wt <command> [options]"
 
@@ -188,10 +233,39 @@ module Wt
       result = Init.new.run
       @output.text("#{result.created ? "Initialized wt in" : "wt is already initialized in"} #{result.state_dir}")
       @output.text("Shared paths: #{result.paths.join(", ")}")
-      if result.removed.any?
-        @output.text("Removed from #{result.exclude_file}: #{result.removed.join(", ")}. Git shows these paths again")
-      end
+      SharedPaths.removed_line(result.exclude_file, result.removed)&.then { @output.text(it) }
       hook_lines(result.hook).each { @output.text(it) }
+      EXIT_OK
+    end
+
+    def run_config(args, _options)
+      raise UsageError, "missing subcommand: show, edit or validate" if args.empty?
+      raise UsageError, "unknown subcommand '#{args.first}'" unless %w[show edit validate].include?(args.first)
+      raise UsageError, "unexpected argument '#{args[1]}'" if args.size > 1
+
+      return show_lines(ConfigEdit.new { @output.text(it) }.run) if args.first == "edit"
+
+      show_lines(ConfigReport.public_send(args.first))
+    end
+
+    def run_tracked(args, _options)
+      no_arguments!(args)
+      show_lines(ConfigReport.tracked)
+    end
+
+    def run_track(args, _options) = change_paths(Track, args)
+
+    def run_untrack(args, _options) = change_paths(Untrack, args)
+
+    def change_paths(command, args)
+      raise UsageError, "missing <path>" if args.empty?
+      raise UsageError, "unexpected argument '#{args[1]}'" if args.size > 1
+
+      show_lines(command.new(args.first).run)
+    end
+
+    def show_lines(lines)
+      lines.each { @output.text(it) }
       EXIT_OK
     end
 
@@ -376,46 +450,7 @@ module Wt
         p.on("--local", "Write .claude/settings.local.json of the main worktree") { options[:local] = true } if command&.name == "hooks"
         p.on("--json", JSON_HELP[command.name]) { options[:json] = true } if JSON_HELP.key?(command&.name)
         p.on("-h", "--help", "Show this help") { options[:help] = true }
-        if %w[sync status].include?(command&.name)
-          p.separator ""
-          SIMULATION_NOTE.each { p.separator(it) }
-        end
-        if command&.name == "attach"
-          p.separator ""
-          ATTACH_NOTE.each { p.separator(it) }
-        end
-        if command&.name == "remove"
-          p.separator ""
-          REMOVE_NOTE.each { p.separator(it) }
-        end
-        if command&.name == "list"
-          p.separator ""
-          LIST_NOTE.each { p.separator(it) }
-        end
-        if command&.name == "log"
-          p.separator ""
-          LOG_NOTE.each { p.separator(it) }
-        end
-        if command&.name == "compact"
-          p.separator ""
-          COMPACT_NOTE.each { p.separator(it) }
-        end
-        if command&.name == "conflicts"
-          p.separator ""
-          CONFLICTS_NOTE.each { p.separator(it) }
-        end
-        if command&.name == "diff"
-          p.separator ""
-          DIFF_NOTE.each { p.separator(it) }
-        end
-        if command&.name == "resolve"
-          p.separator ""
-          RESOLVE_NOTE.each { p.separator(it) }
-        end
-        if command&.name == "hooks"
-          p.separator ""
-          HOOKS_NOTE.each { p.separator(it) }
-        end
+        ["", *NOTES[command.name]].each { p.separator(it) } if NOTES.key?(command&.name)
         # OptionParser adds its own --help, --version and completion switches, which call exit.
         p.base.long.clear
       end

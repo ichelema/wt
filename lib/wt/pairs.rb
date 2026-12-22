@@ -208,6 +208,19 @@ module Wt
       !entry.nil? && !(entry["archives"] || {}).empty?
     end
 
+    # Limits the paths whose base every pair still trusts to +paths+, the shared ones (ICH-803): Unison
+    # keeps what it knew about a path that is no longer shared, so when the path comes back the files
+    # deleted meanwhile would be deleted in every replica (section 14, E59). Every pair, also one that
+    # does not run now. The pair of an earlier wt has no list yet: its base holds for +paths+.
+    def keep_bases(paths)
+      entries = read
+      kept = entries.map { it.merge("paths" => Config.common(it["paths"] || paths, paths)) }
+      write(kept) unless kept == entries
+    end
+
+    # The paths whose base at least one pair trusts.
+    def trusted = read.flat_map { it["paths"] || [] }.uniq
+
     # Whether the archives of +pair+ are the ones its last run left, as #synchronize checks them. A
     # pair that never ran has no archive to differ. An error that is not a recovery (a state directory
     # that wt may not read) raises.
@@ -260,6 +273,11 @@ module Wt
     # their fingerprint and the registry stay as they are, so the base does not move. It never runs
     # the merge helper. +merge+ is the folder of the run of the helper (MergeRun), or nil. Yields once
     # Unison ran, before an error of wt about its archives.
+    #
+    # A path whose base the pair does not trust, new or shared again, waits until the others ran and
+    # stopped for nothing: a replica that lost every shared file must still look like that to
+    # confirmbigdel. Then #bring_back runs for it, and Unison again with the old base, for the changes
+    # (decision of the user of 2026-12-22; section 14, E64).
     def synchronize(pair, paths:, simulate: false, confirmbigdel: true, merge: nil)
       # A worktree that Git is removing can still have .git when a pass starts, and lose it before
       # the next run of Unison: Unison would propagate the files Git deleted as deletions of the
@@ -269,18 +287,22 @@ module Wt
       return simulation(pair, paths:, confirmbigdel:) if simulate
 
       check_archives(pair)
+      trusted, returning = trusted_paths(pair, paths)
       # Unison saves its archives also when a signal makes it stop with 3 (E25): a signal to wt waits
       # for the end of Unison and for the fingerprint of the archives it saved.
-      log = File.join(pair.dir, "unison.log")
       Runner.holding_signals do
-        size = File.size?(log).to_i
-        before = hub_files(paths)
-        result = @unison.sync(pair_dir: pair.dir, roots: [@repository.main_worktree, pair.worktree], paths:, simulate:,
-          confirmbigdel:, merge:)
-        yield if block_given?
-        settle(pair, result.status, started: File.size?(log).to_i > size)
-        record_deletions(pair, before - hub_files(paths))
-        result
+        ran = -> { yield if block_given? }
+        result = run(pair, trusted, trusted, confirmbigdel:, merge:, &ran) if trusted.any?
+        next result if returning.empty? || (result && !result.finished?)
+
+        brought = bring_back(pair, returning, &ran)
+        result = result ? result.join(brought) : brought
+        # A path that #bring_back could not finish is a failed one: with the old base it would lose files.
+        back = returning - brought.failed.map(&:first)
+        next result if back.empty?
+
+        check_worktree(pair)
+        result.join(run(pair, back, trusted + back, merge:, &ran))
       end
     end
 
@@ -318,6 +340,82 @@ module Wt
     end
 
     private
+
+    # The shared +paths+ in two lists: the ones whose base +pair+ trusts, and the ones that are new to
+    # it or shared again. A pair without archives, or with the ones of an earlier wt, trusts them all.
+    def trusted_paths(pair, paths)
+      entry = read.find { it["id"] == pair.id } || {}
+      return [paths, []] if entry["paths"].nil? || (entry["archives"] || {}).empty?
+
+      [Config.common(entry["paths"], paths), paths.reject { Config.covered?(it, entry["paths"]) }]
+    end
+
+    # One run of Unison on the archives of +pair+ over +paths+. After it the pair trusts +trusted+.
+    def run(pair, paths, trusted, merge:, confirmbigdel: true)
+      log = File.join(pair.dir, "unison.log")
+      size = File.size?(log).to_i
+      before = hub_files(paths)
+      result = @unison.sync(pair_dir: pair.dir, roots: roots(pair), paths:, confirmbigdel:, merge:)
+      yield
+      settle(pair, result.status, trusted, started: File.size?(log).to_i > size)
+      record_deletions(pair, before - hub_files(paths))
+      result
+    end
+
+    def roots(pair) = [@repository.main_worktree, pair.worktree]
+
+    # Copies what is missing on one side of each of the +returning+ paths. With empty archives of its own
+    # Unison never deletes nor overwrites a file: what differs stays as it is, for the run with the old
+    # base. Its result has only the number of the copies and the paths that must not run with that
+    # base, as failed ones: Unison did not finish them, or a directory of one side is a file of the
+    # other, and the files in it would be deleted.
+    def bring_back(pair, returning)
+      results = returning.map do |path|
+        check_worktree(pair)
+        archives = empty_archives
+        result = @unison.sync(pair_dir: archives, roots: roots(pair), paths: [path])
+        yield
+        brought(result, path, unfinished(pair, path, result))
+      ensure
+        remove_copies
+      end
+      results.reduce(:join)
+    end
+
+    def brought(result, path, problem)
+      result.with(status: problem ? 2 : 0, complete: !problem, aborted: false, indeterminate: false, skipped: [],
+        failed: problem ? [[path, problem]] : [], diagnostic: "", emptied: [])
+    end
+
+    # Why the path that comes back cannot run with the old base after +result+, or nil.
+    def unfinished(pair, path, result)
+      errors = [*result.failed, *result.skipped.reject { |_, reason| Sync::CONFLICT_REASONS.include?(reason) }]
+      if !result.finished? || result.indeterminate || errors.any?
+        why = errors.map { |name, reason| [name, reason].compact.join(": ") }
+        why << result.diagnostic if why.empty?
+        return "Unison did not finish its first run since it is shared again (#{why.join("; ")})"
+      end
+
+      mixed = result.skipped.map(&:first).select { |name| roots(pair).map { directory?(it, name) }.uniq.size > 1 }
+      return if mixed.empty?
+
+      "#{mixed.sort.join(", ")}: a directory in one worktree and not in the other; make them the same by hand"
+    end
+
+    def directory?(root, path)
+      File.lstat(File.join(root.b, path.b)).directory?
+    rescue SystemCallError
+      false
+    end
+
+    # A directory for the archives of one run, in the one that every command under the lock empties.
+    def empty_archives
+      Dir.mkdir(copies_dir, 0o700) unless File.directory?(copies_dir)
+      dir = File.join(copies_dir, SecureRandom.hex(8))
+      Dir.mkdir(dir, 0o700)
+      Dir.mkdir(File.join(dir, "backup"), 0o700)
+      dir
+    end
 
     # The writes of #register.
     def new_generation(worktree, previous)
@@ -544,20 +642,41 @@ module Wt
       Runner.holding_signals do
         copy = copy_archives(pair)
         check_archives(pair, dir: copy)
-        @unison.sync(pair_dir: copy, roots: [@repository.main_worktree, pair.worktree], paths:, simulate: true,
-          confirmbigdel:)
+        trusted, returning = trusted_paths(pair, paths)
+        results = trusted.any? ? [simulate(pair, copy, trusted, confirmbigdel:)] : []
+        results.concat(returning.map { simulate_back(pair, copy, it) }).reduce(:join)
       ensure
         remove_copies
       end
     end
 
+    def simulate(pair, dir, paths, confirmbigdel: true)
+      @unison.sync(pair_dir: dir, roots: roots(pair), paths:, simulate: true, confirmbigdel:)
+    end
+
+    # What #synchronize would do with a +path+ that comes back: #bring_back copies what one side misses,
+    # which the old base, in +copy+, calls a deletion; then only what both sides hold can change.
+    def simulate_back(pair, copy, path)
+      first = simulate(pair, empty_archives, [path])
+      copies, others = first.skipped.partition { |_, reason| reason.start_with?("would ") }
+      problem = unfinished(pair, path, first.with(skipped: others))
+      return brought(first, path, problem) if problem
+
+      changes = simulate(pair, copy, [path], confirmbigdel: false)
+      changes.with(skipped: copies + changes.skipped.select { |name, _| roots(pair).all? { exist?(it, name) } })
+    end
+
+    def exist?(root, path)
+      File.lstat(File.join(root.b, path.b))
+      true
+    rescue SystemCallError
+      false
+    end
+
     def copy_archives(pair)
       raise recovery(pair, "the state directory of the pair disappeared") unless File.directory?(pair.dir)
 
-      Dir.mkdir(copies_dir, 0o700) unless File.directory?(copies_dir)
-      copy = File.join(copies_dir, SecureRandom.hex(8))
-      Dir.mkdir(copy, 0o700)
-      Dir.mkdir(File.join(copy, "backup"), 0o700)
+      copy = empty_archives
       Dir.children(pair.dir).grep(ARCHIVE).each do |name|
         File.open(File.join(copy, name), File::WRONLY | File::CREAT | File::EXCL, 0o600) do |target|
           File.open(File.join(pair.dir, name), "rb") { IO.copy_stream(it, target) }
@@ -597,12 +716,14 @@ module Wt
     # the new reference. A process killed by a signal, without one, may have written the archives
     # halfway or the replicas without the archives: the pair stays to recovery, whatever the
     # fingerprint says. Only a Unison killed before the first line of its log, which it writes before
-    # it reads the replicas, left everything as it was (section 14, E28).
-    def settle(pair, status, started:)
+    # it reads the replicas, left everything as it was (section 14, E28). +trusted+ are the paths whose
+    # base is now the one of the archives.
+    def settle(pair, status, trusted, started:)
       entries = read
       entry = entries.find { it["id"] == pair.id } or return
       if status
-        entry.update("archives" => archives(pair), "hub" => encode(@repository.main_worktree)).delete("unverified")
+        entry.update("archives" => archives(pair), "hub" => encode(@repository.main_worktree), "paths" => trusted)
+          .delete("unverified")
       elsif started || archives(pair) != (entry["archives"] || {})
         entry["unverified"] = true
       else
@@ -674,12 +795,14 @@ module Wt
     end
 
     # An entry as write leaves it: a String id and Base64 worktree, archives null or file names with
-    # their SHA-256, and the Base64 hub once a run saved its fingerprint. The worktree must decode:
+    # their SHA-256, and the Base64 hub once a run saved its fingerprint, with the shared paths of that
+    # base, which config.yml keeps as text. The worktree must decode:
     # #decode raises ArgumentError on text that is not strict Base64.
     def entry?(entry)
       entry.is_a?(Hash) && entry["id"].is_a?(String) && entry["worktree"].is_a?(String) && base64?(entry["worktree"]) &&
         (entry["archives"].nil? || (entry["archives"].is_a?(Hash) && entry["archives"].values.all?(String))) &&
-        (!entry.key?("hub") || entry["hub"].is_a?(String)) && (!entry.key?("unverified") || entry["unverified"] == true)
+        (!entry.key?("hub") || entry["hub"].is_a?(String)) && (!entry.key?("unverified") || entry["unverified"] == true) &&
+        (!entry.key?("paths") || (entry["paths"].is_a?(Array) && entry["paths"].all?(String)))
     end
 
     def write(entries)

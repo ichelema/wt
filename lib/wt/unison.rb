@@ -21,6 +21,14 @@ module Wt
 
       # Unison ran to the end: not killed by a signal, not stopped with 3 or a fatal error.
       def finished? = [0, 1, 2].include?(status)
+
+      # One result for this run and for +other+, over other paths of the same replicas.
+      def join(other)
+        with(status: [status, other.status].then { it.include?(nil) ? nil : it.max }, complete: complete && other.complete,
+          aborted: aborted || other.aborted, skipped: skipped + other.skipped, failed: failed + other.failed,
+          indeterminate: indeterminate || other.indeterminate, emptied: emptied + other.emptied,
+          diagnostic: [diagnostic, other.diagnostic].reject(&:empty?).join("; "), transferred: transferred + other.transferred)
+      end
     end
 
     # The preferences of section 4. Never prefer, force, ignorearchives or ignorelocks; confirmbigdel

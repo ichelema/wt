@@ -121,6 +121,7 @@ module Wt
       raise Error, interrupted if interrupted
 
       @pairs.delete_stale unless @given_pairs || @dry_run
+      @pairs.keep_bases(config.paths) unless @dry_run
       if @attach then attach(@worktree || repository.toplevel)
       elsif @worktree then one_pair(@worktree)
       elsif @all || repository.toplevel == repository.main_worktree then all_pairs

@@ -45,20 +45,17 @@ module Wt
       STATE_DIRS.each { private_dir(File.join(repository.state_dir, it)) }
       created = write_config(repository.config_path, config)
       excludes = Excludes.update(repository.exclude_path, config.paths)
+      keep_bases(repository, config)
       Result.new(state_dir: repository.state_dir, created:, paths: config.paths, hook: Hook.install(repository),
-        exclude_file: repository.exclude_path, removed: shown(repository, excludes.removed))
+        exclude_file: repository.exclude_path, removed: Excludes.shown(repository, excludes.removed))
     end
 
-    # The lines that left the block whose paths Git no longer ignores: another line of info/exclude,
-    # a .gitignore or core.excludesFile may still hide a path (decision of the user of 2026-12-20,
-    # WT_PLAN.md section 14, E56). One call of Git for each path, after the write, read from its exit
-    # code: -z needs --stdin, and without it Git quotes some names. check-ignore refuses
-    # --literal-pathspecs and reads a leading ':' as pathspec magic: "./" keeps the name as it is.
-    def shown(repository, removed)
-      removed.uniq.reject do |line|
-        path = Excludes.path(line)
-        path.empty? || repository.git("check-ignore", "-q", "--no-index", "--", "./#{path}").success?
-      end
+    # A path taken out of config.yml by hand leaves the pairs here too, also when no synchronization runs
+    # before it comes back (ICH-803). A registry that wt cannot read stops every synchronization already.
+    def keep_bases(repository, config)
+      Pairs.new(repository).keep_bases(config.paths)
+    rescue Error
+      nil
     end
 
     # Writes config.yml only when it is missing.

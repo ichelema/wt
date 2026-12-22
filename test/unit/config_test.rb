@@ -183,6 +183,13 @@ class ConfigTest < Minitest::Test
     assert_equal %w[memory memory2 docs/a .claude/skills CLAUDE.md], config.paths
   end
 
+  def test_common_is_what_both_lists_cover
+    {
+      [%w[a b], %w[b c]] => %w[b], [%w[m], %w[m/x m/y]] => %w[m/x m/y], [%w[m/x a], %w[m]] => %w[m/x], [%w[mm], %w[m]] => [],
+      [%w[a b], %w[b a]] => %w[a b], [[], %w[a]] => []
+    }.each { |(paths, others), common| assert_equal common, Wt::Config.common(paths, others), [paths, others].inspect }
+  end
+
   def test_a_path_that_the_allowlist_rejects_by_its_shape_is_never_absorbed
     config = load_yaml("version: 1\npaths: [memory, memory/../src, memory/.git, memory/x/../../etc, memory/sub]\n")
 
