@@ -50,6 +50,8 @@ class VersionsTest < Minitest::Test
     end
   end
 
+  def saved_sizes = git(sandbox, "--git-dir", history, "ls-tree", "-r", "-l", "refs/heads/main").lines.map { it.split[3].to_i }
+
   def count = git(sandbox, "--git-dir", history, "rev-list", "--count", "refs/heads/main").to_i
 
   def patches(path) = @versions.log(path).map(&:patch)
@@ -262,7 +264,11 @@ class VersionsTest < Minitest::Test
     save
     write("memory/a.md", "two\n")
     write("memory/b.md", "b\n")
-    cut = Class.new(Wt::Runner) { def run(*command, input: nil, **) = super(*command, input: input&.sub(/M 100644 inline "memory\/b.*/mn, ""), **) }
+    cut = Class.new(Wt::Runner) do
+      def run(*, **, &feed)
+        feed ? super { |stdin| stdin.write(StringIO.new("".b).tap(&feed).string.sub(/M 100644 inline "memory\/b.*/mn, "")) } : super
+      end
+    end
 
     assert_includes versions(cut.new).save(PATHS), "stream ends early"
     assert_equal({"memory/a.md" => ["100644", "one\n"]}, saved)
@@ -348,16 +354,70 @@ class VersionsTest < Minitest::Test
     assert_equal 41, @versions.log("memory/a.md").size
   end
 
+  # Digest::SHA1 gives another digest for one update of 2**29 bytes or more, and Git does not: wt took
+  # such a file for a changed one at every synchronization (finding #1 of the review of PR #21). A sparse
+  # file has the size and no blocks.
+  def test_a_large_file_is_saved_once
+    File.open(File.join(@hub, "memory/large"), "w") { it.truncate(2**29) }
+    2.times { save }
+
+    assert_equal 2, count
+  end
+
+  # Finding #2 of the review of PR #21: a save that kept the whole file in memory stopped wt with a
+  # NoMemoryError, which is no StandardError.
+  def test_a_large_file_stays_out_of_the_memory
+    size = 200_000_000
+    File.open(File.join(@hub, "memory/large"), "w") { it.truncate(size) }
+    code = <<~RUBY
+      repository = Data.define(:state_dir, :main_worktree, :runner).new(#{@state.dump}, #{@hub.dump}, Wt::Runner.new)
+      p Wt::Versions.new(repository).save(%w[memory])
+      puts File.readlines("/proc/self/status").grep(/VmHWM/).first.split[1].to_i * 1024
+    RUBY
+    out, status = Open3.capture2e(RbConfig.ruby, "-I", File.expand_path("../../lib", __dir__), "-r", "wt", "-e", code)
+
+    assert_predicate status, :success?, out
+    assert_equal "nil", out.lines.first.chomp
+    assert_includes 1...size, out.lines.last.to_i
+    assert_equal [size], saved_sizes
+  end
+
+  # An agent writes the files again before wt sends them: the last one counts, and one that is gone is
+  # left out. A file cut while it goes ends the stream: nothing is saved until the next synchronization.
+  def test_a_file_that_changes_while_it_is_sent
+    write("memory/a.md", "one\n")
+    save
+    write("memory/a.md", "two\n")
+    write("memory/b.md", "b\n")
+    late = Intercepted.new("fast-import") do |run|
+      write("memory/a.md", "last\n")
+      File.unlink(File.join(@hub, "memory/b.md"))
+      run.call
+    end
+    save(with: versions(late))
+
+    assert_equal({"memory/a.md" => ["100644", "last\n"]}, saved)
+    write("memory/a.md", "cut\n")
+    write("memory/c.md", "c\n")
+    cut = versions
+    cut.define_singleton_method(:open_file) { |path, &block| super(path) { |file, size, mode| block.call(file, size + 1, mode) } }
+
+    assert_includes cut.save(PATHS), "cannot save the shared files in #{history}: git fast-import failed"
+    assert_equal({"memory/a.md" => ["100644", "last\n"]}, saved)
+    save
+
+    assert_equal({"memory/a.md" => ["100644", "cut\n"], "memory/c.md" => ["100644", "c\n"]}, saved)
+  end
+
   # An agent replaces the file after wt listed it: no link is followed, and no pipe is waited for.
   def test_a_file_that_becomes_something_else
     write("CLAUDE.md", "a\n")
     File.symlink("../CLAUDE.md", File.join(@hub, "memory/link"))
     File.mkfifo(File.join(@hub, "memory/pipe"))
+    open = ->(path) { @versions.send(:open_file, path) { flunk path } }
 
-    assert_raises(Errno::ELOOP) { @versions.send(:read, "memory/link") }
-    assert_nil @versions.send(:read, "memory/pipe")
-    assert_nil @versions.send(:read, "memory/gone")
-    assert_nil @versions.send(:read, "memory")
+    assert_raises(Errno::ELOOP) { open.call("memory/link") }
+    ["memory/pipe", "memory/gone", "memory"].each { assert_nil open.call(it), it }
     # The pipe is not a file to save, and stops nothing: Unison reports it.
     save
 

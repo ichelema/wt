@@ -69,15 +69,25 @@ class RunnerTest < Minitest::Test
   def test_input_reaches_the_program_as_it_is
     input = "\xFF\r\n\0".b * 100_000
 
-    assert_equal input, @runner.run("cat", input:).stdout.b
+    assert_equal input, @runner.run("cat") { it.write(input) }.stdout.b
     assert_equal "", @runner.run("cat").stdout
   end
 
   # A program that does not read its input: its status and its stderr, and not a broken pipe.
   def test_a_program_that_stops_before_the_end_of_the_input
-    result = @runner.run("sh", "-c", "echo no >&2; exit 3", input: "x" * 1_000_000)
+    result = @runner.run("sh", "-c", "echo no >&2; exit 3") { it.write("x" * 1_000_000) }
 
     assert_equal ["no\n", 3], [result.stderr, result.status]
+  end
+
+  # An error of the block that writes the input comes out alone, after the end of the program.
+  def test_an_error_while_the_input_is_written
+    out, err = capture_subprocess_io do
+      assert_raises(ArgumentError) { @runner.run("cat") { raise ArgumentError, "no" } }
+      assert_equal "cannot run cat: No space left on device", assert_raises(Wt::Error) { @runner.run("cat") { raise Errno::ENOSPC } }.message
+    end
+
+    assert_equal ["", ""], [out, err]
   end
 
   def test_a_program_killed_by_a_signal_has_no_exit_status

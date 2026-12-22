@@ -4,6 +4,7 @@ require "digest"
 require "fileutils"
 require "json"
 require "securerandom"
+require "stringio"
 
 module Wt
   # The saved versions of the shared files, in <state>/history.git (ICH-809; WT_PLAN.md, sections 2, 3
@@ -27,6 +28,9 @@ module Wt
               "maintenance.auto" => "false"}.flat_map { |key, value| ["-c", "#{key}=#{value}"] }.freeze
 
     # The locks that a killed Git leaves, and that stop every later save or compaction.
+    # A large file never enters the memory whole.
+    PIECE = 1 << 20
+
     LOCKS = ["#{REF}.lock", "packed-refs.lock"].freeze
 
     # The changes that one save found in the files under a path: +worktree+ is nil for the changes made
@@ -94,10 +98,10 @@ module Wt
 
     private
 
-    def git(dir, *args, input: nil)
+    def git(dir, *args, &input)
       # A directory that always exists: the current one may have been removed.
       env = Diff::GIT_ENV.merge("GIT_DIR" => dir, "GIT_DEFAULT_REF_FORMAT" => nil)
-      @repository.runner.run("git", *CONFIG, *args, chdir: "/", env:, input:)
+      @repository.runner.run("git", *CONFIG, *args, chdir: "/", env:, &input)
     end
 
     # A new path in the directory that every command under the lock empties (Pairs#remove_copies): no
@@ -137,30 +141,37 @@ module Wt
       end
     end
 
-    # The files of the hub that are not in the last version as they are, {path => [mode, content]}, and
-    # the paths that the hub no longer has. One file at a time: only the changed ones stay in memory.
+    # The files of the hub that are not in the last version as they are, {path => target of the link, or
+    # nil for a file}, and the paths that the hub no longer has.
     def changes(paths)
       saved = tree(paths)
       changed = {}
       Manifest.names(@repository.main_worktree, paths).each do |path, (type, target)|
-        mode, content = case type
-        when "link" then ["120000", target]
-        when "file" then read(path)
+        entry = case type
+        when "link" then ["120000", blob(StringIO.new(target), target.bytesize)]
+        when "file" then open_file(path) { |file, size, mode| [mode, blob(file, size)] }
         end
-        next unless content
-
-        blob = Digest::SHA1.hexdigest("blob #{content.bytesize}\0".b + content)
-        changed[path] = [mode, content] unless saved.delete(path) == [mode, blob]
+        changed[path] = target if entry && saved.delete(path) != entry
       end
       [changed, saved.keys]
     end
 
-    # The mode and the bytes of a file of the hub, or nil when it is no longer there. An agent may put
-    # a link or a pipe in its place at any time: wt follows no link and waits for no pipe.
-    def read(path)
+    # The name that Git gives to the +size+ bytes of +io+. In pieces also because one update of
+    # Digest::SHA1 with 2**29 bytes or more gives another digest (Ruby 4.0.7).
+    def blob(io, size)
+      digest = Digest::SHA1.new << "blob #{size}\0"
+      piece = +""
+      digest << piece while io.read(PIECE, piece)
+      digest.hexdigest
+    end
+
+    # Yields a file of the hub, open, with its size and its mode for Git, and returns the value of the
+    # block; nil when the file is no longer there. An agent may put a link or a pipe in its place at any
+    # time: wt follows no link and waits for no pipe.
+    def open_file(path)
       File.open(File.join(@repository.main_worktree.b, path), File::RDONLY | File::NOFOLLOW | File::NONBLOCK) do |file|
         stat = file.stat
-        [stat.mode.anybits?(0o100) ? "100755" : "100644", file.read.b] if stat.file?
+        yield file.binmode, stat.size, (stat.mode.anybits?(0o100) ? "100755" : "100644") if stat.file?
       end
     rescue Errno::ENOENT, Errno::ENOTDIR
       nil
@@ -170,17 +181,29 @@ module Wt
     # take the new files with it. "feature done" refuses a stream that wt did not finish.
     def commit(dir, changed: {}, deleted: [], worktree: nil, first: false)
       message = JSON.generate("version" => 1, "worktree" => worktree && Pairs.encode(worktree))
-      stream = ["feature done\ncommit #{REF}\ncommitter wt <wt@localhost> #{Time.now.to_i} +0000\ndata #{message.bytesize}\n#{message}\n".b]
-      stream << "from #{REF}^0\n" unless first
-      deleted.each { stream << "D #{quote(it)}\n" }
-      changed.each { |path, (mode, content)| stream << "M #{mode} inline #{quote(path)}\ndata #{content.bytesize}\n" << content << "\n" }
-      stream << "done\n"
-      result = git(dir, "fast-import", "--quiet", input: stream.join)
+      result = git(dir, "fast-import", "--quiet") do |stdin|
+        stdin << "feature done\ncommit #{REF}\ncommitter wt <wt@localhost> #{Time.now.to_i} +0000\ndata #{message.bytesize}\n#{message}\n"
+        stdin << "from #{REF}^0\n" unless first
+        deleted.each { stdin << "D #{quote(it)}\n" }
+        stdin << "done\n" if changed.all? { |path, target| modify(stdin, path, target) }
+      end
       return if result.success?
 
       # The report of the failure, which nothing would delete.
       Dir.glob("fast_import_crash_*", base: dir).each { FileUtils.rm_f(File.join(dir, it)) }
       raise Error, result.failure("git fast-import failed")
+    end
+
+    # Sends one file, and returns whether all of it went: an agent may cut it meanwhile, and the stream is
+    # then no longer valid. A file that is gone is left out: the next save sees the deletion.
+    def modify(stdin, path, target)
+      send = lambda do |io, size, mode|
+        stdin << "M #{mode} inline #{quote(path)}\ndata #{size}\n"
+        IO.copy_stream(io, stdin, size) == size && stdin << "\n"
+      end
+      return send.call(StringIO.new(target), target.bytesize, "120000") if target
+
+      open_file(path, &send) != false
     end
 
     # A path in the quotes of C, which hold any byte: as it is, a line break in a name would end the
