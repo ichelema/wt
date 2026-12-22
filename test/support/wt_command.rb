@@ -18,6 +18,16 @@ module WtCommand
     run_clean(*wt_command(*args), dir:, env:)
   end
 
+  # Runs exe/wt with the Ruby +code+ loaded before it, to stop it at a known point; a run that ends
+  # measures its coverage. Returns [exit status, stdout, stderr], with a nil status after a signal.
+  def wt_with_patch(code, *args, dir:)
+    patch = write_file(sandbox, "patch.rb", "require \"wt\"\n#{code}")
+    command = wt_command(*args)
+    # Just before exe/wt: the measurement of the coverage must start before the patch loads wt.
+    command.insert(command.size - args.size - 1, "-r", patch)
+    run_clean(*command, dir:)
+  end
+
   # Runs +command+ with the variables of clean_env and +env+ alone, like a hook or a cron job that
   # starts wt: nothing of the test process (locale, HOME, PATH, Bundler) reaches it. A nil value in
   # +env+ removes the variable. +input+ goes to stdin. Returns [exit status, stdout, stderr].

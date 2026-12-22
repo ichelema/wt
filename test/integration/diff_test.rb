@@ -2,8 +2,6 @@
 
 require "test_helper"
 require "digest"
-require "json"
-require "rbconfig"
 require "shellwords"
 require_relative "../support/git_sandbox"
 require_relative "../support/wt_command"
@@ -31,7 +29,6 @@ class DiffTest < Minitest::Test
 
   # Loaded before exe/wt: SIGKILL right after the first replica is renamed.
   KILL_AFTER_FIRST_WRITE = <<~RUBY
-    require "wt"
     Wt::Resolve.prepend(Module.new do
       private def replace(...)
         super
@@ -62,16 +59,6 @@ class DiffTest < Minitest::Test
   def pair_id(tree = @tree) = File.read(File.join(git(tree, "rev-parse", "--absolute-git-dir").chomp, "wt-pair-id")).chomp
 
   def manual(path, tree = @tree) = "wt resolve #{Shellwords.escape(path)} --worktree #{Shellwords.escape(tree)} --manual"
-
-  # Type, mode, modification and change time and content of every entry under +dir+: two equal
-  # snapshots mean that nothing was created, removed, rewritten or touched in between.
-  def frozen(dir = sandbox)
-    Dir.glob("**/*", File::FNM_DOTMATCH, base: dir).sort.to_h do |entry|
-      path = File.join(dir, entry)
-      stat = File.lstat(path)
-      [entry, [stat.ftype, stat.mode, stat.mtime, stat.ctime, (Digest::SHA256.file(path).hexdigest if stat.file?)]]
-    end
-  end
 
   # A first synchronization that registers +tree+ and leaves +files+ on both sides.
   def synchronized(files, tree = @tree)
@@ -304,11 +291,8 @@ class DiffTest < Minitest::Test
     synchronized("memory/a.md" => "a\n")
     id = conflicting("memory/a.md", hub: "hub\n", worktree: "worktree\n")
     assert_equal 0, wt("resolve", "memory/a.md", "--manual", dir: @tree).first
-    patch = write_file(sandbox, "patch.rb", KILL_AFTER_FIRST_WRITE)
-    status, = run_clean(RbConfig.ruby, "-I", File.join(ROOT, "lib"), "-r", patch, File.join(ROOT, "exe", "wt"), "resolve",
-      "memory/a.md", "--local", dir: @tree)
 
-    assert_nil status
+    assert_nil wt_with_patch(KILL_AFTER_FIRST_WRITE, "resolve", "memory/a.md", "--local", dir: @tree).first
     assert_path_exists File.join(conflicts_dir, id, "journal.json")
     assert_equal [0, output("memory/a.md", id, MERGE, "  interrupted: a 'wt resolve' stopped before it finished writing the replicas",
       *change("memory/a.md", "base", "hub", "a", "hub"), *change("memory/a.md", "base", "worktree", "a", "worktree"),

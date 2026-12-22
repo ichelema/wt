@@ -1,9 +1,7 @@
 # frozen_string_literal: true
 
 require "test_helper"
-require "digest"
 require "json"
-require "rbconfig"
 require_relative "../support/git_sandbox"
 require_relative "../support/wt_command"
 require_relative "../support/conflict_entries"
@@ -48,12 +46,6 @@ class LogTest < Minitest::Test
 
   def pair_id(tree = @tree) = File.read(File.join(git(tree, "rev-parse", "--absolute-git-dir").chomp, "wt-pair-id")).chomp
 
-  # Runs wt with +code+ loaded before exe/wt.
-  def wt_with_patch(code, *args, dir: @tree)
-    patch = write_file(sandbox, "patch.rb", "require \"wt\"\n#{code}")
-    run_clean(RbConfig.ruby, *COVERAGE_OPTIONS, "-I", File.join(ROOT, "lib"), "-r", patch, File.join(ROOT, "exe", "wt"), *args, dir:)
-  end
-
   # The lines of `wt log`, which exits with +code+, without the time.
   def logged(dir: @main, code: 0)
     status, out, err = log(dir:)
@@ -61,14 +53,6 @@ class LogTest < Minitest::Test
     assert_equal [code, code.zero?], [status, err.empty?], err
     out.b.lines(chomp: true).map { it.force_encoding(Encoding::UTF_8) }.each { assert_match(/\A(\[(OK|CONFLICT|ERROR)\] |  )/n, it.b) }
       .map { it.b.sub(AFTER_LABEL, "] ").force_encoding(Encoding::UTF_8) }
-  end
-
-  def frozen(dir = sandbox)
-    Dir.glob("**/*", File::FNM_DOTMATCH, base: dir).sort.to_h do |entry|
-      path = File.join(dir, entry)
-      stat = File.lstat(path)
-      [entry, [stat.ftype, stat.mode, stat.mtime, stat.ctime, (Digest::SHA256.file(path).hexdigest if stat.file?)]]
-    end
   end
 
   # A first synchronization, which leaves its entry: "new pair, 1 change".
@@ -274,7 +258,7 @@ class LogTest < Minitest::Test
     synchronized
     before = File.binread(history)
     write_file(@main, "memory/b.md", "b\n")
-    code, out, = wt_with_patch(<<~RUBY, "sync")
+    code, out, = wt_with_patch(<<~RUBY, "sync", dir: @tree)
       File.prepend(Module.new do
         def write(text)
           return super unless path.end_with?("history.jsonl")
@@ -297,7 +281,7 @@ class LogTest < Minitest::Test
     write_file(@main, "memory/a.md", "hub\n")
     write_file(@tree, "memory/a.md", "worktree\n")
 
-    assert_nil wt_with_patch("Wt::Pairs.prepend(Module.new { def record(...) = Process.kill(:KILL, Process.pid) })\n", "sync").first
+    assert_nil wt_with_patch("Wt::Pairs.prepend(Module.new { def record(...) = Process.kill(:KILL, Process.pid) })\n", "sync", dir: @tree).first
     assert_equal 10, sync.first
     id = conflict_id("memory/a.md")
     conflict = ["[CONFLICT] #{@tree}: 1 conflict", "  conflict: memory/a.md (merge conflict) #{id}"]
@@ -310,7 +294,7 @@ class LogTest < Minitest::Test
     synchronized("memory/a.md" => LINES.join, "memory/b.md" => "b\n")
     write_file(@main, "memory/a.md", ["hub\n", *LINES.drop(1)].join)
     write_file(@tree, "memory/a.md", [*LINES.take(8), "worktree\n"].join)
-    code, = wt_with_patch(<<~RUBY, "sync")
+    code, = wt_with_patch(<<~RUBY, "sync", dir: @tree)
       Wt::Pairs.prepend(Module.new do
         def synchronize(...)
           raise Wt::Error, "boom" if @merged

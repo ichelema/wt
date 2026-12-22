@@ -90,6 +90,15 @@ module GitSandbox
     path
   end
 
+  # As #snapshot, with the change time too: two equal results mean that nothing was even touched.
+  def frozen(dir = sandbox)
+    Dir.glob("**/*", File::FNM_DOTMATCH, base: dir).sort.to_h do |entry|
+      path = File.join(dir, entry)
+      stat = File.lstat(path)
+      [entry, [stat.ftype, stat.mode, stat.mtime, stat.ctime, (Digest::SHA256.file(path).hexdigest if stat.file?)]]
+    end
+  end
+
   # Type, mode, modification time and content of every entry under +dir+, Git directories included:
   # two equal snapshots mean that nothing was created, removed or rewritten in between.
   def snapshot(dir = sandbox)
