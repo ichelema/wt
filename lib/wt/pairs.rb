@@ -258,7 +258,8 @@ module Wt
     # be the ones the last run left, and their fingerprint is saved after every run that ended with
     # an exit status. A simulation runs on a copy of the archives (section 14, E34): the archives,
     # their fingerprint and the registry stay as they are, so the base does not move. It never runs
-    # the merge helper. +merge+ is the folder of the run of the helper (MergeRun), or nil.
+    # the merge helper. +merge+ is the folder of the run of the helper (MergeRun), or nil. Yields once
+    # Unison ran, before an error of wt about its archives.
     def synchronize(pair, paths:, simulate: false, confirmbigdel: true, merge: nil)
       # A worktree that Git is removing can still have .git when a pass starts, and lose it before
       # the next run of Unison: Unison would propagate the files Git deleted as deletions of the
@@ -276,6 +277,7 @@ module Wt
         before = hub_files(paths)
         result = @unison.sync(pair_dir: pair.dir, roots: [@repository.main_worktree, pair.worktree], paths:, simulate:,
           confirmbigdel:, merge:)
+        yield if block_given?
         settle(pair, result.status, started: File.size?(log).to_i > size)
         record_deletions(pair, before - hub_files(paths))
         result

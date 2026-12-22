@@ -22,10 +22,11 @@ module Wt
     # +pending+ holds [path, change] with change "create", "update" or "delete". +registered+ says
     # that this run created the pair; +would_register+ that a simulation found a worktree to register.
     # +merged+ holds the paths of the clean merges, +changes+ the number of items that Unison
-    # transferred, +files+ and +resolved+ the names of History::Entry, all for the history.
+    # transferred, +files+ and +resolved+ the names of History::Entry, all for the history. +ran+ says
+    # that Unison ran, and may have changed the replicas.
     PairReport = Data.define(:worktree, :id, :registered, :would_register, :conflicts, :errors, :pending, :merged, :changes,
-      :files, :resolved) do
-      def initialize(merged: [], changes: 0, files: nil, resolved: [], **) = super
+      :files, :resolved, :ran) do
+      def initialize(merged: [], changes: 0, files: nil, resolved: [], ran: false, **) = super
 
       def outcome
         if errors.any? then "error"
@@ -514,7 +515,7 @@ module Wt
     # as for a refusal (decision of the user of 2026-12-13).
     def sync_pair(pair, registered)
       # Filled run after run: an error after a merge does not take the merge out of the history.
-      done = {merged: [], changes: 0, files: {}, resolved: []}
+      done = {merged: [], changes: 0, files: {}, resolved: [], ran: false}
       report = begin
         raise @helper_running if @helper_running
 
@@ -525,7 +526,8 @@ module Wt
           pending: [], errors: [[nil, e.message]], **done)
       end
       # Without a summary of Unison the number of changes says nothing: after an error the hub may hold them.
-      save_version(pair.worktree) if report.changes.positive? || report.errors.any?
+      # A pair that failed before Unison brought nothing.
+      save_version(pair.worktree) if report.ran && (report.changes.positive? || report.errors.any?)
       save(pair, report)
       report
     end
@@ -577,7 +579,7 @@ module Wt
 
     # One run of Unison for +pair+, run again without confirmbigdel when it stopped only on shared
     # files that one side deleted. Returns the result and the records of the merge helper by path, and
-    # adds to +done+ the clean merges, the number of items that Unison transferred and their names.
+    # adds to +done+ that Unison ran, the clean merges, the number of items that it transferred and their names.
     # The merge runs only when wt writes and auto_merge_text is true; a pair whose directory is gone
     # gets no run: Pairs#synchronize reports the recovery.
     def unison(pair, runs, done)
@@ -585,7 +587,7 @@ module Wt
       before = states(pair) unless @dry_run
       run = MergeRun.open(pair.dir).tap { runs << it } if !@dry_run && @config.auto_merge_text && File.directory?(pair.dir)
       merge = run&.dir
-      result = @pairs.synchronize(pair, paths:, simulate: @dry_run, merge:)
+      result = @pairs.synchronize(pair, paths:, simulate: @dry_run, merge:) { done[:ran] = true }
       if emptied_files_only?(pair, result)
         result = @pairs.synchronize(pair, paths:, simulate: @dry_run, confirmbigdel: false, merge:)
       end

@@ -159,6 +159,35 @@ class SavedVersionsTest < Minitest::Test
     end
   end
 
+  # A pair that fails before Unison runs brought nothing: a change that an agent makes in the hub meanwhile
+  # is of the main worktree, and the next synchronization saves it.
+  def test_the_origin_when_unison_did_not_run
+    hub("memory/a.md", "a\n")
+    sync
+    {
+      ["missing", "wt-none: command not found"] => "Wt::Runner.prepend(Module.new { def run(name, ...) = super(name == \"unison\" ? \"wt-none\" : name, ...) })\n",
+      ["archives", "recovery needed"] => "Dir.glob(#{File.join(@state, "pairs", "*", "ar*").dump}).each { File.rename(it, \"\#{it}.away\") }\n"
+    }.each do |(name, reason), code|
+      late = File.join(@main, "memory/#{name}.md")
+      code += <<~RUBY
+        Wt::Pairs.prepend(Module.new do
+          def synchronize(...)
+            File.write(#{late.dump}, "late\n")
+            super
+          end
+        end)
+      RUBY
+      status, out, err = wt_with_patch(code, "sync", dir: @tree)
+
+      assert_equal 20, status, name
+      assert_includes out + err, reason
+      assert_empty versions("memory/#{name}.md"), name
+      wt("sync", dir: @tree)
+
+      assert_equal [[HUB, "late\n"]], versions("memory/#{name}.md"), name
+    end
+  end
+
   # The files that a merge killed halfway leaves in the hub are not shared files: the next synchronization
   # moves them away (WT_PLAN.md, section 7).
   def test_the_leftovers_of_a_merge_are_not_saved
