@@ -15,11 +15,19 @@ All notable changes to wt are listed here. The format follows
   versions that the last `wt sync` recorded, says when a file changed after that, takes no lock and
   writes nothing; the Git configuration of the user does not change its output (ICH-800).
 - `wt log` shows the history of the synchronizations of every worktree, also of the removed ones: the
-  time, the result, the number of changes, the files that wt merged, the conflicts with their id and
-  the errors. `wt sync`, `wt attach`, `wt remove`, `wt resolve` and the hooks add an entry to
+  time, the result, the number of changes, the files that changed or that wt merged, the conflicts that
+  closed, the open ones with their id and the errors. `wt sync`, `wt attach`, `wt remove`, `wt resolve` and the hooks add an entry to
   `.git/unison/state/history.jsonl` when they bring news; the last 1000 stay. A history that wt cannot
   write is a `[WARNING]` line, and `warnings` in the JSON of `wt sync` and `wt remove`, and never
-  changes the exit code (ICH-801).
+  changes the exit code (ICH-801, ICH-809).
+- Every synchronization saves the shared files of the main worktree, when they changed, in a private
+  Git repository, `.git/unison/history.git`: first the changes made there, then the ones that each
+  linked worktree brings. `wt log <file>` shows the versions of a file, or of the files of a
+  directory, with the time, the worktree that brought the change and the difference from the version
+  before. The repository of the project and the Git configuration of the user do not change, and do
+  not count. A save that fails is a `[WARNING]` line and never changes the exit code (ICH-809).
+- `wt compact` packs the saved versions and prints the space before and after; `wt compact --clear`
+  deletes them all (ICH-809).
 
 ## [0.2.0] - 2026-12-21
 

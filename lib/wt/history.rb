@@ -13,14 +13,20 @@ module Wt
     # +changes+ is the number of items that Unison copied, deleted or merged, where a new directory is
     # one item with all it holds (section 14, E61); +merged+ the paths of the clean merges; +conflicts+
     # holds [path, reason, id] and +errors+ [path, reason], with a nil path for an error of the whole
-    # pair, as in Sync::PairReport.
-    Entry = Data.define(:time, :pair, :worktree, :outcome, :code, :registered, :changes, :merged, :conflicts, :errors) do
+    # pair, as in Sync::PairReport. +files+ holds the change of every file that the run changed, one
+    # of CHANGES by path, or is nil when wt could not tell them; +resolved+ the paths of the
+    # conflicts that the run closed.
+    Entry = Data.define(:time, :pair, :worktree, :outcome, :code, :registered, :changes, :merged, :conflicts, :errors, :files,
+      :resolved) do
+      def initialize(files: nil, resolved: [], **) = super
+
       # Whether the run says that +path+ reached both replicas: after an error of the path, or of the
       # whole pair, the merge may be in one replica only (ICH-808).
       def confirmed?(path) = errors.none? { |failed, _| failed.nil? || failed.b == path.b }
     end
 
     OUTCOMES = %w[ok conflict error].freeze
+    CHANGES = %w[create update delete].freeze
 
     # The entries that `wt log` shows and that a rewrite keeps. The file is written again only when
     # it holds SLACK more: a run adds one line, whatever the size of the file is.
@@ -96,7 +102,9 @@ module Wt
        "outcome" => entry.outcome, "code" => entry.code, "registered" => entry.registered, "changes" => entry.changes,
        "merged" => entry.merged.map { Pairs.encode(it) },
        "conflicts" => entry.conflicts.map { |path, reason, id| {"path" => Pairs.encode(path), "reason" => text(reason), "id" => id} },
-       "errors" => entry.errors.map { |path, reason| {"path" => path && Pairs.encode(path), "reason" => text(reason)} }}
+       "errors" => entry.errors.map { |path, reason| {"path" => path && Pairs.encode(path), "reason" => text(reason)} },
+       "files" => entry.files&.map { |path, change| {"path" => Pairs.encode(path), "change" => change} },
+       "resolved" => entry.resolved.map { Pairs.encode(it) }}
     end
 
     # A message may quote a file name that is not valid UTF-8, and JSON text is UTF-8.
@@ -110,7 +118,8 @@ module Wt
       Entry.new(time: data["time"], pair: data["pair"], worktree: Pairs.decode(data["worktree"]), outcome: data["outcome"],
         code: data["code"], registered: data["registered"], changes: data["changes"], merged: data["merged"].map { Pairs.decode(it) },
         conflicts: data["conflicts"].map { [Pairs.decode(it["path"]), it["reason"], it["id"]] },
-        errors: data["errors"].map { [it["path"] && Pairs.decode(it["path"]), it["reason"]] })
+        errors: data["errors"].map { [it["path"] && Pairs.decode(it["path"]), it["reason"]] },
+        files: data["files"]&.to_h { [Pairs.decode(it["path"]), it["change"]] }, resolved: data.fetch("resolved", []).map { Pairs.decode(it) })
     rescue JSON::ParserError, ArgumentError
       # ArgumentError: a time that is not valid UTF-8, which JSON.parse lets through.
       nil
@@ -120,10 +129,14 @@ module Wt
       data["version"] == 1 && data["time"].is_a?(String) && data["time"].match?(Pairs::TIME) && data["pair"].is_a?(String) &&
         path?(data["worktree"]) && OUTCOMES.include?(data["outcome"]) && data["code"].is_a?(Integer) &&
         [true, false].include?(data["registered"]) && data["changes"].is_a?(Integer) &&
-        data["merged"].is_a?(Array) && data["merged"].all? { path?(it) } &&
+        paths?(data["merged"]) && paths?(data.fetch("resolved", [])) && (data["files"].nil? || files?(data["files"])) &&
         reasons?(data["conflicts"]) { path?(it["path"]) && (it["id"].nil? || it["id"].is_a?(String)) } &&
         reasons?(data["errors"]) { it["path"].nil? || path?(it["path"]) }
     end
+
+    def paths?(list) = list.is_a?(Array) && list.all? { path?(it) }
+
+    def files?(list) = list.is_a?(Array) && list.all? { it.is_a?(Hash) && path?(it["path"]) && CHANGES.include?(it["change"]) }
 
     def reasons?(list) = list.is_a?(Array) && list.all? { it.is_a?(Hash) && it["reason"].is_a?(String) && yield(it) }
 

@@ -196,6 +196,7 @@ module Wt
       backup(entry, sides)
       @registry.keep_bytes(entry.id, target.delete("content")) unless target["type"] == "missing"
       journal = {"version" => 1, "action" => @action.to_s, "time" => Pairs.now, "target" => target, "sides" => sides}
+      save_version
       write(entry, journal)
       finish(entry)
     rescue Changed
@@ -591,11 +592,17 @@ module Wt
         data["directories"].is_a?(Array) && data["directories"].all? { it.is_a?(String) && Pairs.base64?(it) }
     end
 
+    # Saves the hub before the resolution, then the version it wrote, which comes from +worktree+: the
+    # synchronization after it would take it for a change made in the main worktree. A save that fails
+    # here fails there again, and that report has the warning.
+    def save_version(worktree = nil) = Versions.new(@repository).save(@config.paths, worktree:)
+
     # The synchronization after the writes: the pair, then every pair as `wt sync --all`, under the
     # same lock (criterion 10). The entry is resolved only when the run of its pair no longer finds
     # the conflict. An error of a synchronization is in the report: the output always says whether
     # the entry is closed (criterion 11).
     def finish(entry)
+      save_version(@pair.worktree)
       reports = []
       runs = [Sync.new(worktree: @pair.worktree), Sync.new(all: true)].map do |sync|
         sync.run_locked(@repository, @config).tap { reports << it }.then { [it.code, it.message] }

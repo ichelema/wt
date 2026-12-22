@@ -80,7 +80,7 @@ module Wt
     # then a path that it does not name is no longer in conflict. +records+ holds the records of the
     # merge helper by path as bytes (MergeRun::Record), with the copies of the base and of the
     # candidate. Returns the ids, in the order of +conflicts+ (nil where a new entry could not be
-    # written), and the errors of the writes as [path, message].
+    # written), the errors of the writes as [path, message], and the paths of the entries it closed.
     def update(pair, conflicts:, errors:, paths:, records: {})
       valid = entries.first
       clean_leftovers(valid.map(&:id))
@@ -98,16 +98,18 @@ module Wt
         end
       end
       named = (conflicts + errors).map(&:first)
+      closed = []
       open.each do |entry|
         next unless closable?(entry, named, paths)
 
         begin
           close(entry)
+          closed << entry.path
         rescue Error, SystemCallError => e
           failures << [entry.path, "cannot close the conflict #{entry.id} in #{dir}: #{ConflictRegistry.text(e.message)}"]
         end
       end
-      [ids, failures]
+      [ids, failures, closed]
     end
 
     # The entry +id+ (an Entry, or an Invalid one), read again.

@@ -687,6 +687,8 @@ class StalePairsTest < Minitest::Test
   def test_an_orphan_entry_whose_id_is_not_an_id_deletes_nothing
     gone = File.join(sandbox, "gone")
     File.write(registry_path, JSON.generate("version" => 1, "pairs" => [{"id" => "..", "worktree" => [gone].pack("m0"), "archives" => nil}]))
+    # The first synchronization saves the hub (ICH-809), then nothing changes any more.
+    assert_equal 20, wt("sync", dir: @main).first
     before = snapshot(@state)
     files = snapshot
 

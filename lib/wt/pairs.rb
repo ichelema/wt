@@ -79,7 +79,9 @@ module Wt
     end
 
     # The time of a write of the state, in UTC: it matches TIME.
-    def self.now = Time.now.utc.strftime("%Y-%m-%dT%H:%M:%SZ")
+    def self.now = time(Time.now)
+
+    def self.time(at) = at.utc.strftime("%Y-%m-%dT%H:%M:%SZ")
 
     def registry_path = File.join(@repository.state_dir, "state", "pairs.json")
 

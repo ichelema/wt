@@ -56,15 +56,15 @@ module Wt
     # The Ctrl-C of a terminal reaches wt and the program together, and the program may still be
     # saving its state (Unison, section 14, E25); the timeout of a hook may stop wt alone. run waits
     # for the end of the program, then raises the signal. Leaving at once would close the pipes
-    # under the threads that read them, and lose the status.
-    def run(*command, chdir: nil, env: {})
+    # under the threads that read them, and lose the status. +input+ goes to the stdin of the program.
+    def run(*command, chdir: nil, env: {}, input: nil)
       program, *arguments = command
       options = chdir ? {chdir:} : {}
       self.class.holding_signals do
         # A lone string would be split into words, or handed to a shell: the [program, argv0] form never is.
         Open3.popen3(GIT_LOCAL_ENV.merge(env), [program, program], *arguments, **options) do |stdin, stdout, stderr, process|
-          stdin.close
           readers = [stdout, stderr].map { |io| Thread.new { io.read } }
+          feed(stdin, input)
           status = process.value
           Result.new(stdout: readers[0].value, stderr: readers[1].value, status: status.exitstatus)
         end
@@ -76,6 +76,17 @@ module Wt
       raise Error, "#{program}: command not found"
     rescue SystemCallError => e
       raise Error, "cannot run #{program}: #{e.message}"
+    end
+
+    private
+
+    # A program that stops before the end of +input+ closes the pipe: its status and its stderr say why.
+    def feed(stdin, input)
+      stdin.binmode.write(input) if input
+    rescue Errno::EPIPE
+      nil
+    ensure
+      stdin.close
     end
   end
 end

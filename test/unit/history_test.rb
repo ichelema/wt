@@ -43,7 +43,7 @@ class HistoryTest < Minitest::Test
     paths = ["memory/a b.md", "memory/perché.md", "memory/caf\xE9.md", "memory/two\nlines.md"]
     written = entry(3, worktree: "/w/w\xE9rk", outcome: "error", code: 20, registered: true, merged: paths,
       conflicts: paths.map { [it, "merge conflict", "c-12345678"] } + [["memory/x.md", "merge conflict", nil]],
-      errors: [[nil, "bad \xE9".b], [paths.last, "failed"]])
+      errors: [[nil, "bad \xE9".b], [paths.last, "failed"]], files: paths.zip(%w[create update delete create]).to_h, resolved: paths)
 
     assert_nil @history.add(written)
     assert_equal [[written.with(errors: [[nil, "bad \uFFFD"], [paths.last, "failed"]])], []], @history.read
@@ -72,7 +72,8 @@ class HistoryTest < Minitest::Test
     broken = ["{not json\n", "[]\n", "\xFF\xFE\n".b, "\n", *[{"version" => 2}, {"time" => "now"}, {"worktree" => "%"}, {"outcome" => "odd"},
       {"code" => "0"}, {"changes" => nil}, {"registered" => nil}, {"merged" => ["%"]}, {"merged" => nil}, {"conflicts" => [{}]},
       {"conflicts" => [{"path" => nil, "reason" => "x", "id" => nil}]}, {"errors" => [{"path" => 1, "reason" => "x"}]},
-      {"pair" => nil}].map { "#{JSON.generate(valid.merge(it))}\n" }]
+      {"pair" => nil}, {"files" => ["a"]}, {"files" => [{"path" => "%", "change" => "create"}]}, {"files" => [{"path" => "YQ==", "change" => "odd"}]},
+      {"resolved" => ["%"]}, {"resolved" => nil}].map { "#{JSON.generate(valid.merge(it))}\n" }]
     broken.each do |line|
       File.binwrite(@path, [good.first, line, good.last].join.b)
 
@@ -83,6 +84,15 @@ class HistoryTest < Minitest::Test
       assert_nil @history.add(entry(3))
       assert_equal [[1, 2, 3], []], [changes, @history.read.last], line.inspect
     end
+  end
+
+  # An entry written before the names of the files (ICH-801) stays.
+  def test_an_entry_without_the_names
+    old = JSON.parse(lines(1).first).except("files", "resolved")
+    File.write(@path, "#{JSON.generate(old)}\n")
+
+    assert_nil @history.add(entry(2, files: {}))
+    assert_equal [[entry(1), entry(2, files: {})], []], @history.read
   end
 
   # A byte that is not UTF-8 inside a string: JSON.parse takes it, and the check of the time raises
@@ -166,6 +176,14 @@ class HistoryTest < Minitest::Test
       report(entry(1, outcome: "conflict", conflicts: [["a", "merge conflict", "c-12345678"], ["b", "conflicting updates", nil]]))
     assert_equal ["No synchronizations recorded"], report
     assert_equal ["[ERROR] x:1: broken"], report(errors: ["x:1: broken"])
+  end
+
+  # One line for each file: a merge or a closed conflict says more than the change.
+  def test_the_names_of_the_files
+    files = {"a" => "create", "b" => "update", "c" => "delete", "m" => "update", "r" => "update"}
+
+    assert_equal ["  merged: m", "  created: a", "  updated: b", "  deleted: c", "  resolved: r", "  conflict: x (merge conflict)"],
+      report(entry(5, files:, merged: ["m"], resolved: ["r"], conflicts: [["x", "merge conflict", nil]])).drop(1)
   end
 
   # ICH-808: after an error of the pair, or of the file, the merge may be in one replica only.

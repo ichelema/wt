@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Verify of the phase 7 batches on the installed gem. Batch 7a (ICH-800, ICH-801): wt diff (groups A
-# to D) and wt log (groups E to H).
+# to D) and wt log (groups E to H). ICH-814 and ICH-809: the saved versions, wt log <file> and wt
+# compact (groups I to L).
 # Usage: fase7.sh <temporary dir with bin/ and gh/> <dir of the ruby binary>
 # One line per proof; the full capture only on a mismatch. See section 10 of .claude/skills/verify/SKILL.md.
 V=$1
@@ -112,7 +113,7 @@ run "diff da una directory corrente cancellata: 20" 20 "wt: " "$V/cwd" sh -c 'mk
 section "E. CLI di wt log"
 check "help elenca log" 0 "  log " "$V/cwd" help
 check "help log: novità e limite" 0 "only when it brought news" "$V/cwd" help log
-check "log con un argomento: 64" 64 "unexpected argument 'x'" "$R" log x
+check "log con due argomenti: 64" 64 "unexpected argument 'b'" "$R" log a b
 check "log --json: 64" 64 "invalid option: --json" "$R" log --json
 L="$F/log"; LW="$L/.claude/worktrees"; H="$L/.git/unison/state/history.jsonl"
 newrepo "$L"; mkdir -p "$L/memory"; printf 'l1\nl2\nl3\nl4\nl5\nl6\n' > "$L/memory/m.md"; echo a > "$L/memory/a.md"
@@ -176,6 +177,93 @@ section "H. Ambiente ostile"
 check "repository non ASCII senza locale: 0" 0 "caf" "$F/wörk" log
 WTX=(GIT_DIR="$L/.git"); check "nome non UTF-8 con GIT_DIR ereditata: 0" 0 "conflict: memory/$NU (merge conflict)" "$F/wörk" log; WTX=()
 run "log da una directory corrente cancellata: 20" 20 "wt: " "$V/cwd" sh -c 'mkdir gone8 && cd gone8 && rmdir ../gone8 && exec wt log'
+
+section "I. CLI di wt log <file> e di wt compact"
+S="$F/versioni"; SW="$S/.claude/worktrees"; G="$S/.git/unison/history.git"
+newrepo "$S"; mkdir -p "$S/memory"; printf 'l1\nl2\nl3\nl4\nl5\nl6\n' > "$S/memory/m.md"
+check "help elenca compact" 0 "  compact [--clear]" "$V/cwd" help
+check "help compact: che cosa resta dopo --clear" 0 "backups of Unison (.git/unison/pairs)" "$V/cwd" help compact
+check "help log: le versioni di un file" 0 "With <file>, wt log shows every saved version" "$V/cwd" help log
+check "compact senza wt init: 20" 20 "run 'wt init'" "$S" compact
+check "compact con un argomento: 64" 64 "unexpected argument 'x'" "$S" compact x
+check "init" 0 "Initialized wt" "$S" init
+for bad in "" /etc/passwd ../m.md .; do check "log «$bad»: 64" 64 "must be a path relative to the root" "$S" log "$bad"; done
+check "compact senza versioni: 0" 0 "No saved versions in" "$S" compact
+check "log di un file senza versioni: 0" 0 "No saved versions of memory/m.md" "$S" log memory/m.md
+
+section "J. Le versioni: prima e dopo la sincronizzazione"
+versions() { grep -c '^\[SAVED\]' "$V/out"; }
+check "sync --dry-run" 0 "" "$S" sync --dry-run; check "status" 0 "" "$S" status
+expect "dry-run e status non salvano" test ! -e "$G"
+check "sync senza worktree" 0 "" "$S" sync; check "la versione del main" 0 "main worktree" "$S" log memory/m.md
+expect "una versione" test "$(versions)" = 1
+expect "history.git leggibile solo dall'utente" test "$(stat -c %a "$G")" = 700
+nohook "$S" --detach "$SW/a"; check "sync --all registra a" 0 "[REGISTERED]" "$S" sync --all
+sed -i 's/^l1$/hub/' "$S/memory/m.md"; sed -i 's/^l6$/worktree/' "$SW/a/memory/m.md"; mkdir -p "$SW/a/memory/nuova/dentro"; echo n > "$SW/a/memory/nuova/dentro/n.md"
+check "sync con un merge e una cartella nuova" 0 "[OK]" "$SW/a" sync
+check "log memory/m.md" 0 "[SAVED]" "$SW/a" log memory/m.md
+expect "tre versioni: main, main prima del merge, worktree" test "$(versions)" = 3
+expect "l'ultima viene dal worktree" test "$(grep '^\[SAVED\]' "$V/out" | tail -1 | cut -d' ' -f3-)" = .claude/worktrees/a
+expect "la modifica del main ha la sua versione" has "+hub"
+expect "la modifica del worktree ha la sua" has "+worktree"
+check "wt log ha i nomi: merge" 0 "  merged: memory/m.md" "$S" log
+expect "wt log ha i nomi: file nella cartella nuova" has "  created: memory/nuova/dentro/n.md"
+P1=$(print "$G"); check "sync senza cambi" 0 "[OK]" "$S" sync --all
+expect "niente di nuovo in history.git" test "$(print "$G")" = "$P1"
+echo hub > "$S/memory/c.md"; echo wt > "$SW/a/memory/c.md"; check "conflitto: 10" 10 "memory/c.md" "$S" sync --all
+check "resolve --manual" 0 "manual/hub.md" "$SW/a" resolve memory/c.md --manual
+check "resolve --local" 0 "[RESOLVED]" "$SW/a" resolve memory/c.md --local
+check "la versione risolta viene dal worktree" 0 ".claude/worktrees/a" "$S" log memory/c.md
+expect "due versioni" test "$(versions)" = 2
+check "wt log dice che il conflitto è chiuso" 0 "  resolved: memory/c.md" "$S" log
+mv "$S/memory/c.md" "$F/c.md"; check "cancellazione" 0 "[OK]" "$S" sync --all; check "wt log la nomina" 0 "  deleted: memory/c.md" "$S" log
+check "wt remove" 0 "[REMOVED]" "$S" remove "$SW/a"
+check "le versioni restano dopo wt remove" 0 "+worktree" "$S" log memory/m.md
+
+section "K. Byte, nomi e configurazione Git ostile"
+project() { git -C "$S" status --porcelain --ignored; git -C "$S" for-each-ref; git -C "$S" count-objects -v; sha256sum "$S/.git/config" "$S/.git/HEAD"; }
+BEFORE=$(project)
+printf '* text eol=lf\n' > "$S/memory/.gitattributes"; printf 'a\r\nb' > "$S/memory/due parole.md"; printf 'x\0\033[31m' > "$S/memory/bin"; echo n > "$S/memory/$NU"; echo q > "$S/memory/git~1"
+mkdir -p "$F/xdg/git" "$F/hooks"; printf '* -diff\n' > "$F/xdg/git/attributes"; printf '#!/bin/sh\ntouch "%s/ran"\nexit 1\n' "$F" > "$F/hooks/reference-transaction"; chmod +x "$F/hooks/reference-transaction"
+printf '[commit]\n\tgpgsign = true\n[core]\n\tautocrlf = true\n\thooksPath = %s/hooks\n[color]\n\tui = always\n[diff]\n\texternal = false\n[init]\n\tdefaultObjectFormat = sha256\n' "$F" > "$F/gitconfig"
+WTX=(GIT_CONFIG_GLOBAL="$F/gitconfig" XDG_CONFIG_HOME="$F/xdg" GIT_EXTERNAL_DIFF=false GIT_DIFF_OPTS=--unified=0)
+check "sync con configurazione ostile" 0 "" "$S" sync --all
+check "log con configurazione ostile" 0 "+++ b/memory/due parole.md" "$S" log "memory/due parole.md"
+cp "$V/out" "$F/ostile"; WTX=()
+check "log senza" 0 "" "$S" log "memory/due parole.md"; expect "stesso output" cmp -s "$V/out" "$F/ostile"
+expect "nessun hook dell'utente" test ! -e "$F/ran"
+git --git-dir "$G" cat-file blob "refs/heads/main:memory/due parole.md" > "$F/blob"; expect "byte identici" cmp -s "$S/memory/due parole.md" "$F/blob"
+git --git-dir "$G" cat-file blob refs/heads/main:memory/bin > "$F/blob"; expect "binario identico" cmp -s "$S/memory/bin" "$F/blob"
+check "log di un binario" 0 "not a text file: its content is not shown" "$S" log memory/bin
+expect "nessun ESC sul terminale" test "$(tr -dc '\033\000' < "$V/out" | wc -c)" = 0
+check "log di un nome non UTF-8" 0 "+++ b/memory/$NU" "$S" log "memory/$NU"
+expect "repository del progetto identico" test "$BEFORE" = "$(project)"
+
+section "L. Compattazione, lock, cancellazione, danni"
+for n in $(seq 1 25); do seq 1 200 | sed "s/^$n\$/cambio $n/" > "$S/memory/l.md"; ( cd "$S" && wtenv wt sync ) >/dev/null 2>&1; done
+check "log memory/l.md" 0 "" "$S" log memory/l.md; cp "$V/out" "$F/prima"; expect "25 versioni" test "$(versions)" = 25
+PS1=$(print "$S/.git/unison/state")
+check "compact" 0 " -> " "$S" compact
+expect "meno spazio" test "$(sed -E 's/.*: ([0-9]+) KB -> .*/\1/' "$V/out")" -gt "$(sed -E 's/.* -> ([0-9]+) KB/\1/' "$V/out")"
+check "log dopo compact" 0 "" "$S" log memory/l.md; expect "stesse versioni" cmp -s "$V/out" "$F/prima"
+expect "wt log e registri invariati" test "$(print "$S/.git/unison/state")" = "$PS1"
+sed -i 's/^lock_timeout_seconds:.*/lock_timeout_seconds: 0/' "$S/.git/unison/config.yml"
+( exec 9>>"$S/.git/unison/sync.lock"; flock 9; sleep 20 ) & LOCKER=$!
+sleep 0.5; check "compact con il lock occupato: 11" 11 "another wt process holds the lock" "$S" compact
+check "compact --clear con il lock occupato: 11" 11 "another wt process holds the lock" "$S" compact --clear
+check "log <file> con il lock occupato: 0" 0 "[SAVED]" "$S" log memory/l.md
+pkill -P "$LOCKER" sleep; wait "$LOCKER" 2>/dev/null
+touch "$G/refs/heads/main.lock"; echo lock > "$S/memory/lock.md"
+check "un lock di Git rimasto non ferma il salvataggio" 0 "" "$S" sync; check "la versione c'è" 0 "+lock" "$S" log memory/lock.md
+mkdir -p "$F/tolti"; mv "$G/refs/heads/main" "$G/packed-refs" "$F/tolti/"; echo danno > "$S/memory/danno.md"
+check "history.git rovinato: avviso e 0" 0 "[WARNING] cannot save the shared files" "$S" sync
+PG=$(print "$G"); check "compact: 20" 20 "cannot read the last version" "$S" compact
+expect "niente cancellato" test "$(print "$G")" = "$PG"
+check "compact --clear" 0 "Deleted every saved version" "$S" compact --clear
+check "wt log resta" 0 "  merged: memory/m.md" "$S" log
+check "sync riparte" 0 "" "$S" sync; check "la prima versione nuova" 0 "+danno" "$S" log memory/danno.md
+expect "una sola versione" test "$(versions)" = 1
+run "log <file> da una directory corrente cancellata: 20" 20 "wt: " "$V/cwd" sh -c 'mkdir gone9 && cd gone9 && rmdir ../gone9 && exec wt log memory/m.md'
 
 section "Z. HOME e ~/.unison"
 expect "la HOME di prova resta vuota" test -z "$(ls -A "$F/home")"

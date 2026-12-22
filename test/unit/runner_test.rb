@@ -65,6 +65,21 @@ class RunnerTest < Minitest::Test
     assert_nil ENV.fetch("WT_RUNNER_TEST", nil)
   end
 
+  # More than a pipe holds, in both directions at once, as bytes.
+  def test_input_reaches_the_program_as_it_is
+    input = "\xFF\r\n\0".b * 100_000
+
+    assert_equal input, @runner.run("cat", input:).stdout.b
+    assert_equal "", @runner.run("cat").stdout
+  end
+
+  # A program that does not read its input: its status and its stderr, and not a broken pipe.
+  def test_a_program_that_stops_before_the_end_of_the_input
+    result = @runner.run("sh", "-c", "echo no >&2; exit 3", input: "x" * 1_000_000)
+
+    assert_equal ["no\n", 3], [result.stderr, result.status]
+  end
+
   def test_a_program_killed_by_a_signal_has_no_exit_status
     result = @runner.run("sh", "-c", "kill -KILL $$")
 

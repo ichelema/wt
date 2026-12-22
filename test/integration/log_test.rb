@@ -19,7 +19,7 @@ class LogTest < Minitest::Test
   BACKTRACE = /\.rb:\d+:in /
   TIME = /\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ/
   AFTER_LABEL = /\] #{TIME} /n
-  USAGE = "Usage: wt log"
+  USAGE = "Usage: wt log [<file>]"
   NOT_INITIALIZED = "wt: wt is not initialized in this repository: run 'wt init'\n"
   LINES = (1..9).map { "l#{it}\n" }.freeze
 
@@ -64,7 +64,7 @@ class LogTest < Minitest::Test
   end
 
   # A first synchronization copies the whole directory memory/: one change, whatever it holds.
-  def registered(tree = @tree) = "[OK] #{tree}: new pair, 1 change"
+  def registered(tree = @tree, files: ["memory/a.md"]) = ["[OK] #{tree}: new pair, 1 change", *files.map { "  created: #{it}" }]
 
   def conflicting(path = "memory/a.md", tree = @tree)
     write_file(@main, path, "hub\n")
@@ -78,7 +78,7 @@ class LogTest < Minitest::Test
     assert_equal [0, "No synchronizations recorded\n", ""], log
     synchronized
 
-    assert_equal [registered], logged
+    assert_equal registered, logged
     before = frozen(File.dirname(history))["history.jsonl"]
     assert_equal 0, sync.first
     assert_equal 0, sync("--all").first
@@ -91,7 +91,7 @@ class LogTest < Minitest::Test
     File.unlink(File.join(@tree, "memory/a.md"))
     assert_equal 0, sync("--all").first
 
-    assert_equal [registered, "[OK] #{@tree}: 3 changes"], logged
+    assert_equal [*registered, "[OK] #{@tree}: 3 changes", "  deleted: memory/a.md", "  created: memory/b.md", "  created: memory/c.md"], logged
     data = JSON.parse(File.readlines(history).last)
 
     assert_equal [1, pair_id, "ok", 0], data.values_at("version", "pair", "outcome", "code")
@@ -104,21 +104,21 @@ class LogTest < Minitest::Test
     write_file(@tree, "memory/a.md", [*LINES.take(8), "worktree\n"].join)
     assert_equal 0, sync.first
 
-    assert_equal [registered, "[OK] #{@tree}: 1 change", "  merged: memory/a.md"], logged
+    assert_equal [*registered(files: ["memory/a.md", "memory/b.md"]), "[OK] #{@tree}: 1 change", "  merged: memory/a.md"], logged
   end
 
   # The hooks synchronize at every turn: the same open conflict, or the same error, is there once.
   def test_a_conflict_is_there_once_until_wt_resolve_closes_it
     synchronized
     id = conflicting
-    opened = [registered, "[CONFLICT] #{@tree}: 1 conflict", "  conflict: memory/a.md (merge conflict) #{id}"]
+    opened = [*registered, "[CONFLICT] #{@tree}: 1 conflict", "  conflict: memory/a.md (merge conflict) #{id}"]
     3.times { assert_equal 10, sync("--all").first }
 
     assert_equal opened, logged
     assert_equal 0, wt("resolve", "memory/a.md", "--manual", dir: @tree).first
     assert_equal 0, wt("resolve", "memory/a.md", "--root", dir: @tree).first
 
-    assert_equal [*opened, "[OK] #{@tree}: synchronization complete"], logged
+    assert_equal [*opened, "[OK] #{@tree}: synchronization complete", "  resolved: memory/a.md"], logged
   end
 
   # A file that changes while a conflict stays open is news.
@@ -128,7 +128,7 @@ class LogTest < Minitest::Test
     write_file(@main, "memory/b.md", "b\n")
     assert_equal 10, sync.first
 
-    assert_equal ["[CONFLICT] #{@tree}: 1 change, 1 conflict", "  conflict: memory/a.md (merge conflict) #{id}"], logged.last(2)
+    assert_equal ["[CONFLICT] #{@tree}: 1 change, 1 conflict", "  created: memory/b.md", "  conflict: memory/a.md (merge conflict) #{id}"], logged.last(3)
   end
 
   def test_an_error_is_there_once
@@ -139,7 +139,7 @@ class LogTest < Minitest::Test
     2.times { assert_equal 20, sync.first }
     assert_equal 20, sync("--all").first
 
-    assert_equal [registered, "[ERROR] #{@tree}: 1 error", "  #{message}"], logged
+    assert_equal [*registered, "[ERROR] #{@tree}: 1 error", "  #{message}"], logged
     FileUtils.rm_rf(File.join(@main, "memory", "nested"))
     assert_equal 0, sync.first
 
@@ -151,7 +151,7 @@ class LogTest < Minitest::Test
     assert_equal 0, wt("attach", @tree, dir: @main).first
     write_file(@tree, "memory/b.md", "b\n")
     assert_equal 0, wt("remove", @tree, dir: @main).first
-    expected = [registered, "[OK] #{@tree}: 1 change"]
+    expected = [*registered, "[OK] #{@tree}: 1 change", "  created: memory/b.md"]
 
     assert_equal expected, logged
     # A pair whose worktree Git removed: the next synchronization deletes it as an orphan.
@@ -162,7 +162,7 @@ class LogTest < Minitest::Test
 
     assert_equal 0, code
     assert_includes out, "[DELETED] #{orphan}"
-    assert_equal [*expected, registered(orphan)], logged
+    assert_equal [*expected, *registered(orphan, files: ["memory/a.md", "memory/b.md"])], logged
   end
 
   # A new pair is registered once, whatever the passes that follow in the same command (finding #1 of
@@ -176,7 +176,8 @@ class LogTest < Minitest::Test
     assert_equal 0, code
     assert_equal ["[REGISTERED] #{fresh}: new pair #{pair_id(fresh)}"], out.lines(chomp: true).grep(/REGISTERED/)
     assert_includes out, "after 2 passes"
-    assert_equal [registered, "[OK] #{@tree}: 1 change", registered(fresh), "[OK] #{fresh}: 1 change"].sort, logged.sort
+    created = "  created: memory/b.md"
+    assert_equal [*registered, "[OK] #{@tree}: 1 change", created, *registered(fresh), "[OK] #{fresh}: 1 change", created].sort, logged.sort
   end
 
   # The pass after the registration has nothing to do for the new pair: it leaves no entry.
@@ -207,7 +208,7 @@ class LogTest < Minitest::Test
 
     2.times { assert_equal 0, wt_hook("stop", input, dir: @tree).first }
 
-    assert_equal [registered, "[OK] #{@tree}: 1 change"], logged
+    assert_equal [*registered, "[OK] #{@tree}: 1 change", "  created: memory/b.md"], logged
   end
 
   # Decision of the user of 2026-12-22: a file may change here for a merge of another pair.
@@ -215,7 +216,7 @@ class LogTest < Minitest::Test
     other = add_worktree(@main, File.join(@main, ".wts", "other"), "--detach")
     synchronized
     synchronized({}, other)
-    expected = [registered, "[OK] .wts/other: new pair, 1 change"]
+    expected = [*registered, *registered(".wts/other")]
 
     [@main, @tree, other, File.join(@tree, "memory")].each { assert_equal expected, logged(dir: it), it }
   end
@@ -248,7 +249,7 @@ class LogTest < Minitest::Test
     write_file(@main, "memory/b.md", "b\n")
     assert_equal 0, sync.first
 
-    assert_equal [registered, "[OK] #{@tree}: 1 change"], logged
+    assert_equal [*registered, "[OK] #{@tree}: 1 change", "  created: memory/b.md"], logged
   end
 
   # Decision of the user of 2026-12-22: a warning, and the code of the synchronization.
@@ -321,7 +322,7 @@ class LogTest < Minitest::Test
     id = conflict_id("memory/a.md")
     conflict = ["[CONFLICT] #{@tree}: 1 conflict", "  conflict: memory/a.md (merge conflict) #{id}"]
 
-    assert_equal [registered, *conflict, *conflict], logged
+    assert_equal [*registered, *conflict, *conflict], logged
   end
 
   # The second run of Unison, which follows a merge, stops with an error: the merge is still there.
@@ -341,6 +342,88 @@ class LogTest < Minitest::Test
 
     assert_equal 20, code
     assert_equal ["[ERROR] #{@tree}: 1 change, 1 error", "  merge not confirmed: memory/a.md", "  error: boom"], logged.last(3)
+  end
+
+  # Criterion of ICH-809: every file has its name, while Unison counts a new directory as one change
+  # (section 14, E61). An empty directory and other permissions are changes too.
+  def test_the_names_of_the_changed_files
+    synchronized("memory/a.md" => "a\n", "memory/b.md" => "b\n", "memory/x" => "file\n", "memory/old/deep.md" => "d\n", "memory/s/s.md" => "s\n")
+    File.symlink("a.md", File.join(@tree, "memory/link"))
+    write_file(@tree, "memory/new/one/two.md", "2\n")
+    write_file(@tree, "memory/new/three.md", "3\n")
+    FileUtils.mkdir_p(File.join(@main, "memory/empty/inside"))
+    write_file(@main, "memory/a.md", "changed\n")
+    File.chmod(0o600, File.join(@main, "memory/b.md"))
+    File.chmod(0o700, File.join(@tree, "memory/s"))
+    FileUtils.rm_r(File.join(@main, "memory/old"))
+    File.unlink(File.join(@main, "memory/x"))
+    write_file(@main, "memory/x/inside.md", "i\n")
+    assert_equal 0, sync.first
+
+    assert_equal ["  updated: memory/a.md", "  updated: memory/b.md", "  created: memory/empty/inside", "  created: memory/link",
+      "  created: memory/new/one/two.md", "  created: memory/new/three.md", "  deleted: memory/old/deep.md", "  updated: memory/s",
+      "  created: memory/x/inside.md"].sort, logged.drop_while { !it.include?(" 8 changes") }.drop(1).sort
+  end
+
+  # Not a file that only one replica has as it is: the ones of a conflict, and the one that an agent
+  # writes while Unison runs.
+  def test_a_file_that_the_run_did_not_change_has_no_name
+    synchronized("memory/a.md" => "a\n", "memory/b.md" => "b\n")
+    write_file(@main, "memory/a.md", "hub\n")
+    write_file(@tree, "memory/a.md", "worktree\n")
+    write_file(@main, "memory/b.md", "changed\n")
+    code, out, = wt_with_patch(<<~RUBY, "sync", dir: @tree)
+      Wt::Pairs.prepend(Module.new do
+        def synchronize(pair, **) = super.tap { File.write(#{File.join(@main, "memory/late.md").dump}, "late\n") }
+      end)
+    RUBY
+
+    assert_equal 10, code, out
+    assert_equal ["[CONFLICT] #{@tree}: 1 change, 1 conflict", "  updated: memory/b.md"], logged.last(3).take(2)
+    # It has its name when a synchronization copies it.
+    assert_equal 10, sync.first
+    assert_equal ["  created: memory/late.md", "  conflict: memory/a.md (merge conflict) #{conflict_id("memory/a.md")}"], logged.last(2)
+  end
+
+  # A merge, then the permissions that changed on one side: two runs of Unison, one line for the file.
+  def test_a_merged_file_has_one_line
+    synchronized("memory/a.md" => LINES.join)
+    write_file(@main, "memory/a.md", ["hub\n", *LINES.drop(1)].join)
+    write_file(@tree, "memory/a.md", [*LINES.take(8), "worktree\n"].join)
+    File.chmod(0o600, File.join(@tree, "memory/a.md"))
+    assert_equal 0, sync.first
+
+    assert_equal ["[OK] #{@tree}: 2 changes", "  merged: memory/a.md"], logged.last(2)
+  end
+
+  # An error of the whole pair leaves no conflict in the last result: the conflict is open all the same,
+  # and "resolved" comes only when the registry closes it.
+  def test_a_conflict_is_resolved_only_when_the_registry_closes_it
+    synchronized
+    id = conflicting
+    nested = File.join(@main, "memory", "nested")
+    git(@tree, "init", "-q", nested)
+    assert_equal 20, sync.first
+    FileUtils.rm_rf(nested)
+    assert_equal 10, sync.first
+
+    assert_empty logged.grep(/resolved/)
+    assert_equal "open", conflict_entries.fetch(id)["status"]
+    # By hand, without `wt resolve`: the worktree takes the version of the hub.
+    write_file(@tree, "memory/a.md", "hub\n")
+    assert_equal 0, sync.first
+
+    assert_equal ["[OK] #{@tree}: synchronization complete", "  resolved: memory/a.md"], logged.last(2)
+  end
+
+  # The names are for `wt log` only: a file that wt cannot read stops nothing by itself.
+  def test_names_that_wt_cannot_tell
+    synchronized
+    write_file(@main, "memory/b.md", "b\n")
+    code, out, err = wt_with_patch("Wt::Manifest.singleton_class.prepend(Module.new { def states(...) = raise(Wt::Error, \"no\") })\n", "sync", dir: @tree)
+
+    assert_equal [0, "[OK] #{@tree}: synchronization complete\n", ""], [code, out, err]
+    assert_equal [*registered, "[OK] #{@tree}: 1 change"], logged
   end
 
   def test_two_synchronizations_at_the_same_time
@@ -406,7 +489,7 @@ class LogTest < Minitest::Test
         assert_equal [20, ""], [code, out]
         assert_includes err.b, hostile.refusal.b
       else
-        expected = linked ? /\A\[OK\] #{TIME} #{Regexp.escape(hostile.dir.b)}: new pair, 1 change\n\z/n : /\ANo synchronizations recorded\n\z/n
+        expected = linked ? /\A\[OK\] #{TIME} #{Regexp.escape(hostile.dir.b)}: new pair, 1 change\n  created: memory\/a.md\n\z/n : /\ANo synchronizations recorded\n\z/n
 
         assert_equal [0, ""], [code, err]
         assert_match expected, out.b
@@ -415,7 +498,7 @@ class LogTest < Minitest::Test
   end
 
   def test_usage_errors
-    [%w[x], %w[--all], %w[--json], %w[--quiet]].each do |args|
+    [%w[x y], %w[--all], %w[--json], %w[--quiet]].each do |args|
       code, out, err = log(*args)
 
       assert_equal [64, ""], [code, out], args.inspect
@@ -424,13 +507,13 @@ class LogTest < Minitest::Test
   end
 
   def test_help_lists_and_shows_log
-    assert_match(/^  log +Show the history of the synchronizations, with their merges, conflicts and errors$/, wt("help", dir: @main)[1])
+    assert_match(/^  log \[<file>\] +Show the history of the synchronizations, or the saved versions of a shared file$/, wt("help", dir: @main)[1])
     code, out, err = wt("help", "log", dir: @main)
 
     assert_equal [0, ""], [code, err]
     assert_includes out, "#{USAGE}\n"
     assert_includes out, "last 1000 entries"
-    assert_includes out, "Known limit: a synchronization interrupted by a signal"
+    assert_includes out, "Known limits: a synchronization interrupted by a signal"
     assert_equal [0, out, ""], log("--help")
   end
 
