@@ -302,37 +302,26 @@ class DiffTest < Minitest::Test
       show("memory/d")
   end
 
-  # `wt resolve --manual` after a change adds a snapshot without the base, which the next wt sync brings back.
+  # `wt resolve --manual` after a change adds a snapshot without the base. The output says that the base
+  # is not there, and never what the next `wt sync` will do: that note was wrong three times (ICH-814).
   def test_a_snapshot_of_manual_without_the_base
-    synchronized("memory/a.md" => "a\n")
-    id = conflicting("memory/a.md", hub: "hub\n", worktree: "worktree\n")
-    write_file(@tree, "memory/a.md", "newer\n")
-    assert_equal 0, wt("resolve", "memory/a.md", "--manual", dir: @tree).first
-
-    assert_equal [0, output("memory/a.md", id, MERGE, "  note: run 'wt sync' to record the base again", NO_COMMON,
-      *change("memory/a.md", "hub", "worktree", "hub", "newer")), ""], show("memory/a.md")
-  end
-
-  # The note is a promise about the next `wt sync`, which reads the configuration (finding #4 of the
-  # review of PR #20): no merge, a path that is no longer shared, a file that wt cannot read.
-  def test_the_base_is_not_promised_when_the_configuration_stops_the_merge
     synchronized("memory/a.md" => "a\n", "CLAUDE.md" => "c\n")
     id = conflicting("memory/a.md", hub: "hub\n", worktree: "worktree\n")
     write_file(@tree, "memory/a.md", "newer\n")
     assert_equal 0, wt("resolve", "memory/a.md", "--manual", dir: @tree).first
-    shown = [NO_COMMON, *change("memory/a.md", "hub", "worktree", "hub", "newer")]
-    note = "  note: run 'wt sync' to record the base again"
-    {"version: 1\npaths: [memory]\n" => [note], "version: 1\npaths: [memory/a.md]\n" => [note],
-     "version: 1\npaths: [memory]\nauto_merge_text: false\n" => [], "version: 1\npaths: [CLAUDE.md, memory/a]\n" => [],
-     "version: [\n" => []}.each do |config, lines|
-      File.write(File.join(@state, "config.yml"), config)
+    config = File.join(@state, "config.yml")
+    shown = [0, output("memory/a.md", id, MERGE, NO_COMMON, *change("memory/a.md", "hub", "worktree", "hub", "newer")), ""]
+    # The second one is a configuration that `wt sync` refuses.
+    [File.read(config), "version: 1\npaths: [memory, ../outside]\n"].each do |text|
+      File.write(config, text)
 
-      assert_equal [0, output("memory/a.md", id, MERGE, *lines, *shown), ""], show("memory/a.md"), config
+      assert_equal shown, show("memory/a.md"), text
     end
+    assert_equal 20, sync.first
   end
 
   # The merge helper alone records a base, and it runs only for two files: the entry had a base, but no
-  # `wt sync` brings it back, so `wt diff` must not send there.
+  # `wt sync` brings it back.
   def test_a_base_that_no_synchronization_records_again
     synchronized("memory/a.md" => "a\n", "memory/b.md" => "b\n", "memory/c.md" => "c\n", "memory/z.md" => "z\n")
     %w[a b c].each { write_file(@main, "memory/#{it}.md", "hub\n") && write_file(@tree, "memory/#{it}.md", "worktree\n") }

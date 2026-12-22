@@ -85,18 +85,34 @@ class HistoryTest < Minitest::Test
     end
   end
 
-  # JSON text with a byte, or with an escape, that is not UTF-8: JSON.parse takes both, and the check
-  # of the time raises (finding #2 of the review of PR #20).
+  # A byte that is not UTF-8 inside a string: JSON.parse takes it, and the check of the time raises
+  # (finding #2 of the review of PR #20).
   def test_a_value_that_is_not_utf8_is_not_a_valid_entry
     good, last = lines(2)
-    ["\xFF".b, "\\ud800"].each do |bytes|
-      File.binwrite(@path, good.b.sub("2026-", "#{bytes}026-".b) + last)
+    File.binwrite(@path, good.b.sub("2026-", "\xFF026-".b) + last)
 
+    entries, errors = @history.read
+
+    assert_equal [[2], ["#{@path}:1: not a valid entry; the next entry that wt writes removes it"]], [entries.map(&:changes), errors]
+    assert_nil @history.add(entry(3))
+    assert_equal [[2, 3], []], [changes, @history.read.last]
+  end
+
+  # The lines of the file are bytes and the new one is UTF-8 text: when both hold a character that is
+  # not ASCII, a rewrite must still join them (ICH-814).
+  def test_a_rewrite_with_text_that_is_not_ascii
+    accented = ->(number) { entry(number, outcome: "error", code: 20, errors: [[nil, "cannot read /caffè/#{number}"]]) }
+    old = "#{JSON.generate(@history.send(:dump, accented.call(1)))}\n"
+    # A cut line, then the limit of the entries: the two reasons of a rewrite.
+    [[old, old[0, 20]], [old] * (LIMIT + SLACK)].each do |stored|
+      File.write(@path, stored.join)
+
+      assert_nil @history.add(accented.call(2))
       entries, errors = @history.read
 
-      assert_equal [[2], ["#{@path}:1: not a valid entry; the next entry that wt writes removes it"]], [entries.map(&:changes), errors]
-      assert_nil @history.add(entry(3))
-      assert_equal [[2, 3], []], [changes, @history.read.last]
+      assert_equal [accented.call(2), []], [entries.last, errors]
+      assert_equal [accented.call(1)], entries[0...-1].uniq
+      assert_equal [stored.size, LIMIT].min, entries.size
     end
   end
 

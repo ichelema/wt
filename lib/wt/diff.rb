@@ -116,11 +116,9 @@ module Wt
     # Why the versions are not the ones to resolve now, or nil.
     def note(entry, snapshot)
       changed = roots.reject { |side, root| unchanged?(root, entry.path, snapshot[side]) }.keys
-      if changed.any?
-        "note: the file changed in the #{changed.join(" and in the ")} after wt recorded these versions: run 'wt sync', then 'wt diff' again"
-      elsif !snapshot["base"] && merges_again?(entry, snapshot)
-        "note: run 'wt sync' to record the base again"
-      end
+      return if changed.empty?
+
+      "note: the file changed in the #{changed.join(" and in the ")} after wt recorded these versions: run 'wt sync', then 'wt diff' again"
     end
 
     # Whether the replica at +root+ still holds the version +state+. One that wt cannot read does not:
@@ -128,20 +126,6 @@ module Wt
     def unchanged?(root, path, state)
       ConflictRegistry.same?(@registry.state(root, path), state)
     rescue Error, SystemCallError
-      false
-    end
-
-    # Whether the next wt sync runs the merge helper with a base, which it then records: after
-    # `wt resolve --manual` added a snapshot without one. entry.base only says that a base was there once:
-    # no sync brings it back for a side that is no longer a file, for a path that is no longer shared,
-    # or with auto_merge_text off. A configuration that wt cannot read stops wt sync too.
-    def merges_again?(entry, snapshot)
-      return false unless MergeHelper::KINDS.except(:no_base).value?(entry.kind)
-      return false unless snapshot.values_at("hub", "worktree").all? { it["type"] == "file" }
-
-      config = Config.load(@repository.config_path)
-      config.auto_merge_text && config.paths.any? { entry.path.b == it.b || entry.path.b.start_with?("#{it}/".b) }
-    rescue Error
       false
     end
 

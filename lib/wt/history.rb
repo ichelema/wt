@@ -39,7 +39,8 @@ module Wt
     # Adds +entry+ and returns nil, or why wt could not write it. The lines that are not valid go
     # with this write, as in results.json: the end of an interrupted write would spoil the new entry.
     def add(entry)
-      line = "#{JSON.generate(dump(entry))}\n"
+      # Bytes, as the stored lines: Ruby does not join UTF-8 text with bytes when neither is ASCII.
+      line = "#{JSON.generate(dump(entry))}\n".b
       lines = stored_lines
       valid = lines.select { parse(it) }
       if valid.size == lines.size && lines.size < LIMIT + SLACK
