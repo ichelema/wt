@@ -97,6 +97,7 @@ cat "$F/copy" > "$COPY"
 rm "$W/a/memory/a.md"; check "il worktree cancella il file dopo il conflitto: 10" 10 "memory/a.md (conflicting updates)" "$W/a" sync
 check "wt diff mostra la cancellazione" 0 "worktree: no file" "$W/a" diff memory/a.md
 expect "nessun rimando a un wt sync che non può registrare la base" hasnt "to record the base again"
+chmod 000 "$W/a/memory/b.bin"; check "replica illeggibile: 0 con l'avviso" 0 "the file changed in the worktree" "$W/a" diff memory/b.bin; chmod 644 "$W/a/memory/b.bin"
 S="$F/caffè"; NU=$'caf\xE9.md'; newrepo "$S"; mkdir -p "$S/memory"; echo è > "$S/memory/$NU"; echo è > "$S/memory/perché.md"
 check "repository non ASCII: init" 0 "Initialized wt" "$S" init
 nohook "$S" --detach "$F/wörk"; check "repository non ASCII: sync" 0 "[REGISTERED]" "$S" sync --all
@@ -160,6 +161,11 @@ check "la voce nuova la toglie: 0" 0 ".claude/worktrees/b: new pair" "$L" log
 "$RB/ruby" -e 'l = File.readlines(ARGV[0]); File.write(ARGV[0], (l * 200).first(1100).join)' "$H"
 echo limite > "$L/memory/limite.md"; check "sync oltre il limite" 0 "[OK]" "$L" sync --all
 expect "restano 1000 righe" test "$(count)" = 1000
+nohook "$L" --detach "$LW/c"; echo due > "$LW/b/memory/due.md"; check "sync --all con una coppia nuova e due passate" 0 "after 2 passes" "$L" sync --all
+expect "una sola registrazione della coppia nuova" test "$(grep "$(cat "$L/.git/worktrees/c/wt-pair-id")" "$H" | grep -c '"registered":true')" = 1
+"$RB/ruby" -e 'l = File.binread(ARGV[0]).lines; l[-1] = l[-1].sub("\"time\":\"2".b, "\"time\":\"\xFF".b); File.binwrite(ARGV[0], l.join)' "$H"
+check "data non UTF-8: 20 senza backtrace" 20 "not a valid entry" "$L" log
+echo tre > "$L/memory/tre.md"; check "la voce dopo la toglie" 0 "[OK]" "$L" sync --all; check "log di nuovo a 0" 0 "[OK]" "$L" log
 mv "$H" "$F/history"; mkdir "$H"; echo avviso > "$L/memory/avviso.md"
 check "storico non scrivibile: avviso e 0" 0 "[WARNING] cannot write the history" "$L" sync --all
 expect "i file sono sincronizzati" test "$(cat "$LW/b/memory/avviso.md")" = avviso
