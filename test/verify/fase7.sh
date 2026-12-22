@@ -94,6 +94,9 @@ SHA=$(printf 'versione hub\n' | sha256sum | cut -d' ' -f1)
 COPY=$(find "$R/.git/unison/conflicts" -name "$SHA"); cp "$COPY" "$F/copy"; echo alterata > "$COPY"
 check "copia del registro alterata: 20" 20 "is missing or was changed" "$W/a" diff memory/a.md
 cat "$F/copy" > "$COPY"
+rm "$W/a/memory/a.md"; check "il worktree cancella il file dopo il conflitto: 10" 10 "memory/a.md (conflicting updates)" "$W/a" sync
+check "wt diff mostra la cancellazione" 0 "worktree: no file" "$W/a" diff memory/a.md
+expect "nessun rimando a un wt sync che non può registrare la base" hasnt "to record the base again"
 S="$F/caffè"; NU=$'caf\xE9.md'; newrepo "$S"; mkdir -p "$S/memory"; echo è > "$S/memory/$NU"; echo è > "$S/memory/perché.md"
 check "repository non ASCII: init" 0 "Initialized wt" "$S" init
 nohook "$S" --detach "$F/wörk"; check "repository non ASCII: sync" 0 "[REGISTERED]" "$S" sync --all

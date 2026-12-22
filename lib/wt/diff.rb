@@ -118,9 +118,16 @@ module Wt
       changed = roots.reject { |side, root| ConflictRegistry.same?(@registry.state(root, entry.path), snapshot[side]) }.keys
       if changed.any?
         "note: the file changed in the #{changed.join(" and in the ")} after wt recorded these versions: run 'wt sync', then 'wt diff' again"
-      elsif !snapshot["base"] && entry.base["available"]
+      elsif !snapshot["base"] && merges_again?(entry, snapshot)
         "note: run 'wt sync' to record the base again"
       end
+    end
+
+    # Whether the next wt sync runs the merge helper with a base, which it then records: after
+    # `wt resolve --manual` added a snapshot without one. entry.base only says that a base was there once:
+    # no sync brings it back for a side that is no longer a file, or with auto_merge_text off.
+    def merges_again?(entry, snapshot)
+      MergeHelper::KINDS.except(:no_base).value?(entry.kind) && snapshot.values_at("hub", "worktree").all? { it["type"] == "file" }
     end
 
     # The hunks of the difference, or nil when the two versions are the same. Git exits with 1 for two

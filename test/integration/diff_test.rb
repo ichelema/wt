@@ -286,6 +286,30 @@ class DiffTest < Minitest::Test
       *change("memory/a.md", "hub", "worktree", "hub", "newer")), ""], show("memory/a.md")
   end
 
+  # The merge helper alone records a base, and it runs only for two files: the entry had a base, but no
+  # `wt sync` brings it back, so `wt diff` must not send there.
+  def test_a_base_that_no_synchronization_records_again
+    synchronized("memory/a.md" => "a\n", "memory/b.md" => "b\n", "memory/c.md" => "c\n", "memory/z.md" => "z\n")
+    %w[a b c].each { write_file(@main, "memory/#{it}.md", "hub\n") && write_file(@tree, "memory/#{it}.md", "worktree\n") }
+    ids = [conflict("memory/a.md"), conflict_id("memory/b.md"), conflict_id("memory/c.md")]
+    File.unlink(File.join(@tree, "memory/a.md"), File.join(@tree, "memory/b.md"))
+    File.symlink("z.md", File.join(@tree, "memory/b.md"))
+    deleted = ["  hub: a text file, 4 bytes", "  worktree: no file (deleted, or never there)", NO_COMMON]
+    # Also in the snapshot of --manual, before any synchronization sees the deletion.
+    assert_equal 0, wt("resolve", "memory/a.md", "--manual", dir: @tree).first
+    assert_equal [0, output("memory/a.md", ids[0], MERGE, *deleted), ""], show("memory/a.md")
+    config = File.join(@state, "config.yml")
+    File.write(config, File.read(config).sub("auto_merge_text: true", "auto_merge_text: false"))
+    write_file(@main, "memory/c.md", "newer\n")
+    assert_equal 10, sync.first
+
+    assert_equal [0, output("memory/a.md", ids[0], UPDATES, *deleted), ""], show("memory/a.md")
+    assert_equal [0, output("memory/b.md", ids[1], UPDATES, "  hub: a text file, 4 bytes", "  worktree: a symbolic link to z.md", NO_COMMON), ""],
+      show("memory/b.md")
+    assert_equal [0, output("memory/c.md", ids[2], "contents changed on both sides", NO_COMMON,
+      *change("memory/c.md", "hub", "worktree", "newer", "worktree")), ""], show("memory/c.md")
+  end
+
   # `wt sync` waits for the resolution: the way out is the command that completes it.
   def test_an_interrupted_resolution_shows_the_command_that_completes_it
     synchronized("memory/a.md" => "a\n")
