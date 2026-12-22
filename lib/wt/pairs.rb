@@ -640,11 +640,12 @@ module Wt
       Runner.holding_signals do
         copy = copy_archives(pair)
         check_archives(pair, dir: copy)
+        simulate = ->(dir, list) { @unison.sync(pair_dir: dir, roots: roots(pair), paths: list, simulate: true, confirmbigdel:) }
         trusted, returning = trusted_paths(pair, paths)
-        results = {copy => trusted, (empty_archives if returning.any?) => returning}.filter_map do |dir, list|
-          @unison.sync(pair_dir: dir, roots: roots(pair), paths: list, simulate: true, confirmbigdel:) if list.any?
-        end
-        results.reduce(:join)
+        next simulate.call(copy, trusted) if returning.empty?
+
+        back = simulate.call(empty_archives, returning)
+        trusted.any? ? simulate.call(copy, trusted).join(back) : back
       ensure
         remove_copies
       end
