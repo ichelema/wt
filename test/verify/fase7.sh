@@ -243,8 +243,8 @@ section "L. Compattazione, lock, cancellazione, danni"
 for n in $(seq 1 25); do seq 1 200 | sed "s/^$n\$/cambio $n/" > "$S/memory/l.md"; ( cd "$S" && wtenv wt sync ) >/dev/null 2>&1; done
 check "log memory/l.md" 0 "" "$S" log memory/l.md; cp "$V/out" "$F/prima"; expect "25 versioni" test "$(versions)" = 25
 PS1=$(print "$S/.git/unison/state")
-check "compact" 0 " -> " "$S" compact
-expect "meno spazio" test "$(sed -E 's/.*: ([0-9]+) KB -> .*/\1/' "$V/out")" -gt "$(sed -E 's/.* -> ([0-9]+) KB/\1/' "$V/out")"
+D1=$(du -s "$G" | cut -f1); check "compact" 0 " -> " "$S" compact
+expect "meno spazio" test "$D1" -gt "$(du -s "$G" | cut -f1)"
 check "log dopo compact" 0 "" "$S" log memory/l.md; expect "stesse versioni" cmp -s "$V/out" "$F/prima"
 expect "wt log e registri invariati" test "$(print "$S/.git/unison/state")" = "$PS1"
 sed -i 's/^lock_timeout_seconds:.*/lock_timeout_seconds: 0/' "$S/.git/unison/config.yml"
