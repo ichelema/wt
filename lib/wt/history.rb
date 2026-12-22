@@ -10,9 +10,10 @@ module Wt
   # #add writes under the lock of the repository; #read takes none. The file only reports: whatever
   # its state is, it never stops a synchronization (decision of the user of 2026-12-22).
   class History
-    # +changes+ is the number of items that Unison copied, deleted or merged, where a new directory is one
-    # item with all it holds (section 14, E61); +merged+ the paths of the clean merges; +conflicts+ holds [path, reason, id] and +errors+ [path, reason], with a nil path
-    # for an error of the whole pair, as in Sync::PairReport.
+    # +changes+ is the number of items that Unison copied, deleted or merged, where a new directory is
+    # one item with all it holds (section 14, E61); +merged+ the paths of the clean merges; +conflicts+
+    # holds [path, reason, id] and +errors+ [path, reason], with a nil path for an error of the whole
+    # pair, as in Sync::PairReport.
     Entry = Data.define(:time, :pair, :worktree, :outcome, :code, :registered, :changes, :merged, :conflicts, :errors) do
       # Whether the run says that +path+ reached both replicas: after an error of the path, or of the
       # whole pair, the merge may be in one replica only (ICH-808).
@@ -49,7 +50,7 @@ module Wt
       nil
     rescue => e
       # Any error: the files are already synchronized, and no fault of the history may say otherwise.
-      "cannot write the history in #{path}: #{e.message.dup.force_encoding(Encoding::UTF_8).scrub}"
+      "cannot write the history in #{path}: #{text(e.message)}"
     end
 
     # The last entries, from the oldest, and a message for every line that is not valid.
@@ -97,8 +98,8 @@ module Wt
        "errors" => entry.errors.map { |path, reason| {"path" => path && Pairs.encode(path), "reason" => text(reason)} }}
     end
 
-    # A reason may quote a file name that is not valid UTF-8, and JSON text is UTF-8.
-    def text(reason) = reason.dup.force_encoding(Encoding::UTF_8).scrub
+    # A message may quote a file name that is not valid UTF-8, and JSON text is UTF-8.
+    def text(message) = message.dup.force_encoding(Encoding::UTF_8).scrub
 
     # The Entry of +line+, or nil when it is not what #dump writes. A line without its end was cut.
     def parse(line)

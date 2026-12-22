@@ -8,10 +8,10 @@ module Wt
   # of the user of 2026-12-22). Like `wt conflicts` it only reads: no lock, no Unison, no write, and it
   # does not count as the analysis that the actions of `wt resolve` ask for.
   class Diff
-    # +parts+ holds the comparisons and +details+ the lines about what has none: a side without a
-    # text file, the base that is missing, the permissions that differ. +interrupted+ is the command
-    # that completes a `wt resolve` that stopped after one write, or nil.
-    Report = Data.define(:main, :entry, :details, :notes, :parts, :interrupted, :code, :message)
+    # +parts+ holds the comparisons and +details+ the lines about what they do not show: a file that
+    # changed later, a side without a text file, the base that is missing, the permissions that differ.
+    # +interrupted+ is the command that completes a `wt resolve` that stopped after one write, or nil.
+    Report = Data.define(:main, :entry, :details, :parts, :interrupted, :code, :message)
 
     # The comparison of the versions +from+ and +to+; +hunks+ is nil when their content is the same.
     Part = Data.define(:from, :to, :hunks)
@@ -54,22 +54,24 @@ module Wt
     def report(entry)
       snapshot = entry.snapshots.last
       hub, worktree = roots.map { |side, root| version(entry, side, snapshot[side], root) }
-      base = version(entry, "base", snapshot["base"].merge("type" => "file")) if snapshot["base"]
+      base = file_version(entry, "base", snapshot["base"]) if snapshot["base"]
       # Without a base that is text the two sides are compared with each other.
       pairs = base&.file ? [[base, hub], [base, worktree]] : [[hub, worktree]]
       parts = pairs.select { |pair| pair.all?(&:file) }.map { |from, to| Part.new(from:, to:, hunks: hunks(from, to)) }
       shown = parts.flat_map { [it.from, it.to] }
-      details = [hub, worktree, base].compact.reject { shown.include?(it) }.map { "#{it.name}: #{it.detail}" }
+      journal = @registry.journal(entry.id)
+      # While a resolution is interrupted 'wt sync' does not run: its note would lead nowhere.
+      details = [*(note(entry, snapshot) unless journal)]
+      details.concat([hub, worktree, base].compact.reject { shown.include?(it) }.map { "#{it.name}: #{it.detail}" })
       details << "base: none, wt has no common version of the file" unless base
       details.concat(modes(snapshot))
-      journal = @registry.journal(entry.id)
-      Report.new(main: @repository.main_worktree, entry:, details:, notes: journal ? [] : notes(entry, snapshot), parts:,
+      Report.new(main: @repository.main_worktree, entry:, details:, parts:,
         interrupted: (Resolve.repeat_command(@repository, entry, journal) if journal), code: EXIT_OK, message: nil)
     end
 
     # The version +name+ of the snapshot, whose +state+ is the one of the registry. The registry has
     # no copy of a link: its target is read from the replica at +root+, while it is still that one.
-    def version(entry, name, state, root = nil)
+    def version(entry, name, state, root)
       detail = case state["type"]
       when "file" then return file_version(entry, name, state)
       when "missing" then "no file (deleted, or never there)"
@@ -111,12 +113,14 @@ module Wt
       ["permissions: hub #{hub["mode"]}, worktree #{worktree["mode"]}"]
     end
 
-    def notes(entry, snapshot)
+    # Why the versions are not the ones to resolve now, or nil.
+    def note(entry, snapshot)
       changed = roots.reject { |side, root| ConflictRegistry.same?(@registry.state(root, entry.path), snapshot[side]) }.keys
-      return ["run 'wt sync' to record the base again"] if changed.empty? && !snapshot["base"] && entry.base["available"]
-      return [] if changed.empty?
-
-      ["the file changed in the #{changed.join(" and in the ")} after wt recorded these versions: run 'wt sync', then 'wt diff' again"]
+      if changed.any?
+        "note: the file changed in the #{changed.join(" and in the ")} after wt recorded these versions: run 'wt sync', then 'wt diff' again"
+      elsif !snapshot["base"] && entry.base["available"]
+        "note: run 'wt sync' to record the base again"
+      end
     end
 
     # The hunks of the difference, or nil when the two versions are the same. Git exits with 1 for two

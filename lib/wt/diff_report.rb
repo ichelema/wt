@@ -8,7 +8,7 @@ module Wt
       entry = report.entry
       lines = ["[CONFLICT] #{SyncReport.short_name(report, entry.worktree)}: #{entry.path} (#{entry.kind})", "  id: #{entry.id}"]
       lines << "  interrupted: a 'wt resolve' stopped before it finished writing the replicas" if report.interrupted
-      lines.concat((report.notes.map { "note: #{it}" } + report.details).map { "  #{it}" })
+      lines.concat(report.details.map { "  #{it}" })
       same, changed = report.parts.partition { it.hunks.nil? }
       lines.concat(same.map { "  #{it.from.name} and #{it.to.name}: same content" })
       changed.each { lines << "--- #{it.from.name}/#{entry.path}" << "+++ #{it.to.name}/#{entry.path}" << it.hunks }
