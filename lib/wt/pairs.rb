@@ -218,6 +218,9 @@ module Wt
       write(kept) unless kept == entries
     end
 
+    # The paths whose base at least one pair trusts.
+    def trusted = read.flat_map { it["paths"] || [] }.uniq
+
     # Whether the archives of +pair+ are the ones its last run left, as #synchronize checks them. A
     # pair that never ran has no archive to differ. An error that is not a recovery (a state directory
     # that wt may not read) raises.

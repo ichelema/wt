@@ -154,9 +154,25 @@ These are the defaults `wt init` writes. `version` must be `1`; `paths` a non-em
 or equal to 0; `auto_merge_text` `true` or `false`. An unknown key, a repeated key, the merge key
 `<<` or a second YAML document stops wt with exit code 20.
 
-In v1 the list of paths is changed by hand in `config.yml`; then run `wt init` so that the block
-of `.git/info/exclude` follows the new list. `wt doctor` fails when `wt init` would change that
-file.
+`wt config show` prints the values in use, also the ones that the file does not hold; `wt tracked`
+lists the shared paths alone. `wt config validate` checks the file, and the rules below in the main
+worktree and in every linked one: it lists every path that is not valid and exits with 20.
+
+`wt config edit` opens a draft in the editor of Git (`GIT_EDITOR`, `core.editor`, `VISUAL`, `EDITOR`,
+then `vi`), and takes the lock only after the editor closes. A text that `wt config validate` would
+accept becomes the configuration, and the block of `.git/info/exclude` follows it. Otherwise the
+configuration does not change, wt exits with 20, and the next `wt config edit` opens the draft again;
+save an empty text to give up. When `config.yml` changed while the editor was open, wt does not
+overwrite it, and says where your text is.
+
+After a change by hand run `wt init`, so that the block of `.git/info/exclude` follows the new list.
+`wt doctor` fails when `wt init` would change that file.
+
+A path that leaves the list and comes back deletes nothing: a file that one replica lost meanwhile
+comes back at the first synchronization, and the changes go on with the common version of before. After
+a change by hand this holds only when `wt init` or a synchronization saw the list without the path.
+A directory that became a file meanwhile, or the other way round, is an error of that path alone:
+make the replicas the same by hand.
 
 Allowlist rules, checked in every replica of a synchronization:
 
@@ -186,6 +202,8 @@ Every command accepts `-h` and `--help`.
 |---|---|---|
 | `wt init` | none | Create `.git/unison/` with `config.yml` and the state, the block of `info/exclude` and the Git `post-checkout` hook. |
 | `wt doctor` | `--json` | Check Ruby, Git, Unison, the repository, the state, the configuration, the exclusions, the Git hook, the Claude Code hooks and the `wt` in the `PATH`. |
+| `wt config` | `show`, `edit`, `validate` | Show, change or check the configuration of this repository. |
+| `wt tracked` | none | List the shared paths. |
 | `wt sync` | `--all`, `--dry-run`, `--json`, `--quiet` | Synchronize the shared files with the main worktree; in the main worktree it is `wt sync --all`. |
 | `wt status` | `--worktree <path>`, `--json`, `--quiet` | Show the last results, the pending changes and the worktrees to attach. |
 | `wt attach` | `[<path>]` | Register a linked worktree (the current one without `<path>`) and synchronize it with the main worktree. |
@@ -200,7 +218,8 @@ Every command accepts `-h` and `--help`.
 | `wt help` | `[command]` | Show help for wt or for a command. |
 | `wt version` | `[--json]` | Show the version of wt. |
 
-- `wt attach`, `wt list`, `wt log`, `wt compact` and `wt diff` have no `--json` or `--quiet`.
+- `wt attach`, `wt config`, `wt tracked`, `wt list`, `wt log`, `wt compact` and `wt diff` have no `--json`
+  or `--quiet`.
 - `wt list`, `wt log` and `wt conflicts` exit with 0 also when conflicts are open.
 - `wt log` shows the last 1000 entries of every worktree, also of the removed ones, from the oldest.
   A synchronization leaves an entry only when it brought news: a change in a replica, a new pair, or
@@ -457,7 +476,6 @@ is `paths` in `config.yml`, in the `unison` directory of the Git common director
   origin, and one that a linked worktree brought in a synchronization interrupted by a signal the
   main worktree. A large file that changes often makes `history.git` grow. A symbolic link named
   `.gitmodules` inside a shared path stops every save, with a warning: Git refuses it.
-- `config.yml` is edited by hand.
 - A `[MISSING]` conflict entry, the `--manual` copies, kept copies and moved leftovers stay until
   a future `wt prune` (P1).
 - A file name longer than 234 bytes gets no merge.

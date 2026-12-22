@@ -1,5 +1,6 @@
 # frozen_string_literal: true
 
+require "stringio"
 require "yaml"
 
 module Wt
@@ -23,16 +24,18 @@ module Wt
 
     def self.default = new(version: 1, paths: DEFAULT_PATHS, **DEFAULTS)
 
-    def self.load(path)
-      data = read(path)
-      raise Error, "#{path}: must be a YAML mapping" unless data.is_a?(Hash)
+    def self.load(path) = parse(read(path), path)
+
+    # The configuration in +bytes+, the content of a file; +path+ names it in the errors.
+    def self.parse(bytes, path)
+      data = data(bytes, path)
 
       unknown = data.keys - RULES.keys.map(&:to_s)
       raise Error, "#{path}: unknown key #{unknown.map(&:inspect).join(", ")}" unless unknown.empty?
 
       values = DEFAULTS.merge(data.transform_keys(&:to_sym))
       RULES.each do |key, (requirement, valid)|
-        raise Error, "#{path}: #{key} #{requirement}" unless valid.call(values[key])
+        raise Error, "#{path}: #{key} #{requirement}#{invalid_paths(values[key]) if key == :paths}" unless valid.call(values[key])
       end
       new(**values, paths: outermost(values[:paths].map { normalize(it) }.uniq).freeze)
     end
@@ -52,17 +55,32 @@ module Wt
     # What both lists cover: of "memory" in one and "memory/sub" in the other, "memory/sub".
     def self.common(paths, others) = (paths.select { covered?(it, others) } + others.select { covered?(it, paths) }).uniq
 
-    # The safe loader accepts only basic types: no aliases, no symbols, no objects. The file is read
-    # as UTF-8, or in the encoding of its byte order mark. Binary mode, because Ruby refuses to open
-    # a UTF-16 file in text mode; other bytes are a syntax error for the parser.
     def self.read(path)
-      text = File.read(path, mode: "rb:BOM|UTF-8")
-      check_structure(Psych.parse_stream(text, filename: path), path)
-      YAML.safe_load(text, filename: path)
+      File.binread(path)
     rescue SystemCallError => e
       raise Error, "cannot read #{path}: #{e.message}"
+    end
+
+    # The keys and the values that +bytes+ hold, without the defaults. The safe loader accepts only basic
+    # types: no aliases, no symbols, no objects.
+    def self.data(bytes, path)
+      text = text(bytes)
+      check_structure(Psych.parse_stream(text, filename: path), path)
+      data = YAML.safe_load(text, filename: path)
+      raise Error, "#{path}: must be a YAML mapping" unless data.is_a?(Hash)
+
+      data
     rescue Psych::Exception => e
       raise Error, "#{path}: invalid configuration: #{e.message}"
+    end
+
+    # +bytes+ as UTF-8, or in the encoding of their byte order mark; other bytes are a syntax error for
+    # the parser.
+    def self.text(bytes)
+      io = StringIO.new(bytes.b)
+      io.binmode
+      io.set_encoding_by_bom || io.set_encoding(Encoding::UTF_8)
+      io.read
     end
 
     # The loader keeps the last value of a repeated key, lets the merge key "<<" replace a key and
@@ -81,6 +99,12 @@ module Wt
       raise Error, "#{path}: key #{repeated.map(&:inspect).join(", ")} appears more than once" unless repeated.empty?
     end
 
+    # The items of a list of paths that are not valid, all of them.
+    def self.invalid_paths(value)
+      invalid = value.is_a?(Array) ? value.reject { path?(it) } : []
+      "; not valid: #{invalid.map(&:inspect).join(", ")}" if invalid.any?
+    end
+
     # A path is UTF-8 text on one line: a NUL byte cannot reach a program, a line break splits the
     # line of info/exclude in two, and other bytes cannot be compared with the paths that Git prints.
     def self.path?(value)
@@ -97,6 +121,6 @@ module Wt
       relative.empty? ? "." : relative
     end
 
-    private_class_method :read, :check_structure, :path?, :outermost
+    private_class_method :check_structure, :invalid_paths, :outermost
   end
 end

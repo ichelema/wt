@@ -28,6 +28,18 @@ module Wt
     # The path of a +pattern+ written by wt: without the leading slash and the escapes.
     def self.path(pattern) = utf8(pattern.b.delete_prefix("/").gsub(/\\(.)/mn, '\1'))
 
+    # The +lines+, which left the block, whose paths Git no longer ignores: another line of info/exclude,
+    # a .gitignore or core.excludesFile may still hide a path (decision of the user of 2026-12-20,
+    # WT_PLAN.md section 14, E56).
+    def self.shown(repository, lines)
+      lines.uniq.reject { |line| path(line).then { it.empty? || ignored?(repository, it) } }
+    end
+
+    # One call of Git for each path, after the write, read from its exit code: -z needs --stdin, and
+    # without it Git quotes some names. check-ignore refuses --literal-pathspecs and reads a leading
+    # ':' as pathspec magic: "./" keeps the name as it is.
+    def self.ignored?(repository, path) = repository.git("check-ignore", "-q", "--no-index", "--", "./#{path}").success?
+
     # Patterns of +paths+ that +file+ does not contain yet.
     def self.missing(file, paths)
       present = File.exist?(file) ? File.readlines(file, chomp: true) : []

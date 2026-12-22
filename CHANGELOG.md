@@ -28,6 +28,12 @@ All notable changes to wt are listed here. The format follows
   not count. A save that fails is a `[WARNING]` line and never changes the exit code (ICH-809).
 - `wt compact` packs the saved versions and prints the space before and after; `wt compact --clear`
   deletes them all (ICH-809).
+- `wt config show` prints the configuration with the values in use, also the defaults that the file does
+  not hold; `wt config validate` lists every shared path that a synchronization would refuse in any
+  worktree; `wt tracked` lists the shared paths. `wt config edit` opens the configuration in the editor
+  of Git: a text that is not valid does not replace it and stays in a draft, which the next edit opens
+  again; a valid one also updates the block of `.git/info/exclude`. An error on `paths` in
+  `config.yml` now names every item that is not valid (ICH-802).
 
 ### Fixed
 

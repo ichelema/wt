@@ -13,6 +13,8 @@ module Wt
     COMMANDS = [
       Command.new("init", "", "Set up wt in this repository"),
       Command.new("doctor", "[--json]", "Check the dependencies, the configuration and the state"),
+      Command.new("config", "show | edit | validate", "Show, change or check the configuration of this repository"),
+      Command.new("tracked", "", "List the shared paths"),
       Command.new("sync", "[--all] [--dry-run] [--json] [--quiet]", "Synchronize the shared files with the main worktree"),
       Command.new("status", "[--worktree <path>] [--json] [--quiet]",
         "Show the last results, the pending changes and the worktrees to attach"),
@@ -91,6 +93,22 @@ module Wt
       "again from a damaged history.git; the next synchronization saves the files as they are. The entries of",
       "'wt log' stay. Copies of the text may also be in the backups of Unison (.git/unison/pairs), in the",
       "conflicts (.git/unison/conflicts) and in .git/unison/state: --clear does not delete them."].freeze
+
+    # `wt config` (WT_PLAN.md, sections 3 and 4; decisions of the user of 2026-12-22).
+    CONFIG_NOTE = ["The configuration is .git/unison/config.yml, one for every worktree of the repository.",
+      "",
+      "show prints it with the values in use: '# default' marks the ones that the file does not hold.",
+      "validate checks the file and, in the main worktree and in every linked one, the rules on the shared",
+      "paths. It lists every path that is not valid, takes no lock and writes nothing.",
+      "edit opens a draft in the editor of Git (GIT_EDITOR, core.editor, VISUAL, EDITOR, then vi). When",
+      "'wt config validate' would accept the text, it becomes the configuration, and the lines of wt in",
+      ".git/info/exclude follow it. Otherwise the configuration does not change, wt exits with 20, and the",
+      "next 'wt config edit' opens the draft again; save an empty text to give up. A path with an open",
+      "conflict cannot leave, as in 'wt untrack'. wt holds no lock while the editor is open."].freeze
+
+    # `wt tracked` (WT_PLAN.md, section 3).
+    TRACKED_NOTE = ["One path for each line, relative to the root of the repository, as 'wt sync' uses them: 'memory/'",
+      "is memory, and a path inside another one is not listed. 'wt config validate' checks them."].freeze
 
     # The registry of the conflicts (WT_PLAN.md, section 5).
     CONFLICTS_NOTE = ["In a linked worktree wt conflicts lists the open conflicts of its pair; in the main worktree,",
@@ -188,10 +206,45 @@ module Wt
       result = Init.new.run
       @output.text("#{result.created ? "Initialized wt in" : "wt is already initialized in"} #{result.state_dir}")
       @output.text("Shared paths: #{result.paths.join(", ")}")
-      if result.removed.any?
-        @output.text("Removed from #{result.exclude_file}: #{result.removed.join(", ")}. Git shows these paths again")
-      end
+      removed_lines(result.exclude_file, result.removed)
       hook_lines(result.hook).each { @output.text(it) }
+      EXIT_OK
+    end
+
+    def removed_lines(file, removed)
+      @output.text("Removed from #{file}: #{removed.join(", ")}. Git shows these paths again") if removed.any?
+    end
+
+    def run_config(args, _options)
+      raise UsageError, "missing subcommand: show, edit or validate" if args.empty?
+      raise UsageError, "unknown subcommand '#{args.first}'" unless %w[show edit validate].include?(args.first)
+      raise UsageError, "unexpected argument '#{args[1]}'" if args.size > 1
+
+      (args.first == "edit") ? config_edit : ConfigReport.public_send(args.first).each { @output.text(it) }
+      EXIT_OK
+    end
+
+    def config_edit
+      report = ConfigEdit.new { @output.text(it) }.run
+      return @output.text("#{report.file} did not change: #{report.note}") unless report.change
+
+      @output.text("Wrote #{report.file}")
+      @output.text("Shared paths: #{report.change.paths.join(", ")}")
+      change_lines(report.change)
+    end
+
+    # What follows a change of the shared paths, whatever command made it.
+    def change_lines(change)
+      removed_lines(change.exclude_file, change.removed)
+      change.left.each do |entry|
+        @output.text("The conflict #{entry.id} (#{ConflictRegistry.text(entry.path)}) stays in 'wt conflicts': wt could not " \
+                     "synchronize its path any more")
+      end
+    end
+
+    def run_tracked(args, _options)
+      no_arguments!(args)
+      ConfigReport.tracked.each { @output.text(it) }
       EXIT_OK
     end
 
@@ -399,6 +452,14 @@ module Wt
         if command&.name == "compact"
           p.separator ""
           COMPACT_NOTE.each { p.separator(it) }
+        end
+        if command&.name == "config"
+          p.separator ""
+          CONFIG_NOTE.each { p.separator(it) }
+        end
+        if command&.name == "tracked"
+          p.separator ""
+          TRACKED_NOTE.each { p.separator(it) }
         end
         if command&.name == "conflicts"
           p.separator ""
