@@ -115,12 +115,20 @@ module Wt
 
     # Why the versions are not the ones to resolve now, or nil.
     def note(entry, snapshot)
-      changed = roots.reject { |side, root| ConflictRegistry.same?(@registry.state(root, entry.path), snapshot[side]) }.keys
+      changed = roots.reject { |side, root| unchanged?(root, entry.path, snapshot[side]) }.keys
       if changed.any?
         "note: the file changed in the #{changed.join(" and in the ")} after wt recorded these versions: run 'wt sync', then 'wt diff' again"
       elsif !snapshot["base"] && merges_again?(entry, snapshot)
         "note: run 'wt sync' to record the base again"
       end
+    end
+
+    # Whether the replica at +root+ still holds the version +state+. One that wt cannot read does not:
+    # the copies of the registry show the conflict without it.
+    def unchanged?(root, path, state)
+      ConflictRegistry.same?(@registry.state(root, path), state)
+    rescue Error, SystemCallError
+      false
     end
 
     # Whether the next wt sync runs the merge helper with a base, which it then records: after

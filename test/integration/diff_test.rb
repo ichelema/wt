@@ -275,6 +275,33 @@ class DiffTest < Minitest::Test
     assert_equal [0, output("memory/a.md", id, MERGE, *shown.first(9), "+newer"), ""], show("memory/a.md")
   end
 
+  # The copies of the registry are enough to show the conflict: a replica that wt cannot read is one
+  # that changed (finding #3 of the review of PR #20).
+  def test_a_replica_that_cannot_be_read
+    skip "root reads every file" if Process.uid.zero?
+    synchronized("memory/a.md" => "a\n", "memory/d/b.md" => "b\n")
+    id = conflicting("memory/a.md", hub: "hub\n", worktree: "worktree\n")
+    shown = [*change("memory/a.md", "base", "hub", "a", "hub"), *change("memory/a.md", "base", "worktree", "a", "worktree")]
+    note = ->(where) { "  note: the file changed in the #{where} after wt recorded these versions: run 'wt sync', then 'wt diff' again" }
+    File.chmod(0o000, File.join(@tree, "memory/a.md"))
+
+    assert_equal [0, output("memory/a.md", id, MERGE, note.call("worktree"), *shown), ""], show("memory/a.md")
+    # The directory above the file.
+    File.chmod(0o000, File.join(@main, "memory"))
+
+    assert_equal [0, output("memory/a.md", id, MERGE, note.call("hub and in the worktree"), *shown), ""], show("memory/a.md")
+    File.chmod(0o755, File.join(@main, "memory"))
+    File.chmod(0o644, File.join(@tree, "memory/a.md"))
+    # A directory in conflict, with a file that wt cannot read inside.
+    write_file(@main, "memory/d/b.md", "hub\n")
+    FileUtils.rm_r(File.join(@tree, "memory/d"))
+    directory = conflict("memory/d")
+    File.chmod(0o000, File.join(@main, "memory/d/b.md"))
+
+    assert_equal [0, output("memory/d", directory, UPDATES, note.call("hub"), "  hub: a directory", "  worktree: no file (deleted, or never there)", NO_COMMON), ""],
+      show("memory/d")
+  end
+
   # `wt resolve --manual` after a change adds a snapshot without the base, which the next wt sync brings back.
   def test_a_snapshot_of_manual_without_the_base
     synchronized("memory/a.md" => "a\n")
