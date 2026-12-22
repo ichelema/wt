@@ -22,7 +22,7 @@ module Wt
     # What a synchronization changed, from the manifests of its two replicas +before+ and +after+ it:
     # {path => "create", "update" or "delete"}. They are the entries that changed in a replica and that
     # are now the same in both; a file that an agent changed meanwhile in one replica is not. A
-    # directory is there only when nothing below it is.
+    # directory is there only when nothing below it is; in the place of a file it is no file.
     def self.changes(before, after)
       hub, worktree = after
       paths = [*before, *after].flat_map(&:keys).uniq.select do |path|
@@ -30,11 +30,13 @@ module Wt
       end
       parents = paths.to_set { File.dirname(it) }
       paths.sort.each_with_object({}) do |path, changes|
-        type, = hub[path] || before.filter_map { it[path] }.first
-        next if type == "directory" && parents.include?(path)
+        entries = [hub, *before].map { it[path] }
+        files = entries.map { it unless it&.first == "directory" }
+        next if files.none? && parents.include?(path)
 
-        changes[path] = if hub[path].nil? then "delete"
-        elsif before.any? { it[path].nil? } then "create"
+        now, *was = files.any? ? files : entries
+        changes[path] = if now.nil? then "delete"
+        elsif was.any?(&:nil?) then "create"
         else "update"
         end
       end

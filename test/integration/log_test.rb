@@ -362,7 +362,7 @@ class LogTest < Minitest::Test
 
     assert_equal ["  updated: memory/a.md", "  updated: memory/b.md", "  created: memory/empty/inside", "  created: memory/link",
       "  created: memory/new/one/two.md", "  created: memory/new/three.md", "  deleted: memory/old/deep.md", "  updated: memory/s",
-      "  created: memory/x/inside.md"].sort, logged.drop_while { !it.include?(" 8 changes") }.drop(1).sort
+      "  deleted: memory/x", "  created: memory/x/inside.md"].sort, logged.drop_while { !it.include?(" 8 changes") }.drop(1).sort
   end
 
   # Not a file that only one replica has as it is: the ones of a conflict, and the one that an agent
