@@ -74,12 +74,13 @@ module Wt
       SharedPaths.validate!(paths, @repository) if check
       old = old_paths(was)
       left = unresolvable(old, paths)
-      Excludes.plan(@repository.exclude_path, paths)
+      hidden = check ? paths : hideable(paths)
+      Excludes.plan(@repository.exclude_path, hidden)
       raise Error, "#{file} is not writable" unless File.writable?(file)
       raise Changed, "#{file} changed meanwhile: wt did not overwrite it" unless File.binread(file) == was
 
       @pairs.keep_bases(old)
-      plan = Excludes.update(@repository.exclude_path, paths)
+      plan = Excludes.update(@repository.exclude_path, hidden)
       target = File.realpath(file).force_encoding(file.encoding)
       unless AtomicFile.replace(file, target, bytes) { File.binread(file) == was }
         raise Changed, "#{file} changed meanwhile: wt did not overwrite it; run 'wt init' to update #{@repository.exclude_path}"
@@ -96,6 +97,13 @@ module Wt
       Config.parse(was, @repository.config_path).paths
     rescue Error
       @pairs.trusted
+    end
+
+    # The +paths+ for the block of info/exclude when nobody checked them. One that wt sync refuses gets no new
+    # line: Git would hide files that wt never synchronizes. A line that is there already stays.
+    def hideable(paths)
+      added = Excludes.plan(@repository.exclude_path, paths).added
+      paths.reject { added.include?(Excludes.pattern(it)) && SharedPaths.problems([it], @repository).any? }
     end
 
     # A path that leaves takes its bases with it. When this write fails, the next command that reads the

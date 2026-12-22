@@ -197,6 +197,26 @@ class TrackTest < Minitest::Test
     assert_raises(RuntimeError) { git(@main, "worktree", "remove", @tree) }
   end
 
+  # The block gains no line for a path that no synchronization accepts: Git would hide files that wt never
+  # synchronizes. A path that got its line when it was valid keeps it (finding 5 of the review of PR #22).
+  def test_untrack_hides_no_path_that_wt_refuses
+    run_wt("track", "late")
+    File.symlink("memory", File.join(@tree, "link"))
+    commit_file(@main, "src/app.rb", "x\n")
+    write_file(@main, "nested/inner/x", "x\n")
+    git(sandbox, "init", "-q", File.join(@main, "nested", "inner"))
+    File.symlink("memory", File.join(@main, "late"))
+    File.write(@config, config.sub("  - late\n", "  - late\n  - link\n  - src\n  - nested\n  - ../up\n  - notes\n"))
+    run_wt("untrack", "CLAUDE.md")
+
+    assert_equal "/memory\n/late\n/notes\n", block
+    assert_equal "memory\nlate\nlink\nsrc\nnested\n../up\nnotes\n", run_wt("tracked")
+    assert_match(/^\?\? link$/, git(@tree, "status", "--porcelain"))
+    run_wt("untrack", "late")
+
+    assert_equal "/memory\n/notes\n", block
+  end
+
   def test_untrack_a_path_that_another_rule_of_git_hides
     share_docs
     File.write(@exclude, "docs/\n#{File.read(@exclude)}")
