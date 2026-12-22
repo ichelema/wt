@@ -105,8 +105,9 @@ module Wt
       "edit opens a draft in the editor of Git (GIT_EDITOR, core.editor, VISUAL, EDITOR, then vi). When",
       "'wt config validate' would accept the text, it becomes the configuration, and the lines of wt in",
       ".git/info/exclude follow it. Otherwise the configuration does not change, wt exits with 20, and the",
-      "next 'wt config edit' opens the draft again; save an empty text to give up. A path with an open",
-      "conflict cannot leave, as in 'wt untrack'. wt holds no lock while the editor is open."].freeze
+      "next 'wt config edit' opens the draft again: save it to use it, also without a change, or save an",
+      "empty text to give up. A path with an open conflict cannot leave, as in 'wt untrack'. wt holds no",
+      "lock while the editor is open."].freeze
 
     # `wt tracked` (WT_PLAN.md, section 3).
     TRACKED_NOTE = ["One path for each line, relative to the root of the repository, as 'wt sync' uses them: 'memory/'",

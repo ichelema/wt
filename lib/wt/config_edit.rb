@@ -9,7 +9,9 @@ module Wt
   # draft (decisions of the user of 2026-12-22).
   #
   # The name of a draft says which config.yml it started from: the next edit goes on with the draft of
-  # the current one, also after a closed terminal, and never brings an older configuration back.
+  # the current one, also after a closed terminal, and never brings an older configuration back. A draft
+  # that opens again counts only when the editor saves it, also without a change: an editor closed
+  # without saving, or one that shows nothing, confirms no text (decision of the user of 2026-12-22).
   class ConfigEdit
     DRAFT = /\Aconfig\.draft-\h{12}\.yml\z/
 
@@ -28,8 +30,10 @@ module Wt
       @draft = File.join(@repository.state_dir, "config.draft-#{Digest::SHA256.hexdigest(@was)[0, 12]}.yml")
       editor = git_editor
       earlier = open_draft
+      before = stamp
       edit(editor, earlier)
-      finish(File.binread(@draft))
+      bytes = File.binread(@draft)
+      finish(bytes, saved: bytes != earlier || stamp != before)
     rescue SystemCallError => e
       raise Error, "cannot edit the configuration: #{e.message}"
     end
@@ -54,12 +58,16 @@ module Wt
       end
       if File.exist?(@draft)
         @say.call("Opening the draft of the last 'wt config edit': #{@draft}")
+        @say.call("Save it to use it, also without a change")
         return File.binread(@draft)
       end
 
       File.open(@draft, File::WRONLY | File::CREAT | File::EXCL | File::BINARY, 0o600) { it.write(@was) }
       nil
     end
+
+    # What changes when an editor saves the draft, in place or with a new file.
+    def stamp = File.stat(@draft).then { [it.ino, it.mtime] }
 
     # Runs the editor with the terminal of wt. An editor that fails leaves the draft as it was before.
     # Ctrl-C belongs to the editor: a handler, and not IGNORE, which the editor would inherit.
@@ -78,7 +86,7 @@ module Wt
       raise Error, "the editor '#{editor}' #{how}: #{@file} did not change"
     end
 
-    def finish(bytes)
+    def finish(bytes, saved:)
       # As for git commit, an empty text means that the user gave up.
       return discard("the text is empty") if bytes.strip.empty?
 
@@ -88,7 +96,12 @@ module Wt
         return lines
       end
 
-      change = apply(bytes)
+      change = apply(bytes, saved:)
+      unless change
+        return ["#{@file} did not change: the editor did not save the draft. Your text is in #{@draft}: " \
+                "run 'wt config edit' and save it to use it, or save an empty text to give up"]
+      end
+
       File.unlink(@draft)
       ["Wrote #{@file}", "Shared paths: #{change.paths.join(", ")}", *change.lines]
     end
@@ -101,8 +114,12 @@ module Wt
     # As `wt config validate`. The change checks again under the lock, whose timeout comes from here.
     def check(bytes, label) = Config.parse(bytes, label).tap { SharedPaths.validate!(it.paths, @repository) }
 
-    def apply(bytes)
-      Lock.hold(@repository.lock_path, timeout: check(bytes, @draft).lock_timeout_seconds) do
+    # The Change, or nil for a valid text that the editor did not save.
+    def apply(bytes, saved:)
+      timeout = check(bytes, @draft).lock_timeout_seconds
+      return unless saved
+
+      Lock.hold(@repository.lock_path, timeout:) do
         repository = Repository.discover(@repository.toplevel, runner: @repository.runner)
         SharedPaths.new(repository).change(was: @was, bytes:, label: @draft)
       end

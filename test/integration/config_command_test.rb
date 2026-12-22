@@ -126,6 +126,34 @@ class ConfigCommandTest < Minitest::Test
     assert_empty drafts
   end
 
+  # Decision of the user of 2026-12-22 (finding 4 of the review of PR #22): a draft that opens again becomes the
+  # configuration only when the editor saves it, also without a change.
+  def test_edit_uses_an_earlier_draft_only_when_the_editor_saves_it
+    ["cat \"$1\" > \"$1.copy\"; cat \"$1.copy\" > \"$1\"; rm \"$1.copy\"", "cp \"$1\" \"$1.new\"; mv \"$1.new\" \"$1\""].each_with_index do |save, index|
+      file = "docs#{index}/a.md"
+      commit_file(@main, file)
+      edit(%(sed -i '/^- memory$/a - docs#{index}' "$1"))
+      draft = drafts.first
+      before = [File.read(@config), File.read(@exclude), File.read(draft)]
+      opening = "Opening the draft of the last 'wt config edit': #{draft}\nSave it to use it, also without a change\n"
+      code, out, err = edit("true")
+
+      assert_equal [20, opening], [code, out]
+      assert_includes err, "docs#{index}: contains files tracked by Git"
+      git(@main, "rm", "-q", "-r", "--cached", File.dirname(file))
+
+      assert_equal [0, "#{opening}#{@config} did not change: the editor did not save the draft. Your text is in #{draft}: run 'wt config edit' " \
+                       "and save it to use it, or save an empty text to give up\n", ""], edit("true")
+      assert_equal before, [File.read(@config), File.read(@exclude), File.read(draft)]
+      code, out, err = edit(save)
+
+      assert_equal [0, ""], [code, err]
+      assert_includes out, "Wrote #{@config}\n"
+      assert_includes wt("tracked", dir: @main)[1], "docs#{index}\n"
+      assert_empty drafts
+    end
+  end
+
   def test_edit_without_a_change
     before = frozen(@main).except(".git/unison", ".git/unison/sync.lock")
 

@@ -175,9 +175,10 @@ worktree and in every linked one: it lists every path that is not valid and exit
 `wt config edit` opens a draft in the editor of Git (`GIT_EDITOR`, `core.editor`, `VISUAL`, `EDITOR`,
 then `vi`), and takes the lock only after the editor closes. A text that `wt config validate` would
 accept becomes the configuration, and the block of `.git/info/exclude` follows it. Otherwise the
-configuration does not change, wt exits with 20, and the next `wt config edit` opens the draft again;
-save an empty text to give up. When `config.yml` changed while the editor was open, wt does not
-overwrite it, and says where your text is. A path leaves the list with the rules of `wt untrack`.
+configuration does not change, wt exits with 20, and the next `wt config edit` opens the draft again:
+save it to use it, also without a change (`:w` in vi), or save an empty text to give up. When
+`config.yml` changed while the editor was open, wt does not overwrite it, and says where your text is.
+A path leaves the list with the rules of `wt untrack`.
 
 After a change by hand run `wt init`, so that the block of `.git/info/exclude` follows the new list.
 `wt doctor` fails when `wt init` would change that file.
