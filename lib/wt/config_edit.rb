@@ -13,14 +13,12 @@ module Wt
   class ConfigEdit
     DRAFT = /\Aconfig\.draft-\h{12}\.yml\z/
 
-    # +change+ is the SharedPaths::Change, or nil when nothing was written; +note+ says why.
-    Report = Data.define(:file, :change, :note)
-
     # The block receives the lines to show before the editor opens.
     def initialize(&say)
       @say = say
     end
 
+    # The lines to show at the end.
     def run
       @repository = Repository.discover(Dir.pwd)
       @file = @repository.config_path
@@ -28,7 +26,7 @@ module Wt
 
       @was = File.binread(@file)
       @draft = File.join(@repository.state_dir, "config.draft-#{Digest::SHA256.hexdigest(@was)[0, 12]}.yml")
-      editor = editor()
+      editor = git_editor
       earlier = open_draft
       edit(editor, earlier)
       finish(File.binread(@draft))
@@ -39,7 +37,7 @@ module Wt
     private
 
     # The editor of git commit, which Git runs with a shell (decision of the user of 2026-12-22).
-    def editor
+    def git_editor
       result = @repository.git("var", "GIT_EDITOR")
       return result.stdout.chomp if result.success?
 
@@ -84,37 +82,35 @@ module Wt
       # As for git commit, an empty text means that the user gave up.
       return discard("the text is empty") if bytes.strip.empty?
 
-      File.unlink(@draft) if bytes == @was
-      change = apply(bytes)
-      return Report.new(file: @file, change: nil, note: "nothing changed") if bytes == @was
+      if bytes == @was
+        lines = discard("nothing changed")
+        check(bytes, @file)
+        return lines
+      end
 
+      change = apply(bytes)
       File.unlink(@draft)
-      Report.new(file: @file, change:, note: nil)
+      ["Wrote #{@file}", "Shared paths: #{change.paths.join(", ")}", *change.lines]
+    end
+
+    def discard(why)
+      File.unlink(@draft)
+      ["#{@file} did not change: #{why}"]
+    end
+
+    # As `wt config validate`. The change checks again under the lock, whose timeout comes from here.
+    def check(bytes, label) = Config.parse(bytes, label).tap { SharedPaths.validate!(it.paths, @repository) }
+
+    def apply(bytes)
+      Lock.hold(@repository.lock_path, timeout: check(bytes, @draft).lock_timeout_seconds) do
+        repository = Repository.discover(@repository.toplevel, runner: @repository.runner)
+        SharedPaths.new(repository).change(was: @was, bytes:, label: @draft)
+      end
     rescue SharedPaths::Changed => e
       # Not this draft again: it would bring the older configuration back.
       raise e.class, "#{e.message}. Your text is in #{@draft}"
     rescue Error => e
-      raise unless File.exist?(@draft)
-
       raise e.class, "#{e.message}\n#{@file} did not change. Your text is in #{@draft}: run 'wt config edit' to go on with it"
-    end
-
-    def discard(note)
-      File.unlink(@draft)
-      Report.new(file: @file, change: nil, note:)
-    end
-
-    # Checks the text before the lock too: its timeout comes from there.
-    def apply(bytes)
-      label = (bytes == @was) ? @file : @draft
-      config = Config.parse(bytes, label)
-      SharedPaths.validate!(config.paths, @repository)
-      return if bytes == @was
-
-      Lock.hold(@repository.lock_path, timeout: config.lock_timeout_seconds) do
-        repository = Repository.discover(@repository.toplevel, runner: @repository.runner)
-        SharedPaths.new(repository).change(was: @was, bytes:, label:)
-      end
     end
   end
 end

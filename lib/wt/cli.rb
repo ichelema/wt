@@ -242,23 +242,14 @@ module Wt
       raise UsageError, "unknown subcommand '#{args.first}'" unless %w[show edit validate].include?(args.first)
       raise UsageError, "unexpected argument '#{args[1]}'" if args.size > 1
 
-      (args.first == "edit") ? config_edit : ConfigReport.public_send(args.first).each { @output.text(it) }
-      EXIT_OK
-    end
+      return show_lines(ConfigEdit.new { @output.text(it) }.run) if args.first == "edit"
 
-    def config_edit
-      report = ConfigEdit.new { @output.text(it) }.run
-      return @output.text("#{report.file} did not change: #{report.note}") unless report.change
-
-      @output.text("Wrote #{report.file}")
-      @output.text("Shared paths: #{report.change.paths.join(", ")}")
-      report.change.lines.each { @output.text(it) }
+      show_lines(ConfigReport.public_send(args.first))
     end
 
     def run_tracked(args, _options)
       no_arguments!(args)
-      ConfigReport.tracked.each { @output.text(it) }
-      EXIT_OK
+      show_lines(ConfigReport.tracked)
     end
 
     def run_track(args, _options) = change_paths(Track, args)
@@ -269,7 +260,11 @@ module Wt
       raise UsageError, "missing <path>" if args.empty?
       raise UsageError, "unexpected argument '#{args[1]}'" if args.size > 1
 
-      command.new(args.first).run.each { @output.text(it) }
+      show_lines(command.new(args.first).run)
+    end
+
+    def show_lines(lines)
+      lines.each { @output.text(it) }
       EXIT_OK
     end
 
