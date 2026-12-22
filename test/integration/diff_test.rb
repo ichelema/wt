@@ -313,6 +313,24 @@ class DiffTest < Minitest::Test
       *change("memory/a.md", "hub", "worktree", "hub", "newer")), ""], show("memory/a.md")
   end
 
+  # The note is a promise about the next `wt sync`, which reads the configuration (finding #4 of the
+  # review of PR #20): no merge, a path that is no longer shared, a file that wt cannot read.
+  def test_the_base_is_not_promised_when_the_configuration_stops_the_merge
+    synchronized("memory/a.md" => "a\n", "CLAUDE.md" => "c\n")
+    id = conflicting("memory/a.md", hub: "hub\n", worktree: "worktree\n")
+    write_file(@tree, "memory/a.md", "newer\n")
+    assert_equal 0, wt("resolve", "memory/a.md", "--manual", dir: @tree).first
+    shown = [NO_COMMON, *change("memory/a.md", "hub", "worktree", "hub", "newer")]
+    note = "  note: run 'wt sync' to record the base again"
+    {"version: 1\npaths: [memory]\n" => [note], "version: 1\npaths: [memory/a.md]\n" => [note],
+     "version: 1\npaths: [memory]\nauto_merge_text: false\n" => [], "version: 1\npaths: [CLAUDE.md, memory/a]\n" => [],
+     "version: [\n" => []}.each do |config, lines|
+      File.write(File.join(@state, "config.yml"), config)
+
+      assert_equal [0, output("memory/a.md", id, MERGE, *lines, *shown), ""], show("memory/a.md"), config
+    end
+  end
+
   # The merge helper alone records a base, and it runs only for two files: the entry had a base, but no
   # `wt sync` brings it back, so `wt diff` must not send there.
   def test_a_base_that_no_synchronization_records_again

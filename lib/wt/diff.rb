@@ -133,9 +133,16 @@ module Wt
 
     # Whether the next wt sync runs the merge helper with a base, which it then records: after
     # `wt resolve --manual` added a snapshot without one. entry.base only says that a base was there once:
-    # no sync brings it back for a side that is no longer a file, or with auto_merge_text off.
+    # no sync brings it back for a side that is no longer a file, for a path that is no longer shared,
+    # or with auto_merge_text off. A configuration that wt cannot read stops wt sync too.
     def merges_again?(entry, snapshot)
-      MergeHelper::KINDS.except(:no_base).value?(entry.kind) && snapshot.values_at("hub", "worktree").all? { it["type"] == "file" }
+      return false unless MergeHelper::KINDS.except(:no_base).value?(entry.kind)
+      return false unless snapshot.values_at("hub", "worktree").all? { it["type"] == "file" }
+
+      config = Config.load(@repository.config_path)
+      config.auto_merge_text && config.paths.any? { entry.path.b == it.b || entry.path.b.start_with?("#{it}/".b) }
+    rescue Error
+      false
     end
 
     # The hunks of the difference, or nil when the two versions are the same. Git exits with 1 for two
