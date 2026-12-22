@@ -50,6 +50,10 @@ module Wt
       false
     end
 
+    # Text for the merge: valid UTF-8 without NUL bytes (choice 1 of section 16). `wt diff` compares
+    # the same files.
+    def self.text?(content) = !content.include?("\0") && content.dup.force_encoding(Encoding::UTF_8).valid_encoding?
+
     def initialize(output:, env: ENV, runner: Runner.new)
       @output = output
       @env = env
@@ -107,7 +111,7 @@ module Wt
       return record.call(KINDS[:no_base]) unless base
 
       three = {hub: versions[:hub], base:, worktree: versions[:worktree]}
-      return record.call(KINDS[:binary]) unless three.each_value.all? { text?(it) }
+      return record.call(KINDS[:binary]) unless three.each_value.all? { MergeHelper.text?(it) }
 
       result = three_way(run_dir, three)
       status = result.status
@@ -134,9 +138,6 @@ module Wt
     rescue Errno::ENOENT
       raise Error, "Unison left no copy at #{text(file)}" unless optional
     end
-
-    # Text for the merge: valid UTF-8 without NUL bytes (choice 1 of section 16).
-    def text?(content) = !content.include?("\0") && content.dup.force_encoding(Encoding::UTF_8).valid_encoding?
 
     # git merge-file on copies in a folder of the run, never on the files of Unison in the replica.
     # The labels name the sides in the markers of the candidate, instead of the temporary files.
