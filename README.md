@@ -191,14 +191,22 @@ Every command accepts `-h` and `--help`.
 | `wt attach` | `[<path>]` | Register a linked worktree (the current one without `<path>`) and synchronize it with the main worktree. |
 | `wt remove` | `<path>`, `--json`, `--quiet` | Synchronize a linked worktree, check it against the main worktree, then remove it with `git worktree remove` and delete its pair. |
 | `wt list` | none | List the worktrees, whether they are registered and their last results. |
+| `wt log` | none | Show the history of the synchronizations, with their merges, conflicts and errors. |
 | `wt conflicts` | `--all`, `--worktree <path>`, `--json` | List the open conflicts with their id, worktree and file. |
+| `wt diff` | `<file>`, `--worktree <path>` | Show what the main worktree and a linked worktree changed in a conflict. |
 | `wt resolve` | `<file>`, `--worktree <path>`, `--manual`, `--apply <merged-file>`, `--root`, `--local`, `--json` | Show a conflict, prepare its versions or write one version in both replicas. |
 | `wt hooks install` | `--local` | Write the Claude Code hooks that run wt. |
 | `wt help` | `[command]` | Show help for wt or for a command. |
 | `wt version` | `[--json]` | Show the version of wt. |
 
-- `wt attach` and `wt list` have no `--json` or `--quiet`.
-- `wt list` and `wt conflicts` exit with 0 also when conflicts are open.
+- `wt attach`, `wt list`, `wt log` and `wt diff` have no `--json` or `--quiet`.
+- `wt list`, `wt log` and `wt conflicts` exit with 0 also when conflicts are open.
+- `wt log` shows the last 1000 entries of every worktree, also of the removed ones, from the oldest.
+  A synchronization leaves an entry only when it brought news: a change in a replica, a new pair, or
+  a result (conflicts and errors included) that is not the last one of the pair. A new directory is
+  one change, with all its files. When wt cannot write the history, the synchronization keeps its
+  exit code and prints a `[WARNING]` line. A synchronization interrupted by a signal may have copied
+  or merged files without an entry.
 - `wt merge-helper` and `wt hook <event>` are internal commands: they are not public and `wt help`
   does not list them.
 - `wt sync --all` synchronizes every pair, pass after pass, until they converge; `wt sync
@@ -257,6 +265,9 @@ The resolution flow:
 1. `wt sync` exits with 10 and prints `[CONFLICT]` with `id:` and an `action:` line.
 2. `wt conflicts` lists the open conflicts of the worktree; `wt conflicts --all` those of every
    worktree; `wt conflicts --worktree <path>` those of one pair.
+   `wt diff <file>` shows what each side changed since the base, in the unified format, from the
+   versions that the last `wt sync` recorded; without a base it compares the two sides. It only
+   reads: prepare the merged file from the copies of the next step, not from this output.
 3. `wt resolve <file> --manual` writes working copies of the versions it has (`hub`, `worktree`,
    `base`, `candidate`, with the extension of the file) in
    `.git/unison/conflicts/<id>/manual/` and marks them as analyzed. In the main worktree,

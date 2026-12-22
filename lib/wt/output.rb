@@ -11,14 +11,17 @@ module Wt
     # UTF-8. Only a name that is not valid UTF-8 is escaped by bytes.
     def self.attach_command(worktree) = "wt attach #{escape(worktree)}"
 
-    # The command `wt resolve` for the conflict at +path+ of the pair of +worktree+, with +options+;
+    # The command `wt resolve` for the conflict at +path+ of the pair of +worktree+.
+    def self.resolve_command(...) = conflict_command("resolve", ...)
+
+    # The command +name+ for the conflict at +path+ of the pair of +worktree+, with +options+;
     # +placeholder+ (such as <merged-file>) follows them as it is. The worktree is its absolute path:
     # --worktree reads a relative one from the current directory (decision of the user of 2026-12-18).
     # A path that begins with "-" would read as an option: it comes last, after "--".
-    def self.resolve_command(path, worktree, *options, placeholder: nil)
+    def self.conflict_command(name, path, worktree, *options, placeholder: nil)
       words = ["--worktree", escape(worktree), *options.map { escape(it) }, *placeholder]
       words = path.b.start_with?("-") ? [*words, "--", escape(path)] : [escape(path), *words]
-      ["wt resolve", *words].join(" ")
+      ["wt #{name}", *words].join(" ")
     end
 
     def self.escape(word)

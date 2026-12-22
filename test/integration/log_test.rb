@@ -1,0 +1,443 @@
+# frozen_string_literal: true
+
+require "test_helper"
+require "json"
+require_relative "../support/git_sandbox"
+require_relative "../support/wt_command"
+require_relative "../support/conflict_entries"
+require_relative "../support/hostile_paths"
+
+# `wt log` and the history that every synchronization writes (ICH-801; WT_PLAN.md, sections 2 and 3),
+# with real Git worktrees and the real Unison: which run leaves an entry, what stays after a pair is
+# gone, and a history that never stops a synchronization.
+class LogTest < Minitest::Test
+  include GitSandbox
+  include WtCommand
+  include ConflictEntries
+  include HostilePaths
+
+  BACKTRACE = /\.rb:\d+:in /
+  TIME = /\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ/
+  AFTER_LABEL = /\] #{TIME} /n
+  USAGE = "Usage: wt log"
+  NOT_INITIALIZED = "wt: wt is not initialized in this repository: run 'wt init'\n"
+  LINES = (1..9).map { "l#{it}\n" }.freeze
+
+  def setup
+    @main = create_repo("repo")
+    assert_equal 0, wt("init", dir: @main).first
+    @tree = add_worktree(@main, File.join(sandbox, "tree"), "--detach")
+    @state = File.join(@main, ".git", "unison")
+  end
+
+  def teardown
+    assert_empty Dir.children(home), "a command wrote in HOME"
+  ensure
+    super
+  end
+
+  def sync(*args, dir: @tree) = wt("sync", *args, dir:)
+
+  def log(*args, dir: @main, env: {}) = wt("log", *args, dir:, env:)
+
+  def tree(name) = add_worktree(@main, File.join(sandbox, name), "--detach")
+
+  def history = File.join(@state, "state", "history.jsonl")
+
+  def pair_id(tree = @tree) = File.read(File.join(git(tree, "rev-parse", "--absolute-git-dir").chomp, "wt-pair-id")).chomp
+
+  # The lines of `wt log`, which exits with +code+, without the time.
+  def logged(dir: @main, code: 0)
+    status, out, err = log(dir:)
+
+    assert_equal [code, code.zero?], [status, err.empty?], err
+    out.b.lines(chomp: true).map { it.force_encoding(Encoding::UTF_8) }.each { assert_match(/\A(\[(OK|CONFLICT|ERROR)\] |  )/n, it.b) }
+      .map { it.b.sub(AFTER_LABEL, "] ").force_encoding(Encoding::UTF_8) }
+  end
+
+  # A first synchronization, which leaves its entry: "new pair, 1 change".
+  def synchronized(files = {"memory/a.md" => "a\n"}, tree = @tree)
+    files.each { |relative, content| write_file(@main, relative, content) }
+    code, out, err = sync(dir: tree)
+
+    assert_equal [0, ""], [code, err], out
+  end
+
+  # A first synchronization copies the whole directory memory/: one change, whatever it holds.
+  def registered(tree = @tree) = "[OK] #{tree}: new pair, 1 change"
+
+  def conflicting(path = "memory/a.md", tree = @tree)
+    write_file(@main, path, "hub\n")
+    write_file(tree, path, "worktree\n")
+
+    assert_equal 10, sync(dir: tree).first
+    conflict_id(path, tree)
+  end
+
+  def test_a_synchronization_leaves_an_entry_only_when_it_brings_news
+    assert_equal [0, "No synchronizations recorded\n", ""], log
+    synchronized
+
+    assert_equal [registered], logged
+    before = frozen(File.dirname(history))["history.jsonl"]
+    assert_equal 0, sync.first
+    assert_equal 0, sync("--all").first
+    write_file(@main, "memory/b.md", "b\n")
+    assert_equal 0, sync("--dry-run").first
+    assert_equal 0, wt("status", dir: @main).first
+
+    assert_equal before, frozen(File.dirname(history))["history.jsonl"]
+    write_file(@tree, "memory/c.md", "c\n")
+    File.unlink(File.join(@tree, "memory/a.md"))
+    assert_equal 0, sync("--all").first
+
+    assert_equal [registered, "[OK] #{@tree}: 3 changes"], logged
+    data = JSON.parse(File.readlines(history).last)
+
+    assert_equal [1, pair_id, "ok", 0], data.values_at("version", "pair", "outcome", "code")
+    assert_match TIME, data["time"]
+  end
+
+  def test_an_automatic_merge_names_the_file
+    synchronized("memory/a.md" => LINES.join, "memory/b.md" => "b\n")
+    write_file(@main, "memory/a.md", ["hub\n", *LINES.drop(1)].join)
+    write_file(@tree, "memory/a.md", [*LINES.take(8), "worktree\n"].join)
+    assert_equal 0, sync.first
+
+    assert_equal [registered, "[OK] #{@tree}: 1 change", "  merged: memory/a.md"], logged
+  end
+
+  # The hooks synchronize at every turn: the same open conflict, or the same error, is there once.
+  def test_a_conflict_is_there_once_until_wt_resolve_closes_it
+    synchronized
+    id = conflicting
+    opened = [registered, "[CONFLICT] #{@tree}: 1 conflict", "  conflict: memory/a.md (merge conflict) #{id}"]
+    3.times { assert_equal 10, sync("--all").first }
+
+    assert_equal opened, logged
+    assert_equal 0, wt("resolve", "memory/a.md", "--manual", dir: @tree).first
+    assert_equal 0, wt("resolve", "memory/a.md", "--root", dir: @tree).first
+
+    assert_equal [*opened, "[OK] #{@tree}: synchronization complete"], logged
+  end
+
+  # A file that changes while a conflict stays open is news.
+  def test_a_change_next_to_an_open_conflict
+    synchronized
+    id = conflicting
+    write_file(@main, "memory/b.md", "b\n")
+    assert_equal 10, sync.first
+
+    assert_equal ["[CONFLICT] #{@tree}: 1 change, 1 conflict", "  conflict: memory/a.md (merge conflict) #{id}"], logged.last(2)
+  end
+
+  def test_an_error_is_there_once
+    synchronized
+    # A refusal before Unison, for one pair and for all of them.
+    git(@tree, "init", "-q", File.join(@main, "memory", "nested"))
+    message = "error: #{@main}: memory/nested/.git is a Git repository inside a shared path; wt does not synchronize it"
+    2.times { assert_equal 20, sync.first }
+    assert_equal 20, sync("--all").first
+
+    assert_equal [registered, "[ERROR] #{@tree}: 1 error", "  #{message}"], logged
+    FileUtils.rm_rf(File.join(@main, "memory", "nested"))
+    assert_equal 0, sync.first
+
+    assert_equal "[OK] #{@tree}: synchronization complete", logged.last
+  end
+
+  def test_attach_and_remove_and_the_entries_that_stay_after_them
+    write_file(@main, "memory/a.md", "a\n")
+    assert_equal 0, wt("attach", @tree, dir: @main).first
+    write_file(@tree, "memory/b.md", "b\n")
+    assert_equal 0, wt("remove", @tree, dir: @main).first
+    expected = [registered, "[OK] #{@tree}: 1 change"]
+
+    assert_equal expected, logged
+    # A pair whose worktree Git removed: the next synchronization deletes it as an orphan.
+    orphan = tree("orphan")
+    synchronized({}, orphan)
+    git(@main, "worktree", "remove", "--force", orphan)
+    code, out, = sync("--all", dir: @main)
+
+    assert_equal 0, code
+    assert_includes out, "[DELETED] #{orphan}"
+    assert_equal [*expected, registered(orphan)], logged
+  end
+
+  # A new pair is registered once, whatever the passes that follow in the same command (finding #1 of
+  # the review of PR #20). The worktree added without the hook gets its pair from wt sync --all.
+  def test_the_passes_after_a_registration_do_not_register_again
+    synchronized
+    write_file(@tree, "memory/b.md", "b\n")
+    fresh = tree("fresh")
+    code, out, = sync("--all", dir: @main)
+
+    assert_equal 0, code
+    assert_equal ["[REGISTERED] #{fresh}: new pair #{pair_id(fresh)}"], out.lines(chomp: true).grep(/REGISTERED/)
+    assert_includes out, "after 2 passes"
+    assert_equal [registered, "[OK] #{@tree}: 1 change", registered(fresh), "[OK] #{fresh}: 1 change"].sort, logged.sort
+  end
+
+  # The pass after the registration has nothing to do for the new pair: it leaves no entry.
+  def test_a_pass_with_nothing_to_do_after_a_registration
+    first, second = tree("first"), tree("second")
+    write_file(@main, "memory/a.md", "a\n")
+    # The hub changes after the first pair ran: a second pass, which only the first pair needs.
+    code, out, = wt_with_patch(<<~RUBY, "sync", "--all", dir: @main)
+      Wt::Pairs.prepend(Module.new do
+        def synchronize(pair, **)
+          super.tap { File.write(#{File.join(@main, "memory/late.md").dump}, "late\\n") unless @late || !(@late = true) }
+        end
+      end)
+    RUBY
+
+    assert_equal 0, code, out
+    lines = logged
+
+    assert_equal 3, lines.grep(/new pair/).size, lines.inspect
+    [@tree, first, second].each { |dir| assert_equal 1, lines.grep(/#{Regexp.escape(dir)}: new pair/).size, dir }
+    assert_empty lines.grep(/synchronization complete/)
+  end
+
+  def test_the_stop_hook
+    synchronized
+    write_file(@tree, "memory/b.md", "b\n")
+    input = JSON.generate("session_id" => "s1", "hook_event_name" => "Stop", "cwd" => @tree, "stop_hook_active" => false)
+
+    2.times { assert_equal 0, wt_hook("stop", input, dir: @tree).first }
+
+    assert_equal [registered, "[OK] #{@tree}: 1 change"], logged
+  end
+
+  # Decision of the user of 2026-12-22: a file may change here for a merge of another pair.
+  def test_a_linked_worktree_shows_the_entries_of_every_worktree
+    other = add_worktree(@main, File.join(@main, ".wts", "other"), "--detach")
+    synchronized
+    synchronized({}, other)
+    expected = [registered, "[OK] .wts/other: new pair, 1 change"]
+
+    [@main, @tree, other, File.join(@tree, "memory")].each { assert_equal expected, logged(dir: it), it }
+  end
+
+  def test_it_only_reads_and_takes_no_lock
+    synchronized
+    conflicting
+    before = frozen
+    File.open(File.join(@state, "sync.lock"), File::RDWR) do |lock|
+      assert lock.flock(File::LOCK_EX | File::LOCK_NB)
+      started = Process.clock_gettime(Process::CLOCK_MONOTONIC)
+
+      assert_equal 0, log.first
+      # The lock_timeout_seconds of the configuration is 30.
+      assert_operator Process.clock_gettime(Process::CLOCK_MONOTONIC) - started, :<, 10
+    end
+    assert_equal before, frozen
+  end
+
+  def test_a_broken_line_stops_no_synchronization
+    synchronized
+    File.write(history, "{\"version\":1,\"ti", mode: "a")
+    message = "#{history}:2: not a valid entry; the next entry that wt writes removes it"
+
+    assert_equal 0, sync.first
+    code, out, err = log
+
+    assert_equal [20, "wt: #{message}\n"], [code, err]
+    assert_equal ["[OK] ", "[ERROR] #{message}"], [out.lines.first[0, 5], out.lines.last.chomp]
+    write_file(@main, "memory/b.md", "b\n")
+    assert_equal 0, sync.first
+
+    assert_equal [registered, "[OK] #{@tree}: 1 change"], logged
+  end
+
+  # Decision of the user of 2026-12-22: a warning, and the code of the synchronization.
+  def test_a_history_that_cannot_be_written_is_a_warning
+    synchronized
+    File.unlink(history)
+    Dir.mkdir(history)
+    warning = "cannot write the history in #{history}: Is a directory"
+    write_file(@main, "memory/b.md", "b\n")
+    code, out, err = sync
+
+    assert_equal [0, ""], [code, err]
+    assert out.start_with?("[WARNING] #{warning}"), out
+    assert_includes out, "[OK] #{@tree}: synchronization complete\n"
+    write_file(@main, "memory/c.md", "c\n")
+    code, out, = sync("--quiet")
+
+    assert_equal [0, 1], [code, out.lines.size]
+    assert out.start_with?("[WARNING] #{warning}"), out
+    write_file(@main, "memory/d.md", "d\n")
+    document = JSON.parse(sync("--json")[1])
+
+    assert_equal [true, 1], [document["ok"], document["warnings"].size]
+    # A refusal before Unison raises: the warning is not lost.
+    git(@tree, "init", "-q", File.join(@main, "memory", "nested"))
+    code, out, err = sync
+
+    assert_equal 20, code
+    assert out.start_with?("[WARNING] #{warning}"), out
+    assert_includes err, "is a Git repository inside a shared path"
+    FileUtils.rm_rf(File.join(@main, "memory", "nested"))
+    code, _, err = log
+
+    assert_equal 20, code
+    assert err.start_with?("wt: cannot read #{history}: Is a directory"), err
+    # The removal is not blocked either.
+    assert_equal 0, wt("remove", @tree, dir: @main).first
+  end
+
+  # A full disk in the middle of the line: what was there stays as it was.
+  def test_a_write_that_stops_halfway_is_taken_back
+    synchronized
+    before = File.binread(history)
+    write_file(@main, "memory/b.md", "b\n")
+    code, out, = wt_with_patch(<<~RUBY, "sync", dir: @tree)
+      File.prepend(Module.new do
+        def write(text)
+          return super unless path.end_with?("history.jsonl")
+
+          super(text[0, 10])
+          raise Errno::ENOSPC
+        end
+      end)
+    RUBY
+
+    assert_equal 0, code
+    assert_includes out, "[WARNING] cannot write the history in #{history}: No space left on device"
+    assert_equal before, File.binread(history)
+    assert_equal "b\n", File.read(File.join(@tree, "memory/b.md"))
+  end
+
+  # The history first, then the last result: a kill in between repeats the entry, and never loses it.
+  def test_a_kill_after_the_history_repeats_the_entry
+    synchronized
+    write_file(@main, "memory/a.md", "hub\n")
+    write_file(@tree, "memory/a.md", "worktree\n")
+
+    assert_nil wt_with_patch("Wt::Pairs.prepend(Module.new { def record(...) = Process.kill(:KILL, Process.pid) })\n", "sync", dir: @tree).first
+    assert_equal 10, sync.first
+    id = conflict_id("memory/a.md")
+    conflict = ["[CONFLICT] #{@tree}: 1 conflict", "  conflict: memory/a.md (merge conflict) #{id}"]
+
+    assert_equal [registered, *conflict, *conflict], logged
+  end
+
+  # The second run of Unison, which follows a merge, stops with an error: the merge is still there.
+  def test_an_error_after_a_merge_keeps_the_merge
+    synchronized("memory/a.md" => LINES.join, "memory/b.md" => "b\n")
+    write_file(@main, "memory/a.md", ["hub\n", *LINES.drop(1)].join)
+    write_file(@tree, "memory/a.md", [*LINES.take(8), "worktree\n"].join)
+    code, = wt_with_patch(<<~RUBY, "sync", dir: @tree)
+      Wt::Pairs.prepend(Module.new do
+        def synchronize(...)
+          raise Wt::Error, "boom" if @merged
+
+          super.tap { @merged = true }
+        end
+      end)
+    RUBY
+
+    assert_equal 20, code
+    assert_equal ["[ERROR] #{@tree}: 1 change, 1 error", "  merge not confirmed: memory/a.md", "  error: boom"], logged.last(3)
+  end
+
+  def test_two_synchronizations_at_the_same_time
+    trees = Array.new(4) { tree("t#{it}") }
+    synchronized
+    trees.each { synchronized({}, it) }
+    rounds = 3
+    rounds.times do |round|
+      trees.each_with_index { |dir, index| write_file(dir, "memory/#{index}-#{round}.md", "x\n") }
+      out = File.join(sandbox, "sync.out")
+      pids = [@main, *trees.first(2)].map do |dir|
+        Process.spawn(clean_env, *wt_command("sync", "--all"), chdir: dir, unsetenv_others: true, out: [out, "a"], err: %i[child out])
+      end
+
+      # Every run waits for the lock: none may end with an error.
+      assert_equal [0], pids.map { Process.wait2(it).last.exitstatus }.uniq, File.read(out)
+    end
+
+    entries = File.readlines(history).map { JSON.parse(it) }
+    # Each file leaves its worktree once and reaches the other four and the hub.
+    expected = 5 + (rounds * trees.size * 5)
+
+    assert_equal expected, entries.sum { it["changes"] }
+    assert_equal 0, log.first
+  end
+
+  def test_a_path_that_is_not_utf8_or_holds_a_space_comes_back_byte_for_byte
+    names = ["memory/two words.md", "memory/perché.md", "memory/caf\xE9.md"]
+    names.each do |name|
+      synchronized("memory/z.md" => "z\n", name => LINES.join)
+      write_file(@main, name, ["hub\n", *LINES.drop(1)].join)
+      write_file(@tree, name, [*LINES.take(8), "worktree\n"].join)
+      assert_equal 0, sync.first
+
+      assert_equal "  merged: #{name}".b, logged.last.b
+    end
+  end
+
+  def test_inherited_git_variables_do_not_change_the_repository
+    synchronized
+    other = create_repo("other")
+    env = {"GIT_DIR" => File.join(other, ".git"), "GIT_WORK_TREE" => other}
+
+    assert_equal log, log(env:)
+    assert_equal log, log(dir: @tree, env:)
+  end
+
+  # Every hostile case (CLAUDE.md, «Ambiente ostile»; WtCommand starts wt with LC_ALL=C).
+  HostilePaths::NAMES.each do |name|
+    define_method(:"test_log_in_the_#{name}_case") do
+      hostile = hostile_case(name)
+      assert_equal 0, wt("init", dir: hostile.main).first
+      linked = hostile.dir != hostile.main && !hostile.refusal && !hostile.unison_refusal
+      if linked
+        write_file(hostile.main, "memory/a.md", "a\n")
+        assert_equal 0, wt("sync", dir: hostile.dir).first
+      end
+
+      code, out, err = wt_in(hostile, "log")
+
+      refute_match BACKTRACE, err.b
+      if hostile.refusal
+        assert_equal [20, ""], [code, out]
+        assert_includes err.b, hostile.refusal.b
+      else
+        expected = linked ? /\A\[OK\] #{TIME} #{Regexp.escape(hostile.dir.b)}: new pair, 1 change\n\z/n : /\ANo synchronizations recorded\n\z/n
+
+        assert_equal [0, ""], [code, err]
+        assert_match expected, out.b
+      end
+    end
+  end
+
+  def test_usage_errors
+    [%w[x], %w[--all], %w[--json], %w[--quiet]].each do |args|
+      code, out, err = log(*args)
+
+      assert_equal [64, ""], [code, out], args.inspect
+      assert_includes err, "#{USAGE}\n", args.inspect
+    end
+  end
+
+  def test_help_lists_and_shows_log
+    assert_match(/^  log +Show the history of the synchronizations, with their merges, conflicts and errors$/, wt("help", dir: @main)[1])
+    code, out, err = wt("help", "log", dir: @main)
+
+    assert_equal [0, ""], [code, err]
+    assert_includes out, "#{USAGE}\n"
+    assert_includes out, "last 1000 entries"
+    assert_includes out, "Known limit: a synchronization interrupted by a signal"
+    assert_equal [0, out, ""], log("--help")
+  end
+
+  def test_without_wt_init_exits_with_20
+    main = create_repo("plain")
+
+    assert_equal [20, "", NOT_INITIALIZED], log(dir: main)
+    refute_path_exists File.join(main, ".git", "unison")
+  end
+end

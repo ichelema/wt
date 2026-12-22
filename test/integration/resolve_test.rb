@@ -3,7 +3,6 @@
 require "test_helper"
 require "digest"
 require "json"
-require "rbconfig"
 require "shellwords"
 require_relative "../support/git_sandbox"
 require_relative "../support/wt_command"
@@ -57,12 +56,7 @@ class ResolveTest < Minitest::Test
 
   def resolve(*args, dir: @tree, env: {}) = wt("resolve", *args, dir:, env:)
 
-  # Runs wt resolve with +code+ loaded before exe/wt; a run that ends measures its coverage.
-  def resolve_with_patch(code, *args, dir: @tree)
-    patch = write_file(sandbox, "patch.rb", "require \"wt\"\n#{code}")
-    run_clean(RbConfig.ruby, *WtCommand::COVERAGE_OPTIONS, "-I", File.join(WtCommand::ROOT, "lib"), "-r", patch,
-      File.join(WtCommand::ROOT, "exe", "wt"), "resolve", *args, dir:)
-  end
+  def resolve_with_patch(code, *args, dir: @tree) = wt_with_patch(code, "resolve", *args, dir:)
 
   def tree(name) = add_worktree(@main, File.join(sandbox, name), "--detach")
 
@@ -95,16 +89,6 @@ class ResolveTest < Minitest::Test
   end
 
   def resolved_line(path, id, option, tree: @tree) = "[RESOLVED] #{tree}: #{path} (#{id}): written with #{option}; the conflict is closed"
-
-  # Type, mode, modification and change time and content of every entry under +dir+: two equal
-  # snapshots mean that nothing was created, removed, rewritten or touched in between.
-  def frozen(dir)
-    Dir.glob("**/*", File::FNM_DOTMATCH, base: dir).sort.to_h do |entry|
-      path = File.join(dir, entry)
-      stat = File.lstat(path)
-      [entry, [stat.ftype, stat.mode, stat.mtime, stat.ctime, (Digest::SHA256.file(path).hexdigest if stat.file?)]]
-    end
-  end
 
   # The shared directory of the hub and of +trees+.
   def replicas(*trees) = [@main, @tree, *trees].map { frozen(File.join(it, "memory")) }

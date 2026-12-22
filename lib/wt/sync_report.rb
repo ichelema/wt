@@ -2,14 +2,14 @@
 
 module Wt
   # The output of `wt sync`: one line per event in the format of WT_PLAN.md, section 5, or one JSON
-  # document. --quiet keeps only what needs an action: conflicts, errors, worktrees to attach.
+  # document. --quiet keeps only what needs an action: conflicts, errors, warnings, worktrees to attach.
   # `wt status` uses the lines of a pair and of the worktrees to attach.
   module SyncReport
     # What happens to an orphan pair, which `wt status` and a simulation show (WT_PLAN.md, section 8).
     NEXT_SYNC_DELETES = "the next wt sync deletes it"
 
     def self.lines(report, quiet:)
-      lines = leftover_lines(report, quiet) + deleted_lines(report, report.deleted, quiet)
+      lines = report.warnings.map { "[WARNING] #{it}" } + leftover_lines(report, quiet) + deleted_lines(report, report.deleted, quiet)
       lines.concat(report.pairs.flat_map { pair_lines(report, it, quiet) })
       lines.concat(unregistered_lines(report))
       unless quiet
@@ -43,7 +43,7 @@ module Wt
            kept: entry.kept.map { |path| {path:, copy: entry.copy(path)} }}
         end,
         orphans: report.orphans.map { {worktree: it.worktree, id: it.id} },
-        leftovers: leftovers_json(report.leftovers)
+        leftovers: leftovers_json(report.leftovers), warnings: report.warnings
       }
     end
 

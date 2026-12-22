@@ -6,6 +6,21 @@ All notable changes to wt are listed here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- `wt diff <file> [--worktree <path>]` shows what the main worktree and a linked worktree changed in
+  an open conflict: two differences in the unified format, from the common base to each side, or
+  one between the two sides when wt has no base. A deleted side, a file that is not text, a
+  symbolic link, a directory and different permissions get a line that says so. It compares the
+  versions that the last `wt sync` recorded, says when a file changed after that, takes no lock and
+  writes nothing; the Git configuration of the user does not change its output (ICH-800).
+- `wt log` shows the history of the synchronizations of every worktree, also of the removed ones: the
+  time, the result, the number of changes, the files that wt merged, the conflicts with their id and
+  the errors. `wt sync`, `wt attach`, `wt remove`, `wt resolve` and the hooks add an entry to
+  `.git/unison/state/history.jsonl` when they bring news; the last 1000 stay. A history that wt cannot
+  write is a `[WARNING]` line, and `warnings` in the JSON of `wt sync` and `wt remove`, and never
+  changes the exit code (ICH-801).
+
 ## [0.2.0] - 2026-12-21
 
 ### Added

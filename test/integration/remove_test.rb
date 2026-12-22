@@ -840,7 +840,7 @@ class RemoveTest < Minitest::Test
     assert_equal [20, ""], [code, err]
     assert_equal({"ok" => false, "code" => 20, "all" => false, "dry_run" => false, "passes" => nil, "converged" => nil,
                    "message" => "the main worktree cannot be removed: #{@main}", "pairs" => [], "unregistered" => [],
-                   "skipped" => [], "deleted" => [], "orphans" => [], "leftovers" => [], "worktree" => @main, "removed" => false}, document)
+                   "skipped" => [], "deleted" => [], "orphans" => [], "leftovers" => [], "warnings" => [], "worktree" => @main, "removed" => false}, document)
   end
 
   def test_quiet_keeps_only_the_removal

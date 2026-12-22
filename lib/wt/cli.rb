@@ -19,7 +19,9 @@ module Wt
       Command.new("attach", "[<path>]", "Register a linked worktree and synchronize it with the main worktree"),
       Command.new("remove", "<path> [--json] [--quiet]", "Synchronize a linked worktree, then remove it with Git"),
       Command.new("list", "", "List the worktrees, whether they are registered and their last results"),
+      Command.new("log", "", "Show the history of the synchronizations, with their merges, conflicts and errors"),
       Command.new("conflicts", "[--all] [--worktree <path>] [--json]", "List the open conflicts with their id, worktree and file"),
+      Command.new("diff", "<file> [--worktree <path>]", "Show what the main worktree and a linked worktree changed in a conflict"),
       Command.new("resolve", "<file> [--worktree <path>] [--manual | --apply <merged-file> | --root | --local] [--json]",
         "Show a conflict, prepare its versions or write one version in both replicas"),
       Command.new("hooks", "install [--local]", "Write the hooks of Claude Code that run wt"),
@@ -57,11 +59,32 @@ module Wt
       "with 0 also when the last synchronization of a pair ended with a conflict or an error. 'wt status'",
       "tells whether a worktree that is not registered needs 'wt attach'."].freeze
 
+    # `wt log` (WT_PLAN.md, section 3; decisions of the user of 2026-12-22).
+    LOG_NOTE = ["wt log shows the synchronizations of every worktree, also of the removed ones, from the oldest;",
+      "the times are UTC. A synchronization is there only when it brought news: a file copied, deleted or",
+      "merged, a new pair, or a result that is not the last one of the pair. So a conflict that stays",
+      "open is there once, and a synchronization with nothing to do is not there. The number of changes",
+      "is the one of Unison: a new directory is one change, with all its files. The history keeps the",
+      "last #{History::LIMIT} entries. wt log reads .git/unison/state/history.jsonl and takes no lock. It exits",
+      "with 0 also when an entry is a conflict or an error.",
+      "",
+      "Known limit: a synchronization interrupted by a signal, for example with Ctrl-C, may have copied or",
+      "merged files without an entry."].freeze
+
     # The registry of the conflicts (WT_PLAN.md, section 5).
     CONFLICTS_NOTE = ["In a linked worktree wt conflicts lists the open conflicts of its pair; in the main worktree,",
       "or with --all, the open conflicts of every pair. A conflict whose pair has no usable worktree is",
       "[MISSING]. It reads the registry in .git/unison/conflicts and takes no lock. It exits with 0 also",
       "when conflicts are open: 'wt sync' and 'wt status' exit with 10."].freeze
+
+    # `wt diff` (WT_PLAN.md, sections 3 and 5; decisions of the user of 2026-12-22).
+    DIFF_NOTE = ["<file> is the path that 'wt sync' and 'wt conflicts' print, relative to the root of the",
+      "worktree; in the main worktree --worktree names the pair. wt diff compares the versions that the",
+      "last 'wt sync' recorded: the base with the main worktree (hub) and with the linked worktree, or the",
+      "two sides with each other when wt has no base. It says when a file changed after that. It only",
+      "reads and takes no lock. Prepare a merged file from the copies of 'wt resolve --manual', not from",
+      "this output: only --manual marks the versions as analyzed. It exits with 0 when it shows the",
+      "conflict."].freeze
 
     # `wt resolve` (WT_PLAN.md, section 5; decisions of the user of 2026-12-14 and 2026-12-18).
     RESOLVE_NOTE = ["<file> is the path that 'wt sync' and 'wt conflicts' print, relative to the root of the",
@@ -206,6 +229,13 @@ module Wt
       print_report(ConflictsReport, options) { Conflicts.new(all: options.fetch(:all, false), worktree: options[:worktree]).run }
     end
 
+    def run_diff(args, options)
+      raise UsageError, "missing <file>" if args.empty?
+      raise UsageError, "unexpected argument '#{args[1]}'" if args.size > 1
+
+      print_report(DiffReport, options) { Diff.new(args.first, worktree: options[:worktree]).run }
+    end
+
     # The actions exclude each other: wt resolve is never interactive (criterion 13).
     def run_resolve(args, options)
       raise UsageError, "missing <file>" if args.empty?
@@ -222,6 +252,11 @@ module Wt
     def run_list(args, options)
       no_arguments!(args)
       print_report(ListReport, options) { List.new.run }
+    end
+
+    def run_log(args, options)
+      no_arguments!(args)
+      print_report(LogReport, options) { Log.new.run }
     end
 
     def run_hooks(args, options)
@@ -295,6 +330,7 @@ module Wt
         end
         p.on("--all", "List the conflicts of every pair") { options[:all] = true } if command&.name == "conflicts"
         p.on("--worktree PATH", "Show only the pair of this linked worktree") { options[:worktree] = it } if %w[status conflicts].include?(command&.name)
+        p.on("--worktree PATH", "Show the conflict of the pair of this linked worktree") { options[:worktree] = it } if command&.name == "diff"
         if command&.name == "resolve"
           p.on("--worktree PATH", "Resolve the conflict of the pair of this linked worktree") { options[:worktree] = it }
           action = ->(name) { (options[:actions] ||= []) << name }
@@ -328,9 +364,17 @@ module Wt
           p.separator ""
           LIST_NOTE.each { p.separator(it) }
         end
+        if command&.name == "log"
+          p.separator ""
+          LOG_NOTE.each { p.separator(it) }
+        end
         if command&.name == "conflicts"
           p.separator ""
           CONFLICTS_NOTE.each { p.separator(it) }
+        end
+        if command&.name == "diff"
+          p.separator ""
+          DIFF_NOTE.each { p.separator(it) }
         end
         if command&.name == "resolve"
           p.separator ""

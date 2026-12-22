@@ -21,7 +21,11 @@ module Wt
     # +conflicts+ and +errors+ hold [path, reason]; an error of the whole pair has a nil path.
     # +pending+ holds [path, change] with change "create", "update" or "delete". +registered+ says
     # that this run created the pair; +would_register+ that a simulation found a worktree to register.
-    PairReport = Data.define(:worktree, :id, :registered, :would_register, :conflicts, :errors, :pending) do
+    # +merged+ holds the paths of the clean merges and +changes+ the number of items that Unison
+    # transferred, for the history (History::Entry).
+    PairReport = Data.define(:worktree, :id, :registered, :would_register, :conflicts, :errors, :pending, :merged, :changes) do
+      def initialize(merged: [], changes: 0, **) = super
+
       def outcome
         if errors.any? then "error"
         elsif conflicts.any? then "conflict"
@@ -42,9 +46,12 @@ module Wt
     # other than 0. +deleted+ holds the Pairs::Deleted of the stale pairs that the command deleted;
     # +orphans+ the pairs that a simulation found without a worktree, which the next wt sync deletes.
     # +leftovers+ holds the Leftovers::Leftover of an interrupted merge that the command moved out of
-    # the replicas, or that a simulation found there.
+    # the replicas, or that a simulation found there. +warnings+ says what went wrong without an effect
+    # on the synchronization or on its code: a history that wt cannot write.
     Report = Data.define(:main, :all, :dry_run, :pairs, :unregistered, :skipped, :passes, :converged, :code, :message,
-      :deleted, :orphans, :leftovers)
+      :deleted, :orphans, :leftovers, :warnings) do
+      def initialize(warnings: [], **) = super
+    end
 
     # Runs the block under the lock with the repository and the configuration, both read again under
     # it. The same lock for `wt sync` and `wt status`: neither reads the state while the other writes it.
@@ -101,11 +108,12 @@ module Wt
     # The work of #run, for a caller that already holds the lock. A command that writes deletes the
     # stale pairs first, whatever pair it runs (WT_PLAN.md, section 8; decision of the user of
     # 2026-12-13); a simulation only lists the orphans. A deletion or a move of a leftover done before
-    # an error stays in the report: no later command would show it.
+    # an error stays in the report, as a warning does: no later command would show it.
     def run_locked(repository, config)
       @repository = repository
       @config = config
       @leftovers = []
+      @warnings = []
       @pairs = @given_pairs || Pairs.new(repository)
       interrupted = Sync.interruption(repository, @pairs)
       raise Error, interrupted if interrupted
@@ -117,10 +125,10 @@ module Wt
       else one_pair(repository.toplevel)
       end
     rescue Error => e
-      raise if @pairs.nil? || (@pairs.deleted.empty? && @leftovers.empty?)
+      raise if @pairs.nil? || (@pairs.deleted.empty? && @leftovers.empty? && @warnings.empty?)
 
       Report.new(main:, all: @all, dry_run: @dry_run, pairs: [], unregistered: [], skipped: [], passes: nil, converged: nil,
-        code: e.exit_code, message: e.message, deleted: @pairs.deleted, orphans: [], leftovers: @leftovers)
+        code: e.exit_code, message: e.message, deleted: @pairs.deleted, orphans: [], leftovers: @leftovers, warnings: @warnings)
     end
 
     # The message that stops every synchronization while a `wt resolve` that wrote one replica waits
@@ -174,14 +182,14 @@ module Wt
       manifests, = begin
         check([main, worktree])
       rescue Error => e
-        record_refusal(worktree, e)
+        unread_report(worktree, e.message)
         raise
       end
       target = begin
         resolve(worktree, manifests)
       rescue Pairs::RecoveryNeeded => e
         # The [ERROR] line of the worktree, as for a pair in recovery and as `wt sync --all` reports it.
-        return finish(pairs: [unreadable_report(worktree, e.message)], unregistered: [], skipped: [])
+        return finish(pairs: [unread_report(worktree, e.message)], unregistered: [], skipped: [])
       end
       return finish(pairs: [], unregistered: [target], skipped: []) if target.is_a?(Unregistered)
 
@@ -217,7 +225,7 @@ module Wt
       begin
         check([main, worktree])
       rescue Error => e
-        record_refusal(worktree, e)
+        unread_report(worktree, e.message)
         raise
       end
       pair = @pairs.find(worktree)
@@ -225,7 +233,7 @@ module Wt
         pair && @pairs.verified?(pair)
       rescue Error => e
         # A state directory that wt may not read: an error of the pair, recorded as wt sync does.
-        return finish(pairs: [unreadable_report(worktree, e.message)], unregistered: [], skipped: [])
+        return finish(pairs: [unread_report(worktree, e.message)], unregistered: [], skipped: [])
       end
       report = verified ? sync_pair(pair, false) : sync_pair(@pairs.register(worktree), true)
       finish(pairs: [report], unregistered: [], skipped: [])
@@ -241,18 +249,18 @@ module Wt
         check([main, *worktrees], isolate: true)
       rescue Error => e
         # No pair ran: the refusal is the last result of every pair (decision of the user of 2026-12-13).
-        worktrees.each { record_refusal(it, e) }
+        worktrees.each { unread_report(it, e.message) }
         raise
       end
       # A worktree that wt cannot read, or whose pair it cannot verify (an unreadable marker), is an
       # error of its pair alone: the other pairs run.
       resolved = worktrees.map do |worktree|
-        next unreadable_report(worktree, unreadable[worktree]) if unreadable.key?(worktree)
+        next unread_report(worktree, unreadable[worktree]) if unreadable.key?(worktree)
 
         begin
           resolve(worktree, manifests)
         rescue Error => e
-          unreadable_report(worktree, e.message)
+          unread_report(worktree, e.message)
         end
       end
       unregistered, resolved = resolved.partition { it.is_a?(Unregistered) }
@@ -278,7 +286,8 @@ module Wt
         break if passes >= @config.max_passes
 
         passes += 1
-        reports = targets.map { sync_pair(*it.first(2)) }
+        # The pass registers nothing: only the report of the command still names the new pair.
+        reports = targets.map { |pair, registered, _| sync_pair(pair, false).with(registered:) }
       end
       finish(**totals, pairs: reports, passes:, state:)
     end
@@ -378,30 +387,49 @@ module Wt
       @leftovers.concat(Leftovers.list(@repository, worktree, paths)) if @dry_run
     end
 
-    # A check stopped the pair of +worktree+ before Unison: when the pair exists, that is its last
-    # result, as for a worktree that --all could not read (decision of the user of 2026-12-13).
-    def record_refusal(worktree, error)
-      pair = begin
-        @pairs.find(worktree)
-      rescue Error
-        nil
-      end
-      return unless pair && !@dry_run
-
-      @pairs.record(pair, outcome: "error", code: error.exit_code, conflicts: [], errors: [[nil, error.message]])
-    end
-
-    # The report of a worktree whose shared files wt could not read: its pair, if any, is not run.
-    def unreadable_report(worktree, message)
+    # The report of a pair that wt did not run: its shared files, or its pair, could not be read, or a
+    # check stopped it before Unison. When the pair exists, that is its last result, as for a worktree
+    # that --all could not read (decision of the user of 2026-12-13).
+    def unread_report(worktree, message)
       pair = begin
         @pairs.find(worktree)
       rescue Error
         # The pair cannot be verified: its result cannot be recorded either.
         nil
       end
-      errors = [[nil, message]]
-      @pairs.record(pair, outcome: "error", code: EXIT_ERROR, conflicts: [], errors:) if pair && !@dry_run
-      PairReport.new(worktree:, id: pair&.id, registered: false, would_register: false, conflicts: [], errors:, pending: [])
+      report = PairReport.new(worktree:, id: pair&.id, registered: false, would_register: false, conflicts: [],
+        errors: [[nil, message]], pending: [])
+      save(pair, report) if pair
+      report
+    end
+
+    # The one place that saves what a run did to +pair+; a simulation saves nothing. The history gets
+    # an entry only for news: a change in a replica, a new pair, or a result that is not the last one
+    # of the pair. The hooks run `wt sync --all` at every turn, and the same open conflict would push
+    # every other entry out (decision of the user of 2026-12-22). The history comes first: a wt killed
+    # in between writes the entry twice, never not at all.
+    def save(pair, report)
+      return if @dry_run
+
+      result = {outcome: report.outcome, code: report.code, conflicts: report.conflicts, errors: report.errors}
+      if report.registered || report.changes.positive? || report.merged.any? || news?(pair, report)
+        warning = History.new(@repository).add(History::Entry.new(time: Pairs.now, pair: pair.id, worktree: pair.worktree,
+          registered: report.registered, changes: report.changes, merged: report.merged, **result))
+        @warnings |= [warning] if warning
+      end
+      @pairs.record(pair, **result)
+    end
+
+    def news?(pair, report)
+      last = @pairs.results[pair.id]
+      return true unless last.is_a?(Pairs::Result)
+
+      # Compared as #record keeps them: without the id, with the reasons scrubbed.
+      kept = ->(list) { list.map { |path, reason| [path&.b, reason.scrub.b] } }
+      last.outcome != report.outcome || kept.call(last.conflicts) != kept.call(report.conflicts) ||
+        kept.call(last.errors) != kept.call(report.errors)
+    rescue Error
+      true
     end
 
     # The pair of +worktree+, as [pair, registered, without a base]. A worktree without a pair is
@@ -465,36 +493,36 @@ module Wt
       PairReport.new(worktree:, id: nil, registered: false, would_register: true, conflicts: [], errors: [], pending:)
     end
 
-    # Runs Unison for +pair+ and records the result for `wt status`; a simulation records nothing.
+    # Runs Unison for +pair+ and saves the result for `wt status` and `wt log`; a simulation saves nothing.
     # An error of wt about the pair (archives to recover, for one) is an error of that pair only. A
     # merge helper that outlived the wait for its run is not: it may still write in the hub (section
     # 7), so no later pair of the command runs, and each one has the same error as its last result,
     # as for a refusal (decision of the user of 2026-12-13).
     def sync_pair(pair, registered)
+      # Filled run after run: an error after a merge does not take the merge out of the history.
+      done = {merged: [], changes: 0}
       report = begin
         raise @helper_running if @helper_running
 
-        run_pair(pair, registered)
+        run_pair(pair, registered, done)
       rescue Error => e
         @helper_running = e if e.is_a?(MergeRun::HelperRunning)
         PairReport.new(worktree: pair.worktree, id: pair.id, registered:, would_register: false, conflicts: [],
-          pending: [], errors: [[nil, e.message]])
+          pending: [], errors: [[nil, e.message]], **done)
       end
-      unless @dry_run
-        @pairs.record(pair, outcome: report.outcome, code: report.code, conflicts: report.conflicts, errors: report.errors)
-      end
+      save(pair, report)
       report
     end
 
     # A run with the merge helper keeps the copies of its records until the registry has them.
-    def run_pair(pair, registered)
+    def run_pair(pair, registered, done)
       runs = []
-      result, records = unison(pair, runs)
+      result, records = unison(pair, runs, done)
       # After a clean merge Unison leaves the permissions that changed on one side as they were until
       # the next run (section 14, E44): one more run propagates them, or finds them in conflict. Only
       # after a run that ended with an exit status: a Unison killed during a merge leaves a helper that
       # may still write, and the run again would move its leftovers (decision of the user of 2026-12-16).
-      result, records = unison(pair, runs) if result.finished? && records.each_value.any? { !it.conflict? }
+      result, records = unison(pair, runs, done) if result.finished? && done[:merged].any?
       conflicts = []
       errors = []
       pending = []
@@ -525,16 +553,18 @@ module Wt
       conflicts.sort_by! { it.first.b }
       ids = conflict_ids(pair, result, conflicts, errors, records)
       conflicts = conflicts.zip(ids).map { |(path, reason), id| [path, reason, id] }
-      PairReport.new(worktree: pair.worktree, id: pair.id, registered:, would_register: false, conflicts:, errors:, pending:)
+      PairReport.new(worktree: pair.worktree, id: pair.id, registered:, would_register: false, conflicts:, errors:, pending:,
+        **done)
     ensure
       runs&.each { it.close(timeout: @config.lock_timeout_seconds) }
     end
 
     # One run of Unison for +pair+, run again without confirmbigdel when it stopped only on shared
-    # files that one side deleted. Returns the result and the records of the merge helper by path.
+    # files that one side deleted. Returns the result and the records of the merge helper by path, and
+    # adds to +done+ the clean merges and the number of items that Unison transferred.
     # The merge runs only when wt writes and auto_merge_text is true; a pair whose directory is gone
     # gets no run: Pairs#synchronize reports the recovery.
-    def unison(pair, runs)
+    def unison(pair, runs, done)
       leftovers(pair)
       run = MergeRun.open(pair.dir).tap { runs << it } if !@dry_run && @config.auto_merge_text && File.directory?(pair.dir)
       merge = run&.dir
@@ -542,7 +572,10 @@ module Wt
       if emptied_files_only?(pair, result)
         result = @pairs.synchronize(pair, paths:, simulate: @dry_run, confirmbigdel: false, merge:)
       end
-      [result, run ? run.records : {}]
+      records = run ? run.records : {}
+      done[:changes] += result.transferred
+      done[:merged] |= records.each_value.reject(&:conflict?).map(&:path)
+      [result, records]
     end
 
     # A simulation runs without the merge helper: a regular file changed on both sides is a merge
@@ -659,7 +692,7 @@ module Wt
       converged = (state == :same && unregistered.empty? if all && !@dry_run)
       orphans = @dry_run ? @pairs.orphans : []
       Report.new(main:, all:, dry_run: @dry_run, pairs:, unregistered:, skipped:, passes:, converged:, code:, message:,
-        deleted: @pairs.deleted, orphans:, leftovers: @leftovers)
+        deleted: @pairs.deleted, orphans:, leftovers: @leftovers, warnings: @warnings)
     end
 
     # Exit code 10 wins over 11, but the pairs that did not converge stay in the message.
