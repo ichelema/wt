@@ -64,7 +64,7 @@ project/
 │       │   │   └── unison.log
 │       │   └── <pair-id-B>/    # stato isolato della coppia B
 │       ├── conflicts/          # snapshot e metadati dei conflitti
-│       ├── state/              # registro delle generazioni e ultimi risultati
+│       ├── state/              # registro delle generazioni, ultimi risultati e storico (history.jsonl)
 │       └── tmp/                # copia degli ar* per una simulazione, cancellata alla fine (E34)
 ├── CLAUDE.md
 ├── handoff.md
@@ -120,7 +120,7 @@ La prima voce dell'elenco individua il main worktree in un repository non bare. 
 | `wt track <path>` | Aggiunge un percorso alle risorse sincronizzate, con le verifiche della allowlist (sezione 4); non lo aggiunge a Git. | P1 |
 | `wt untrack <path>` | Esclude una risorsa dalla sincronizzazione senza cancellarla. | P1 |
 | `wt tracked` | Elenca i percorsi configurati per la sincronizzazione. | P1 |
-| `wt log` | Mostra lo storico delle sincronizzazioni, dei merge e dei conflitti. | P1 |
+| `wt log` | Mostra lo storico delle sincronizzazioni, dei merge e dei conflitti di tutti i worktree, anche da un worktree collegato, dalla voce più vecchia. Una sincronizzazione lascia una voce solo quando porta una novità: un cambio in una replica, una coppia nuova, o un esito diverso dall'ultimo della stessa coppia. Restano le ultime 1000 voci, in `state/history.jsonl`. Uno storico che non si scrive è un avviso e non cambia il codice della sincronizzazione (decisioni dell'utente del 2026-12-22). Legge soltanto, senza lock. | P1 |
 | `wt move <source> <destination>` | Sposta un worktree preservando i dati e gestendo il cambio di identità della coppia Unison (sezione 8). | P1 |
 | `wt prune` | Rimuove i metadati obsoleti (conflitti chiusi, residui spostati in `state/`), preservando quanto necessario al recovery. Le coppie ritirate non lo aspettano: `wt` le cancella subito (sezione 8). | P1 |
 | `wt repair` | Diagnostica e ripara lo stato incoerente con procedure non distruttive. | P1 |
@@ -736,6 +736,7 @@ Ambiente: Arch Linux, Unison 2.54.0 (ocaml 5.4.1), Git 2.56.1, `flock`; Ruby 4.0
 | E58 | Dopo la v1, Git 2.56.1, Claude Code 2.1.354, gem `wt-sync` 0.2.0 installata (primo uso di `wt` in questo repository, 2026-12-22) | 1) In un repository temporaneo `CLAUDE.md` è tracciato in un commit vecchio, poi tolto dall'indice e ignorato in `info/exclude`: `git checkout` del commit vecchio sovrascrive il file ignorato senza avviso ed esce con 0, e il ritorno al branch cancella il file. 2) Gli hook scritti da `wt hooks install --local` valgono nella sessione di Claude Code già aperta, senza riavvio: `git worktree remove` dal tool Bash ha portato nell'hub un file che esisteva solo nel worktree |
 | E59 | Preparazione della fase 7, `wt` 0.2.0, Unison 2.54.0, Git 2.56.1 (2026-12-22). Un percorso `docs` aggiunto a `config.yml` di una coppia che esiste già, poi tolto, poi rimesso, ogni volta con `wt init` e `wt sync --all` | (a) Aggiunto: arriva nel worktree, codice 0. (b) Tolto: i file restano nelle due repliche e tornano visibili a Git (`?? docs/`); `git worktree remove` rifiuta il worktree. (c) **Un file di `docs` cancellato nel worktree mentre `docs` non è condiviso, poi `docs` rimesso: `wt sync --all` cancella il file anche nell'hub, codice 0**, perché gli archivi della coppia tengono la base vecchia. (d) Come (c), con tutta la cartella cancellata: `confirmbigdel` ferma con 20, niente cambia |
 | E60 | Fase 7, Git 2.56.1 (piano di ICH-800, 2026-12-22). `git diff --no-index` su due file, con una configurazione ostile dell'utente | (a) **Con `core.autocrlf = true` due file che differiscono solo nei fine riga risultano uguali: nessun output e codice 0**, anche con `--no-ext-diff --no-textconv --no-color --text`. (b) `GIT_DIFF_OPTS=--unified=0` prevale su `--unified=3`. (c) `diff.noprefix` cambia i prefissi delle intestazioni; il file `attributes` in `$XDG_CONFIG_HOME/git/` e il `.gitattributes` del repository della directory corrente valgono anche con `--no-index` (`* -diff` dà `Binary files … differ`). (d) Un file mancante esce con 1, come due file diversi, con stdout vuoto: solo gli hunk distinguono i due casi. (e) Con `GIT_DIR=/dev/null`, `GIT_CONFIG_GLOBAL=/dev/null`, `GIT_CONFIG_NOSYSTEM=1`, `GIT_ATTR_NOSYSTEM=1`, `-c core.attributesFile=/dev/null` e senza `GIT_DIFF_OPTS`, `GIT_EXTERNAL_DIFF` e `GIT_ATTR_SOURCE` l'output non cambia. (f) `GIT_TRACE=1` scrive su stderr anche quando il confronto riesce |
+| E61 | Fase 7, Unison 2.54.0 (ICH-801, 2026-12-22). Il numero di `items transferred` nella riga `Synchronization complete`, con `-fastcheck false` | (a) Creazione, modifica, cancellazione, permessi diversi, cartella vuota e merge contano 1 ciascuno. (b) **Una cartella nuova conta 1 con tutto il suo contenuto**: il numero non è quello dei file. (c) Nessun cambio, solo la data diversa, oppure lo stesso cambio sui due lati: nessun riepilogo, `Nothing to do: …`. (d) Un conflitto ripetuto dà ogni volta `0 items transferred`. (e) Dopo un merge pulito la seconda esecuzione non ha riepilogo |
 
 Correzioni di questa revisione:
 

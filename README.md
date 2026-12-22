@@ -191,6 +191,7 @@ Every command accepts `-h` and `--help`.
 | `wt attach` | `[<path>]` | Register a linked worktree (the current one without `<path>`) and synchronize it with the main worktree. |
 | `wt remove` | `<path>`, `--json`, `--quiet` | Synchronize a linked worktree, check it against the main worktree, then remove it with `git worktree remove` and delete its pair. |
 | `wt list` | none | List the worktrees, whether they are registered and their last results. |
+| `wt log` | none | Show the history of the synchronizations, with their merges, conflicts and errors. |
 | `wt conflicts` | `--all`, `--worktree <path>`, `--json` | List the open conflicts with their id, worktree and file. |
 | `wt diff` | `<file>`, `--worktree <path>` | Show what the main worktree and a linked worktree changed in a conflict. |
 | `wt resolve` | `<file>`, `--worktree <path>`, `--manual`, `--apply <merged-file>`, `--root`, `--local`, `--json` | Show a conflict, prepare its versions or write one version in both replicas. |
@@ -198,8 +199,14 @@ Every command accepts `-h` and `--help`.
 | `wt help` | `[command]` | Show help for wt or for a command. |
 | `wt version` | `[--json]` | Show the version of wt. |
 
-- `wt attach`, `wt list` and `wt diff` have no `--json` or `--quiet`.
-- `wt list` and `wt conflicts` exit with 0 also when conflicts are open.
+- `wt attach`, `wt list`, `wt log` and `wt diff` have no `--json` or `--quiet`.
+- `wt list`, `wt log` and `wt conflicts` exit with 0 also when conflicts are open.
+- `wt log` shows the last 1000 entries of every worktree, also of the removed ones, from the oldest.
+  A synchronization leaves an entry only when it brought news: a change in a replica, a new pair, or
+  a result (conflicts and errors included) that is not the last one of the pair. A new directory is
+  one change, with all its files. When wt cannot write the history, the synchronization keeps its
+  exit code and prints a `[WARNING]` line. A synchronization interrupted by a signal may have copied
+  or merged files without an entry.
 - `wt merge-helper` and `wt hook <event>` are internal commands: they are not public and `wt help`
   does not list them.
 - `wt sync --all` synchronizes every pair, pass after pass, until they converge; `wt sync

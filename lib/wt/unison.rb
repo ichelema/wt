@@ -13,8 +13,9 @@ module Wt
     # [path, reason] pairs; reason is nil when Unison printed none. indeterminate means that the
     # output does not say which paths were skipped or failed. emptied holds the shared paths that
     # confirmbigdel found emptied in one replica.
-    Result = Data.define(:status, :complete, :aborted, :skipped, :failed, :indeterminate, :diagnostic, :emptied) do
-      def initialize(emptied: [], **) = super
+    # +transferred+ is the number of items that the summary says Unison copied, deleted or merged (E61).
+    Result = Data.define(:status, :complete, :aborted, :skipped, :failed, :indeterminate, :diagnostic, :emptied, :transferred) do
+      def initialize(emptied: [], transferred: 0, **) = super
 
       def success? = status == 0 && complete && !indeterminate && skipped.empty? && failed.empty?
 
@@ -140,7 +141,8 @@ module Wt
         indeterminate:,
         diagnostic: diagnostic(err, out),
         # One line per path below the warning of confirmbigdel: "  'handoff.md'" (section 14, E32).
-        emptied: paths.select { err.include?("\n  '#{it}'\n".b) && err.include?(EMPTIED) }
+        emptied: paths.select { err.include?("\n  '#{it}'\n".b) && err.include?(EMPTIED) },
+        transferred: summary ? summary[2].to_i : 0
       )
     end
 

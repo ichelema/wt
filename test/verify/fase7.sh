@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Verify of the phase 7 batches on the installed gem. Batch 7a (ICH-800, ICH-801): wt diff (groups A
-# to D) and wt log (groups E to J).
+# to D) and wt log (groups E to H).
 # Usage: fase7.sh <temporary dir with bin/ and gh/> <dir of the ruby binary>
 # One line per proof; the full capture only on a mismatch. See section 10 of .claude/skills/verify/SKILL.md.
 V=$1
@@ -104,6 +104,69 @@ WTX=(GIT_DIR="$S/.git")
 check "nome non UTF-8 con GIT_DIR ereditata: 0" 0 "+ò" "$F/wörk" diff "memory/$NU"
 WTX=()
 run "diff da una directory corrente cancellata: 20" 20 "wt: " "$V/cwd" sh -c 'mkdir gone7 && cd gone7 && rmdir ../gone7 && exec wt diff memory/a.md'
+
+section "E. CLI di wt log"
+check "help elenca log" 0 "  log " "$V/cwd" help
+check "help log: novità e limite" 0 "only when it brought news" "$V/cwd" help log
+check "log con un argomento: 64" 64 "unexpected argument 'x'" "$R" log x
+check "log --json: 64" 64 "invalid option: --json" "$R" log --json
+L="$F/log"; LW="$L/.claude/worktrees"; H="$L/.git/unison/state/history.jsonl"
+newrepo "$L"; mkdir -p "$L/memory"; printf 'l1\nl2\nl3\nl4\nl5\nl6\n' > "$L/memory/m.md"; echo a > "$L/memory/a.md"
+check "log senza wt init: 20" 20 "run 'wt init'" "$L" log
+check "init" 0 "Initialized wt" "$L" init
+check "storico vuoto: 0" 0 "No synchronizations recorded" "$L" log
+count() { grep -c '' "$H"; }
+
+section "F. Quali sincronizzazioni lasciano una voce"
+( cd "$L" && wtenv git worktree add -q --detach "$LW/a" ) >"$V/out" 2>"$V/err"
+check "git worktree add con l'hook: coppia nuova" 0 ".claude/worktrees/a: new pair, 1 change" "$L" log
+sed -i 's/^l1$/hub/' "$L/memory/m.md"; sed -i 's/^l6$/worktree/' "$LW/a/memory/m.md"
+check "sync con un merge" 0 "[OK]" "$LW/a" sync
+check "il merge ha il nome del file" 0 "  merged: memory/m.md" "$L" log
+expect "due voci" test "$(count)" = 2
+check "sync senza cambi" 0 "[OK]" "$L" sync --all; check "status" 0 "" "$L" status
+echo nuovo > "$L/memory/n.md"; check "sync --dry-run" 0 "[PENDING]" "$L" sync --dry-run
+expect "nessuna voce nuova" test "$(count)" = 2
+rm "$L/memory/n.md"; echo hub > "$L/memory/a.md"; echo wt > "$LW/a/memory/a.md"
+for n in 1 2 3; do check "conflitto, sync $n: 10" 10 "memory/a.md" "$L" sync --all; done
+expect "il conflitto ripetuto lascia una voce" test "$(count)" = 3
+check "log con un conflitto: 0" 0 "  conflict: memory/a.md (merge conflict) c-" "$LW/a" log
+check "resolve --manual" 0 "manual/hub.md" "$LW/a" resolve memory/a.md --manual
+check "resolve --root" 0 "[RESOLVED]" "$LW/a" resolve memory/a.md --root
+expect "la chiusura lascia una voce" test "$(count)" = 4
+echo stop > "$LW/a/memory/s.md"
+printf '{"session_id":"v","hook_event_name":"Stop","cwd":"%s","stop_hook_active":false}' "$LW/a" > "$F/stop.json"
+run "hook stop: 0" 0 "" "$LW/a" sh -c 'wt hook stop < "$1"' sh "$F/stop.json"
+expect "l'hook stop lascia una voce" test "$(count)" = 5
+echo ultimo > "$LW/a/memory/u.md"; check "wt remove" 0 "[REMOVED]" "$L" remove "$LW/a"
+check "la voce resta dopo wt remove" 0 ".claude/worktrees/a: 1 change" "$L" log
+expect "sei voci" test "$(count)" = 6
+
+section "G. Sola lettura, lock, storico rovinato"
+P1=$(print "$L/.git/unison"); check "log" 0 "" "$L" log
+expect "stato di wt invariato" test "$(print "$L/.git/unison")" = "$P1"
+( exec 9>>"$L/.git/unison/sync.lock"; flock 9; sleep 20 ) & LOCKER=$!
+sleep 0.5; T0=$(date +%s); check "log con il lock occupato: 0" 0 "[CONFLICT]" "$L" log
+expect "log non aspetta il lock" test $(( $(date +%s) - T0 )) -lt 10
+pkill -P "$LOCKER" sleep; wait "$LOCKER" 2>/dev/null
+printf '{"version":1,"ti' >> "$H"
+check "riga troncata: 20 con le altre voci" 20 "history.jsonl:7: not a valid entry" "$L" log
+expect "le altre voci ci sono" has "merged: memory/m.md"
+nohook "$L" --detach "$LW/b"; check "sync con la riga troncata: 0" 0 "[REGISTERED]" "$L" sync --all
+check "la voce nuova la toglie: 0" 0 ".claude/worktrees/b: new pair" "$L" log
+"$RB/ruby" -e 'l = File.readlines(ARGV[0]); File.write(ARGV[0], (l * 200).first(1100).join)' "$H"
+echo limite > "$L/memory/limite.md"; check "sync oltre il limite" 0 "[OK]" "$L" sync --all
+expect "restano 1000 righe" test "$(count)" = 1000
+mv "$H" "$F/history"; mkdir "$H"; echo avviso > "$L/memory/avviso.md"
+check "storico non scrivibile: avviso e 0" 0 "[WARNING] cannot write the history" "$L" sync --all
+expect "i file sono sincronizzati" test "$(cat "$LW/b/memory/avviso.md")" = avviso
+check "log non leggibile: 20" 20 "cannot read" "$L" log
+rmdir "$H"; mv "$F/history" "$H"
+
+section "H. Ambiente ostile"
+check "repository non ASCII senza locale: 0" 0 "caf" "$F/wörk" log
+WTX=(GIT_DIR="$L/.git"); check "nome non UTF-8 con GIT_DIR ereditata: 0" 0 "conflict: memory/$NU (merge conflict)" "$F/wörk" log; WTX=()
+run "log da una directory corrente cancellata: 20" 20 "wt: " "$V/cwd" sh -c 'mkdir gone8 && cd gone8 && rmdir ../gone8 && exec wt log'
 
 section "Z. HOME e ~/.unison"
 expect "la HOME di prova resta vuota" test -z "$(ls -A "$F/home")"

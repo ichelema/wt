@@ -19,6 +19,7 @@ module Wt
       Command.new("attach", "[<path>]", "Register a linked worktree and synchronize it with the main worktree"),
       Command.new("remove", "<path> [--json] [--quiet]", "Synchronize a linked worktree, then remove it with Git"),
       Command.new("list", "", "List the worktrees, whether they are registered and their last results"),
+      Command.new("log", "", "Show the history of the synchronizations, with their merges, conflicts and errors"),
       Command.new("conflicts", "[--all] [--worktree <path>] [--json]", "List the open conflicts with their id, worktree and file"),
       Command.new("diff", "<file> [--worktree <path>]", "Show what the main worktree and a linked worktree changed in a conflict"),
       Command.new("resolve", "<file> [--worktree <path>] [--manual | --apply <merged-file> | --root | --local] [--json]",
@@ -57,6 +58,18 @@ module Wt
     LIST_NOTE = ["wt list reads Git and the state of wt, never the shared files, and takes no lock. It exits",
       "with 0 also when the last synchronization of a pair ended with a conflict or an error. 'wt status'",
       "tells whether a worktree that is not registered needs 'wt attach'."].freeze
+
+    # `wt log` (WT_PLAN.md, section 3; decisions of the user of 2026-12-22).
+    LOG_NOTE = ["wt log shows the synchronizations of every worktree, also of the removed ones, from the oldest;",
+      "the times are UTC. A synchronization is there only when it brought news: a file copied, deleted or",
+      "merged, a new pair, or a result that is not the last one of the pair. So a conflict that stays",
+      "open is there once, and a synchronization with nothing to do is not there. The number of changes",
+      "is the one of Unison: a new directory is one change, with all its files. The history keeps the",
+      "last #{History::LIMIT} entries. wt log reads .git/unison/state/history.jsonl and takes no lock. It exits",
+      "with 0 also when an entry is a conflict or an error.",
+      "",
+      "Known limit: a synchronization interrupted by a signal, for example with Ctrl-C, may have copied or",
+      "merged files without an entry."].freeze
 
     # The registry of the conflicts (WT_PLAN.md, section 5).
     CONFLICTS_NOTE = ["In a linked worktree wt conflicts lists the open conflicts of its pair; in the main worktree,",
@@ -241,6 +254,11 @@ module Wt
       print_report(ListReport, options) { List.new.run }
     end
 
+    def run_log(args, options)
+      no_arguments!(args)
+      print_report(LogReport, options) { Log.new.run }
+    end
+
     def run_hooks(args, options)
       raise UsageError, "missing subcommand 'install'" if args.empty?
       raise UsageError, "unknown subcommand '#{args.first}'" unless args.first == "install"
@@ -345,6 +363,10 @@ module Wt
         if command&.name == "list"
           p.separator ""
           LIST_NOTE.each { p.separator(it) }
+        end
+        if command&.name == "log"
+          p.separator ""
+          LOG_NOTE.each { p.separator(it) }
         end
         if command&.name == "conflicts"
           p.separator ""
