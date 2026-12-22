@@ -292,6 +292,11 @@ expect "nessuna bozza" test "$(drafts)" = 0; expect "il commento resta" grep -q 
 ed 'sed -i "s/^  - CLAUDE.md.*/  - docs/" "$1"'; check "un percorso cambiato" 0 "Removed from" "$QW/a" config edit; expect "info/exclude aggiornato" grep -qx /docs "$QX"; WTX=(); check "doctor" 0 "" "$Q" doctor
 ed true; check "nessun cambio" 0 "nothing changed" "$Q" config edit; ed ': > "$1"'; check "testo vuoto: rinuncia" 0 "the text is empty" "$Q" config edit
 ed 'exit 3'; check "editor fallito: 20" 20 "exited with 3" "$Q" config edit; WTX=(GIT_EDITOR=wt-nessuno); check "editor mancante: 20" 20 "exited with 127" "$Q" config edit
+# A draft that opens again counts only when the editor saves it (finding 4 of the review of PR #22).
+echo t > "$Q/trk.md"; git -C "$Q" add trk.md; ed 'sed -i "s/^  - memory.*/&\n  - trk.md/" "$1"'; check "percorso tracciato: 20" 20 "trk.md: is tracked by Git" "$Q" config edit
+git -C "$Q" rm -q --cached trk.md; S1=$(sum); ed true; check "bozza riaperta e non salvata: 0" 0 "the editor did not save the draft" "$Q" config edit
+expect "configurazione di prima" test "$(sum)" = "$S1"; expect "la bozza resta" test "$(drafts)" = 1; ed 'touch "$1"'; check "bozza salvata senza cambi" 0 "Wrote" "$Q" config edit
+WTX=(); check "untrack indica la sync" 0 "run 'wt sync --all' for the paths that stay shared" "$Q" untrack trk.md; expect "config.yml di prima" test "$(sum)" = "$S1"; mv "$Q/trk.md" "$F/"
 ed "echo '# altro' >> '$C'; echo '# mio' >> \"\$1\""; check "config.yml cambiato intanto: 20" 20 "wt did not overwrite it. Your text is in" "$Q" config edit; expect "il cambio degli altri resta" grep -q '^# altro$' "$C"
 mv "$Q"/.git/unison/config.draft-* "$F/"
 echo editor > "$Q/memory/e.md"; ed "cd '$Q' && wt sync --all > '$F/durante' 2>&1; echo \$? > '$F/durante.code'; echo '# fine' >> \"\$1\""
@@ -313,17 +318,20 @@ check "untrack docs" 0 "Its files stay in every worktree" "$Q" untrack docs; exp
 expect "Git li mostra" sh -c "git -C '$Q' status --porcelain | grep -q docs"; expect "git worktree remove rifiuta" sh -c "! git -C '$Q' worktree remove '$QW/a' 2>/dev/null"
 mv "$QW/a/docs/a.md" "$F/tolto.md"; echo del-worktree >> "$QW/a/docs/b.md"
 check "track docs" 0 "Run 'wt sync --all'" "$QW/a" track ./docs/; expect "il commento resta" grep -q '^# mia$' "$C"; check "doctor senza wt init" 0 "" "$Q" doctor
+check "status: il cambio di un lato non è un conflitto" 0 "update docs/b.md" "$Q" status; check "status: la copia" 0 "create docs/a.md" "$Q" status
 check "sync: niente si cancella" 0 "[OK]" "$Q" sync --all; expect "il file cancellato torna" test -e "$QW/a/docs/a.md" -a -e "$Q/docs/a.md"; expect "la modifica passa" grep -q del-worktree "$Q/docs/b.md"
 rm "$QW/a/docs/a.md"; check "sync: una cancellazione vera passa" 0 "[OK]" "$Q" sync --all; expect "cancellato nel main" test ! -e "$Q/docs/a.md"
 S1=$(sum); check "track di un percorso interno: 0" 0 "it is inside docs" "$Q" track docs/x; check "track già presente: 0" 0 "already a shared path" "$Q" track docs
 git -C "$QW/a" -c user.name=v -c user.email=v@e commit -q --allow-empty -m x; echo t > "$QW/a/solo.md"; git -C "$QW/a" add solo.md
 check "track tracciato solo in un worktree: 20" 20 "is tracked by Git in $REAL/f7/conf/.claude/worktrees/a" "$Q" track solo.md; expect "il messaggio dice git rm --cached" grep -q "git rm -r --cached -- solo.md" "$V/err"
-for p in ../x /etc .git/x . .claude; do check "track $p: 20" 20 "invalid shared paths" "$Q" track "$p"; done
+for p in ../x /etc .git/x . .claude docs/../x docs/.git; do check "track $p: 20" 20 "invalid shared paths" "$Q" track "$p"; done
 check "untrack sconosciuto: 20" 20 "is not a shared path" "$Q" untrack nulla; check "untrack interno: 20" 20 "is inside the shared path docs" "$Q" untrack docs/b.md
 echo hub > "$Q/docs/b.md"; echo wt > "$QW/a/docs/b.md"; check "conflitto" 10 "docs/b.md" "$Q" sync --all; check "untrack con un conflitto: 20" 20 "wt resolve docs/b.md --worktree" "$Q" untrack docs
 expect "nessun rifiuto ha scritto" test "$(sum)" = "$S1"
 git -C "$Q" add -f docs/b.md; git -C "$Q" -c user.name=v -c user.email=v@e commit -q -m docs
 check "docs tracciato: sync ferma" 20 "docs: contains files tracked by Git" "$Q" sync --all; check "untrack ne esce, con il conflitto" 0 "stays in 'wt conflicts'" "$Q" untrack docs; check "sync riparte" 0 "[OK]" "$Q" sync --all
+printf 'version: 1\npaths:\n  - memory\n  - note\n  - ../up\n' > "$C"; check "untrack con un percorso vietato rimasto" 0 "Removed note" "$Q" untrack note; expect "info/exclude non lo nasconde" sh -c "! grep -q up '$QX'"
+printf 'version: 1\npaths:\n  - memory\n' > "$C"
 check "untrack dell'ultimo: 20" 20 "the only shared path" "$Q" untrack memory
 printf 'version: 1\npaths: [memory]\n' > "$C"; check "lista su una riga: 20" 20 "run 'wt config edit'" "$Q" track note
 
