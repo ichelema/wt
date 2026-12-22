@@ -100,7 +100,8 @@ module Wt
 
     def git(dir, *args, &input)
       # A directory that always exists: the current one may have been removed.
-      env = Diff::GIT_ENV.merge("GIT_DIR" => dir, "GIT_DEFAULT_REF_FORMAT" => nil)
+      # LOCKS are the ones of the format "files". The variable and not --ref-format, which an older Git refuses.
+      env = Diff::GIT_ENV.merge("GIT_DIR" => dir, "GIT_DEFAULT_REF_FORMAT" => "files")
       @repository.runner.run("git", *CONFIG, *args, chdir: "/", env:, &input)
     end
 

@@ -223,6 +223,20 @@ class VersionsTest < Minitest::Test
     refute_path_exists File.join(history, "hooks")
   end
 
+  # A Git whose own default is another format (finding #5 of the review of PR #21): the locks that wt
+  # removes are the ones of the format "files".
+  def test_the_format_of_the_references_is_not_the_default_of_git
+    other = Class.new(Wt::Runner) do
+      def run(program, *arguments, **, &) = super(program, "-c", "init.defaultRefFormat=reftable", *arguments, **, &)
+    end
+    git(sandbox, "-c", "init.defaultRefFormat=reftable", "init", "-q", "probe")
+
+    assert_equal "reftable", git(File.join(sandbox, "probe"), "rev-parse", "--show-ref-format").chomp
+    save(with: versions(other.new))
+
+    assert_equal "files", git(sandbox, "--git-dir", history, "rev-parse", "--show-ref-format").chomp
+  end
+
   def test_only_the_user_reads_the_versions
     old = File.umask(0)
     save
