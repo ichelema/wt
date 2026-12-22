@@ -286,7 +286,8 @@ module Wt
         break if passes >= @config.max_passes
 
         passes += 1
-        reports = targets.map { sync_pair(*it.first(2)) }
+        # The pass registers nothing: only the report of the command still names the new pair.
+        reports = targets.map { |pair, registered, _| sync_pair(pair, false).with(registered:) }
       end
       finish(**totals, pairs: reports, passes:, state:)
     end

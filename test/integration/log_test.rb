@@ -165,6 +165,41 @@ class LogTest < Minitest::Test
     assert_equal [*expected, registered(orphan)], logged
   end
 
+  # A new pair is registered once, whatever the passes that follow in the same command (finding #1 of
+  # the review of PR #20). The worktree added without the hook gets its pair from wt sync --all.
+  def test_the_passes_after_a_registration_do_not_register_again
+    synchronized
+    write_file(@tree, "memory/b.md", "b\n")
+    fresh = tree("fresh")
+    code, out, = sync("--all", dir: @main)
+
+    assert_equal 0, code
+    assert_equal ["[REGISTERED] #{fresh}: new pair #{pair_id(fresh)}"], out.lines(chomp: true).grep(/REGISTERED/)
+    assert_includes out, "after 2 passes"
+    assert_equal [registered, "[OK] #{@tree}: 1 change", registered(fresh), "[OK] #{fresh}: 1 change"].sort, logged.sort
+  end
+
+  # The pass after the registration has nothing to do for the new pair: it leaves no entry.
+  def test_a_pass_with_nothing_to_do_after_a_registration
+    first, second = tree("first"), tree("second")
+    write_file(@main, "memory/a.md", "a\n")
+    # The hub changes after the first pair ran: a second pass, which only the first pair needs.
+    code, out, = wt_with_patch(<<~RUBY, "sync", "--all", dir: @main)
+      Wt::Pairs.prepend(Module.new do
+        def synchronize(pair, **)
+          super.tap { File.write(#{File.join(@main, "memory/late.md").dump}, "late\\n") unless @late || !(@late = true) }
+        end
+      end)
+    RUBY
+
+    assert_equal 0, code, out
+    lines = logged
+
+    assert_equal 3, lines.grep(/new pair/).size, lines.inspect
+    [@tree, first, second].each { |dir| assert_equal 1, lines.grep(/#{Regexp.escape(dir)}: new pair/).size, dir }
+    assert_empty lines.grep(/synchronization complete/)
+  end
+
   def test_the_stop_hook
     synchronized
     write_file(@tree, "memory/b.md", "b\n")
