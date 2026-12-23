@@ -13,7 +13,7 @@ overwritten.
 - Unison
 
 Tested with Ruby 4.0.7 (RubyGems 4.0.20), Git 2.56.1, Unison 2.54.0 and Claude Code
-2.1.346–2.1.356, on Arch Linux. Earlier versions are not tested. Linux is the only tested
+2.1.346–2.1.357, on Arch Linux. Earlier versions are not tested. Linux is the only tested
 platform; macOS is expected to work but is not tested. There is no CI.
 
 ## Installation
@@ -523,8 +523,8 @@ touch a project of the user or `~/.unison`. They are the tests in `test/integrat
 from each acceptance test to the tests that prove it is in
 [test/integration/ACCEPTANCE.md](test/integration/ACCEPTANCE.md).
 
-Test results. Last run: 2026-12-23, wt 0.2.1, Linux: 1166 tests, 0 failures, line coverage
-99.23 %, branch coverage 94.79 %.
+Test results. Last run: 2026-12-23, wt 0.2.2, Linux: 1203 tests, 0 failures, line coverage
+99.30 %, branch coverage 94.94 %.
 
 ## Not in v1
 
