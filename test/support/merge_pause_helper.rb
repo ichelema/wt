@@ -10,7 +10,8 @@
 # helper exits with 1 and writes nothing.
 #
 # With WT_TEST_CHANGE_FILE every helper adds a line to that file at WT_TEST_CHANGE_AT, as an agent
-# that never stops writing: also the second try of wt finds a change.
+# that never stops writing: also the second try of wt finds a change. With WT_TEST_CHANGE_LINES, a list of
+# indexes, each helper changes the next of those lines instead.
 require "wt"
 
 module MergePause
@@ -28,7 +29,13 @@ module MergePause
 
   def self.change(point)
     file = ENV.fetch("WT_TEST_CHANGE_FILE", nil)
-    File.write(file, "late\n", mode: "a") if file && ENV["WT_TEST_CHANGE_AT"] == point
+    return unless file && ENV["WT_TEST_CHANGE_AT"] == point
+    return File.write(file, "late\n", mode: "a") unless ENV.key?("WT_TEST_CHANGE_LINES")
+
+    content = File.readlines(file)
+    index = ENV["WT_TEST_CHANGE_LINES"].split(",").map(&:to_i).find { content[it] != "late\n" }
+    content[index] = "late\n" if index
+    File.write(file, content.join)
   end
 
   def self.now = Process.clock_gettime(Process::CLOCK_MONOTONIC)

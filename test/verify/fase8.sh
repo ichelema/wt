@@ -132,6 +132,9 @@ toggle="if [ \"\$(stat -c %a '$REAL/f8/repo/.claude/worktrees/a/memory/a.md')\" 
 reset memory/a.md memory/b.md; diverge memory/a.md; text 5=hub > "$R/memory/b.md"; text 5=worktree > "$A/memory/b.md"; always "$toggle"
 check "un conflitto nella stessa esecuzione: 10 subito" 10 "[CONFLICT] .claude/worktrees/a: memory/b.md (merge conflict)" "$A" sync; expect "con il file cambiato" has "[CHANGED] .claude/worktrees/a: memory/a.md"
 check "la voce c'è già" 0 "memory/b.md" "$R" conflicts --all
+reset memory/a.md memory/b.md; diverge memory/a.md; always "$toggle"
+check "due merge di fila solo nell'hub: 11" 11 "[CHANGED]" "$A" sync; calm
+check "la base c'è ancora: la sync dopo unisce" 0 "[OK]" "$A" sync; text 1=hub 5=worktree > "$F/want"; expect "nei due lati" sh -c "cmp '$F/want' '$R/memory/a.md' && cmp '$F/want' '$A/memory/a.md'"
 reset memory/a.md memory/b.md; diverge memory/a.md; diverge memory/b.md; always "$toggle; rm -f '$REAL/f8/repo/.claude/worktrees/a/memory/b.md'"
 check "un file cancellato nella stessa esecuzione: 20" 20 "memory/b.md: deleted during the merge" "$A" sync
 reset memory/a.md memory/b.md

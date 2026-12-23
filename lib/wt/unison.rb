@@ -36,9 +36,10 @@ module Wt
     end
 
     # The preferences of section 4. Never prefer, force, ignorearchives or ignorelocks; confirmbigdel
-    # keeps its default.
+    # keeps its default. A merge that reaches the hub alone adds a version to the backup, and a command may
+    # make two: with the default of 2 versions the base would go (section 14, E66).
     PREFERENCES = ["-ui", "text", "-auto", "-batch", "-dumbtty", "-fastcheck", "false",
-      "-backuplocation", "central", "-backupcurrent", "Name *", "-backup", "Name *"].freeze
+      "-backuplocation", "central", "-backupcurrent", "Name *", "-backup", "Name *", "-maxbackups", "3"].freeze
 
     # The permission bits that Unison compares and copies: the default of its preference perms, which
     # wt does not set. A setuid or setgid bit on one side only is no difference to Unison, the sticky

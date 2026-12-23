@@ -32,7 +32,7 @@ class UnisonUnitTest < Minitest::Test
 
     assert_equal({"UNISON" => @pair, "UNISONBACKUPDIR" => File.join(@pair, "backup"), "UNISONLOCALHOSTNAME" => "wt"}, env)
     assert_equal ["unison", "/hub/", "/tree/", "-ui", "text", "-auto", "-batch", "-dumbtty", "-fastcheck", "false",
-      "-backuplocation", "central", "-backupcurrent", "Name *", "-backup", "Name *",
+      "-backuplocation", "central", "-backupcurrent", "Name *", "-backup", "Name *", "-maxbackups", "3",
       "-logfile", File.join(@pair, "unison.log"), "-path", "memory", "-path", "CLAUDE.md"], command
     refute(command.any? { %w[-prefer -force -ignorearchives -ignorelocks -confirmbigdel].include?(it) })
   end

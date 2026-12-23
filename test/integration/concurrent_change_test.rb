@@ -319,6 +319,21 @@ class ConcurrentChangeTest < Minitest::Test
     end
   end
 
+  # Two merges in a row reached the hub alone, and each one is a version more in the backup of Unison: the
+  # base is still there, so the next wt sync merges the distant lines (finding 3 of the review of PR #23).
+  def test_the_base_outlives_the_two_tries_of_a_command
+    synchronized(A => lines)
+    diverge
+    env = {"WT_TEST_CHANGE_FILE" => File.join(@tree, A), "WT_TEST_CHANGE_AT" => "end", "WT_TEST_CHANGE_LINES" => "8,6"}
+
+    assert_equal 11, run_clean(*paused_command("sync"), dir: @tree, env:).first
+    assert_equal lines(4 => "worktree\n", 6 => "late\n", 8 => "late\n"), read(@tree, A)
+    code, out, err = sync
+
+    assert_equal [0, ""], [code, err], out
+    [@main, @tree].each { assert_equal lines(0 => "hub\n", 4 => "worktree\n", 6 => "late\n", 8 => "late\n"), read(it, A), it }
+  end
+
   # A file deleted meanwhile gets no second try: Git may be removing the worktree, and another run
   # would bring its deletions to the hub (decision of the user of 2026-12-23, E52).
   def test_a_file_deleted_during_the_merge_is_20_without_a_second_try

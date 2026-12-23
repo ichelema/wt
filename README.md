@@ -324,8 +324,10 @@ merge candidate stay in the conflict entry.
 
 When someone writes a file while wt merges or copies it, wt synchronizes the pair once more and reads
 the new version. If the file changes again, `wt sync` prints a `[CHANGED]` line and exits with 11: the
-version just written is still in its worktree, and the next `wt sync` brings it to the others. A file
-that is deleted at that moment is an error, exit code 20, without a second try.
+version just written is still in its worktree, and the next `wt sync` merges it or opens a conflict. A
+file that is deleted at that moment is an error, exit code 20, without a second try. wt cannot lock an
+editor out: a program that opens a file just before Unison replaces it writes to the old copy, and
+that write is lost.
 
 Binary files, links and special files:
 
