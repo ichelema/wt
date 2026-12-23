@@ -6,6 +6,8 @@ All notable changes to wt are listed here. The format follows
 
 ## [Unreleased]
 
+## [0.2.1] - 2026-12-23
+
 ### Added
 
 - `wt diff <file> [--worktree <path>]` shows what the main worktree and a linked worktree changed in
