@@ -147,14 +147,14 @@ module Wt
     # The content of the file of a replica, :deleted, or nil for what is no longer a file that the
     # helper can read: Unison will say what it is.
     def current(file)
-      File.open(file, File::RDONLY | File::NOFOLLOW | File::NONBLOCK) { |io| io.read.b if io.stat.file? }
-    rescue Errno::ENOENT, Errno::ENOTDIR
+      read(file, optional: true) || :deleted
+    rescue Errno::ENOTDIR
       :deleted
-    rescue SystemCallError
+    rescue Error, SystemCallError
       nil
     end
 
-    # The content of a file of Unison, without following a link. A missing base is no base.
+    # The content of a file, without following a link. An +optional+ one that is missing, as a base, is nil.
     def read(file, optional: false)
       File.open(file, File::RDONLY | File::NOFOLLOW | File::NONBLOCK) do |io|
         raise Error, "#{text(file)} is not a regular file" unless io.stat.file?

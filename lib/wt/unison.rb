@@ -218,7 +218,7 @@ module Wt
 
     # "Failed [memory/a.md]: Error in copying locally:\nPermission denied [...]"
     def failure_reason(out, path)
-      marker = "#{FAILED}#{path.b}]: ".b
+      marker = "#{FAILED}#{path.b}]: "
       start = out.index(marker) or return nil
       text = out[(start + marker.size)..].partition(FAILED).first
       return CHANGED if change?(text)

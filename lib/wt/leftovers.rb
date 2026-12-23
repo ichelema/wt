@@ -77,7 +77,7 @@ module Wt
       found.map { File.basename(it) }.grep(Pairs::ARCHIVE) { it.delete_prefix("ar").b }
     end
 
-    def self.temporary?(name, hashes) = (hash = name[TEMPORARY, 1]) && hashes.include?(hash)
+    def self.temporary?(name, hashes) = hashes.include?(name[TEMPORARY, 1])
 
     def self.walk(root, relative, hashes, found)
       Dir.children(File.join(root, relative)).sort.each do |name|
