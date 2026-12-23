@@ -40,16 +40,16 @@ class ConcurrentChangeTest < Minitest::Test
     nil
   end
 
-  def sync(*args, dir: @tree) = wt("sync", *args, dir:)
+  def sync = wt("sync", dir: @tree)
 
   def read(dir, relative) = File.binread(File.join(dir, relative))
 
   def pair_id(tree = @tree) = File.read(File.join(git(tree, "rev-parse", "--absolute-git-dir").chomp, "wt-pair-id")).chomp
 
-  def pair_dir(tree = @tree) = File.join(@state, "pairs", pair_id(tree))
+  def pair_dir = File.join(@state, "pairs", pair_id)
 
   # How many times Unison ran for the pair: its log has one heading for each.
-  def unison_runs(tree = @tree) = File.binread(File.join(pair_dir(tree), "unison.log")).scan(/^Unison .* log started at /).size
+  def unison_runs = File.binread(File.join(pair_dir, "unison.log")).scan(/^Unison .* log started at /).size
 
   def unison_files(*dirs) = dirs.flat_map { |dir| Dir.glob("**/.unison.*", File::FNM_DOTMATCH, base: dir) }
 
@@ -70,9 +70,9 @@ class ConcurrentChangeTest < Minitest::Test
 
   # The hub changes the first line of +path+ and the worktree the fifth: a clean merge, which leaves
   # the end of the file to the agent.
-  def diverge(path = A, tree = @tree)
+  def diverge(path = A)
     write_file(@main, path, lines(0 => "hub\n"))
-    write_file(tree, path, lines(4 => "worktree\n"))
+    write_file(@tree, path, lines(4 => "worktree\n"))
   end
 
   def clash(path)
@@ -92,7 +92,7 @@ class ConcurrentChangeTest < Minitest::Test
     files = %w[out err].map { File.join(pause, it) }
     env = clean_env.merge("WT_TEST_PAUSE_DIR" => pause, "WT_TEST_PAUSE_AT" => at, "WT_TEST_PAUSE_PATH" => path, **env)
     @pid = Process.spawn(env, *paused_command(*args), chdir: dir, unsetenv_others: true, out: files[0], err: files[1])
-    wait_until("the helper did not pause: #{files.map { File.read(it) }}") { File.exist?(File.join(pause, "paused")) }
+    wait_until("the helper did not pause") { File.exist?(File.join(pause, "paused")) }
     yield
     File.write(File.join(pause, "release"), "")
     status = nil
@@ -114,9 +114,9 @@ class ConcurrentChangeTest < Minitest::Test
     end
   end
 
-  def not_converged(*paths) = "wt: a shared file changed during the synchronization: not converged: #{paths.join(", ")}; #{AGAIN}\n"
+  def not_converged(path) = "wt: a shared file changed during the synchronization: not converged: #{path}; #{AGAIN}\n"
 
-  def changed_line(path, tree = @tree) = "[CHANGED] #{tree}: #{path}: changed during the synchronization; #{AGAIN}\n"
+  def changed_line(path) = "[CHANGED] #{@tree}: #{path}: changed during the synchronization; #{AGAIN}\n"
 
   def last_result(tree = @tree)
     JSON.parse(File.read(File.join(@state, "state", "results.json")))["pairs"].fetch(pair_id(tree)).values_at("outcome", "code")
@@ -138,7 +138,7 @@ class ConcurrentChangeTest < Minitest::Test
     assert_equal lines(0 => "hub\n"), hub
     [@main, @tree].each { assert_equal lines(0 => "hub\n", 4 => "worktree\n", 8 => "agent\n"), read(it, A), it }
     assert_empty unison_files(@main, @tree)
-    assert_equal %w[ok] + [0], last_result
+    assert_equal ["ok", 0], last_result
     # The first try, the second, and the run for the permissions after a clean merge.
     assert_equal @runs + 3, unison_runs
   end
