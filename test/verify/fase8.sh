@@ -60,8 +60,8 @@ echo .claude/worktrees > "$R/.gitignore"; git -C "$R" add .gitignore; git -C "$R
 mkdir -p "$R/memory"; text > "$R/memory/a.md"; text > "$R/memory/b.md"; text > "$R/CLAUDE.md"
 check "init" 0 "Initialized wt" "$R" init
 nohook "$R" --detach "$A"; check "sync --all registra a" 0 "[REGISTERED]" "$R" sync --all
-# reset <file>...: both replicas hold the nine lines again, with the base of the pair.
-reset() { local f; calm; for f in "$@"; do cp "$R/$f" "$A/$f"; done; ( cd "$R" && wtenv wt sync --all ) >/dev/null 2>&1; for f in "$@"; do text 5=reset > "$R/$f"; done; ( cd "$R" && wtenv wt sync --all ) >/dev/null 2>&1; for f in "$@"; do text > "$R/$f"; done; ( cd "$R" && wtenv wt sync --all ) >/dev/null 2>&1 || echo "KO  reset $*"; }
+# reset <file>...: both replicas hold the nine lines again, with the same permissions and the base of the pair.
+reset() { local f; calm; for f in "$@"; do cp -p "$R/$f" "$A/$f"; done; ( cd "$R" && wtenv wt sync --all ) >/dev/null 2>&1; for f in "$@"; do text 5=reset > "$R/$f"; done; ( cd "$R" && wtenv wt sync --all ) >/dev/null 2>&1; for f in "$@"; do text > "$R/$f"; done; ( cd "$R" && wtenv wt sync --all ) >/dev/null 2>&1 || echo "KO  reset $*"; }
 diverge() { text 1=hub > "$R/$1"; text 5=worktree > "$A/$1"; }
 
 section "A. Un cambio durante il merge: secondo tentativo"
@@ -135,8 +135,9 @@ check "la voce c'è già" 0 "memory/b.md" "$R" conflicts --all
 reset memory/a.md memory/b.md; diverge memory/a.md; always "$toggle"
 check "due merge di fila solo nell'hub: 11" 11 "[CHANGED]" "$A" sync; calm
 check "la base c'è ancora: la sync dopo unisce" 0 "[OK]" "$A" sync; text 1=hub 5=worktree > "$F/want"; expect "nei due lati" sh -c "cmp '$F/want' '$R/memory/a.md' && cmp '$F/want' '$A/memory/a.md'"
-reset memory/a.md memory/b.md; diverge memory/a.md; diverge memory/b.md; always "$toggle; rm -f '$REAL/f8/repo/.claude/worktrees/a/memory/b.md'"
-check "un file cancellato nella stessa esecuzione: 20" 20 "memory/b.md: deleted during the merge" "$A" sync
+reset memory/a.md memory/b.md; diverge memory/a.md; diverge memory/b.md   # b.md goes at the second merge, its own
+always "$toggle; if [ -e '$REAL/f8/second' ]; then rm -f '$REAL/f8/repo/.claude/worktrees/a/memory/b.md'; fi; touch '$REAL/f8/second'"
+check "un file cancellato nella stessa esecuzione: 20" 20 "memory/b.md: deleted during the merge" "$A" sync; expect "con il file cambiato" has "[CHANGED] .claude/worktrees/a: memory/a.md"
 reset memory/a.md memory/b.md
 
 section "F. I temporanei di Unison"
