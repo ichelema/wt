@@ -10,6 +10,7 @@ class LeftoversTest < Minitest::Test
   include GitSandbox
 
   PATHS = %w[CLAUDE.md handoff.md memory .claude/settings.json].freeze
+  HASH = "0cfa31876d3b5cf8492bdcd0cad5da9c"
   FOLDER = /\A\d{8}T\d{6}Z-\h{8}\z/
   TIME = /\A\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z\z/
 
@@ -163,6 +164,40 @@ class LeftoversTest < Minitest::Test
     end
   end
 
+  # The archive of a pair, whose hash is in the names of the temporary files of its transfers.
+  def archive(hash = HASH)
+    write_file(@main, ".git/unison/pairs/0123456789abcdef/ar#{hash}")
+    hash
+  end
+
+  # The temporary files of Unison (E67): inside a shared directory, next to a shared file and next to a
+  # shared directory, a file or a directory, with a long name cut by Unison. The ones of another
+  # program, of a path that is not shared, or that Git tracks are not leftovers.
+  def test_find_takes_the_temporary_files_of_the_pairs
+    archive
+    long = "#{"n" * 200}.md"
+    cut = ".unison.#{"n" * 59}#{"f" * 32}.#{HASH}.unison.tmp"
+    names = [".unison.CLAUDE.md.#{HASH}.unison.tmp", ".unison.memory.#{HASH}.unison.tmp/a.md", cut, "memory/.unison.a\nb.md.#{HASH}.unison.tmp",
+      "memory/sub/.unison.d.#{HASH}.unison.tmp/.unison.e.#{HASH}.unison.tmp"]
+    others = [".unison.CLAUDE.md.#{"0" * 32}.unison.tmp", ".unison.notes.md.#{HASH}.unison.tmp", "memory/.unison.wt-0123456789abcdef.unison.tmp",
+      "memory/.unison.a.md.#{HASH}.unison.tmp.bak", "memory/.unison.tmp"]
+    [*names, *others].each { write_file(@main, it, "half\n") }
+    commit_file(@main, ".unison.handoff.md.#{HASH}.unison.tmp", "tracked\n")
+
+    assert_equal ["memory/.unison.a\nb.md.#{HASH}.unison.tmp", "memory/sub/.unison.d.#{HASH}.unison.tmp", ".unison.CLAUDE.md.#{HASH}.unison.tmp",
+      ".unison.memory.#{HASH}.unison.tmp", cut], find([*PATHS, long])
+  end
+
+  def test_find_without_archives_takes_no_temporary_file
+    write_file(@main, "memory/.unison.a.md.#{HASH}.unison.tmp", "half\n")
+
+    assert_empty find
+    archive
+    File.chmod(0o000, File.join(@main, ".git/unison/pairs/0123456789abcdef"))
+
+    assert_empty find
+  end
+
   def test_find_in_missing_shared_paths_finds_nothing
     assert_empty find
     assert_empty find(["memory/missing", "notes/todo.md"])
@@ -289,7 +324,24 @@ class LeftoversTest < Minitest::Test
     refute File.symlink?(source)
   end
 
-  # A FIFO or a directory cannot be copied safely: it stays, and Unison does not run.
+  # The temporary copy of a new directory, with the permissions and the links of the original.
+  def test_across_file_systems_a_directory_is_copied_with_what_it_holds
+    archive
+    source = File.join(@main, "memory/.unison.d.#{HASH}.unison.tmp")
+    write_file(source, "sub/a.md", "a\n")
+    File.symlink("/nowhere", File.join(source, "sub/link"))
+    File.chmod(0o555, File.join(source, "sub"))
+    File.chmod(0o555, source)
+
+    moved = cross_device { move }
+    target = File.join(moved.first.moved_to, "file")
+
+    assert_equal ["a\n", "/nowhere"], [File.read(File.join(target, "sub/a.md")), File.readlink(File.join(target, "sub/link"))]
+    assert_equal %w[file metadata.json], Dir.children(moved.first.moved_to).sort
+    refute_path_exists source
+  end
+
+  # A FIFO cannot be copied safely: it stays, and Unison does not run.
   def test_across_file_systems_anything_else_stays_where_it_is
     fifo = File.join(@main, "memory/.unison.merge1-fifo")
     FileUtils.mkdir_p(File.dirname(fifo))
@@ -298,14 +350,7 @@ class LeftoversTest < Minitest::Test
     error = assert_raises(Wt::Error) { cross_device { move } }
 
     assert_includes error.message, "cannot move the leftover of an interrupted merge #{fifo} out of the replica: "
-    assert_includes error.message, "#{fifo} is not a regular file or a link; Unison did not run, or it would propagate it"
+    assert_includes error.message, "#{fifo} is not a regular file, a link or a directory; Unison did not run, or it would propagate it"
     assert File.pipe?(fifo)
-    File.delete(fifo)
-    directory = write_file(@main, "memory/.unison.mergedir/inner.md", "inner\n")
-
-    error = assert_raises(Wt::Error) { cross_device { move } }
-
-    assert_includes error.message, "#{File.dirname(directory)} is not a regular file or a link"
-    assert_equal "inner\n", File.read(directory)
   end
 end

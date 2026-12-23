@@ -6,6 +6,18 @@ All notable changes to wt are listed here. The format follows
 
 ## [Unreleased]
 
+### Fixed
+
+- A file that someone writes while `wt sync` merges or copies it no longer ends in exit code 20 with an
+  internal error of Unison. wt synchronizes the pair once more and reads the new version; if the file
+  changes again, it prints a `[CHANGED]` line and exits with 11. A merge of a version that was replaced
+  meanwhile is discarded, instead of reaching the main worktree alone. `wt status`, `wt list`, `wt log`
+  and the JSON show the new outcome `changed`. Unison keeps three versions of a file in the backup of the
+  pair, instead of two, so that the next `wt sync` still has the base of the merge (ICH-808).
+- The temporary files that Unison leaves when a transfer does not finish (`.unison.*.unison.tmp`) leave the
+  worktrees at the next synchronization, as the leftovers of an interrupted merge do. Next to a shared
+  file in the root of a worktree they appeared in `git status` (ICH-808).
+
 ## [0.2.1] - 2026-12-23
 
 ### Added

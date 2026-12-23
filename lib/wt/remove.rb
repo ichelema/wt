@@ -248,7 +248,8 @@ module Wt
       elsif pair.nil? then report.message
       # An error of the whole pair says why, and for a pair in recovery the way out: wt attach.
       elsif (whole = pair.errors.find { |path, _| path.nil? }) then whole.last
-      elsif pair.errors.any? then "the synchronization of the worktree failed"
+      elsif pair.outcome == "error" then "the synchronization of the worktree failed"
+      elsif pair.outcome == "changed" then "a shared file changed during the synchronization"
       else "the worktree has an unresolved conflict"
       end
     end

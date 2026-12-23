@@ -32,7 +32,9 @@ module Wt
       parts << "new pair" if entry.registered
       parts << count(entry.changes, "change") if entry.changes.positive?
       parts << count(entry.conflicts.size, "conflict") if entry.conflicts.any?
-      parts << count(entry.errors.size, "error") if entry.errors.any?
+      changed, errors = entry.errors.partition { |_, reason| reason == Unison::CHANGED }
+      parts << count(errors.size, "error") if errors.any?
+      parts << "#{count(changed.size, "file")} changed meanwhile" if changed.any?
       parts.empty? ? "synchronization complete" : parts.join(", ")
     end
 
@@ -43,7 +45,7 @@ module Wt
         (entry.files || {}).reject { |path, _| named.include?(path.b) }.map { |path, change| "  #{change}d: #{path}" } +
         entry.resolved.map { "  resolved: #{it}" } +
         entry.conflicts.map { |path, reason, id| "  conflict: #{path} (#{reason})#{" #{id}" if id}" } +
-        entry.errors.map { |path, reason| "  error: #{"#{path}: " if path}#{reason}" }
+        entry.errors.map { |path, reason| "  #{(reason == Unison::CHANGED) ? "not synchronized" : "error"}: #{"#{path}: " if path}#{reason}" }
     end
 
     def self.count(number, noun) = "#{number} #{noun}#{"s" unless number == 1}"

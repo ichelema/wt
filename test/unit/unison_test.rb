@@ -32,7 +32,7 @@ class UnisonUnitTest < Minitest::Test
 
     assert_equal({"UNISON" => @pair, "UNISONBACKUPDIR" => File.join(@pair, "backup"), "UNISONLOCALHOSTNAME" => "wt"}, env)
     assert_equal ["unison", "/hub/", "/tree/", "-ui", "text", "-auto", "-batch", "-dumbtty", "-fastcheck", "false",
-      "-backuplocation", "central", "-backupcurrent", "Name *", "-backup", "Name *",
+      "-backuplocation", "central", "-backupcurrent", "Name *", "-backup", "Name *", "-maxbackups", "3",
       "-logfile", File.join(@pair, "unison.log"), "-path", "memory", "-path", "CLAUDE.md"], command
     refute(command.any? { %w[-prefer -force -ignorearchives -ignorelocks -confirmbigdel].include?(it) })
   end
@@ -219,6 +219,89 @@ class UnisonUnitTest < Minitest::Test
     assert_equal [["memory/big.bin", "Aborted by user request"]], result.failed
   end
 
+  # The failures of a run that ended with a summary, by path, with the text that Unison printed.
+  def reasons_of(texts)
+    result, = run_unison(status: 2, stdout: texts.map { |path, text| "100%  1/2  ETA\r     \rFailed [#{path}]: #{text}\n" }.join,
+      stderr: "Synchronization incomplete at 10:00:00  (0 items transferred, 0 skipped, #{texts.size} failed)\n" +
+              texts.keys.map { "  failed: #{it}\n" }.join)
+    result.failed.to_h
+  end
+
+  # Section 14, E67: every sentence of Unison 2.54.0 about a file that changed after it looked.
+  def test_a_file_that_changed_meanwhile_has_one_reason
+    destination = "Destination updated during synchronization\n"
+    reasons = reasons_of(
+      "memory/a.md" => "#{destination}The contents of file memory/a.md have been modified",
+      "memory/b.md" => "#{destination}The file memory/b.md has been created",
+      "memory/c" => "#{destination}The directory memory/c has been created",
+      "memory/d" => "#{destination}The symlink memory/d has been modified",
+      "memory/e" => "#{destination}The properties of directory memory/e have been modified",
+      "memory/line\nbreak.md" => "#{destination}The contents of file memory/line\nbreak.md have been modified",
+      "memory/x has been deleted" => "#{destination}The contents of file memory/x has been deleted have been modified",
+      "memory/f.md" => "The source file /hub/memory/f.md\nhas been modified during synchronization.  Transfer aborted."
+    )
+
+    assert_equal [Wt::Unison::CHANGED], reasons.values.uniq, reasons.inspect
+  end
+
+  # A deletion and any other text keep the reason of Unison: no second try for them.
+  def test_a_deletion_or_an_unknown_text_is_not_a_change
+    destination = "Destination updated during synchronization"
+    reasons = reasons_of(
+      "memory/a.md" => "#{destination}\nThe file memory/a.md has been deleted",
+      "memory/b.md" => "#{destination}\nThe file memory/b.md did something new",
+      "memory/c.md" => "Error in copying locally:\n/hub/memory/c.md: No such file or directory",
+      "memory/d.md" => "The contents of file memory/d.md have been modified"
+    )
+
+    assert_equal [destination, destination, "Error in copying locally: /hub/memory/c.md: No such file or directory",
+      "The contents of file memory/d.md have been modified"], reasons.values
+  end
+
+  # Section 14, E66: the run published a merge in the hub only, and stopped with 3 without a summary.
+  # +skipped+ holds the lines of the paths it skipped, +count+ how many Unison said they are.
+  def one_sided(*failed, skipped: [], count: skipped.size, error: "Internal error: New archives are not identical.")
+    stderr = "Reconciling changes\n\n1 items will be synced, #{count} skipped\nPropagating updates\n".b +
+      skipped.map { "[#{it}\n".b }.join + "Finished dumping archives\nError: #{error}\nRetaining original archives.\n".b
+    run_unison(status: 3, stderr:, stdout: "changed  <-M-> changed    memory/a.md\n#{failed.map { "ETA\r  \rFailed [#{it}\n" }.join}").first
+  end
+
+  A_CHANGED = "memory/a.md]: Destination updated during synchronization\nThe contents of file memory/a.md have been modified\n"
+  REFUSED = ["Merge program didn't change either temp file", "One output detected but merge command returned nonzero exit status"].freeze
+
+  # The merges that the helper refused stay in the list: its records say why.
+  def test_a_merge_published_in_the_hub_only_names_every_failed_path
+    name = "memory/caf\xE9.md".b
+    change = "#{name}]: ".b + "Destination updated during synchronization\nThe contents of file x have been modified\n".b
+    result = one_sided(A_CHANGED, *REFUSED.map.with_index { |text, index| "memory/#{index}.md]: #{text}" })
+
+    assert_equal [["memory/a.md", Wt::Unison::CHANGED], ["memory/0.md", REFUSED[0]], ["memory/1.md", REFUSED[1]]], result.failed
+    assert_equal [true, false, false], [result.one_sided?, result.finished?, result.indeterminate]
+    assert_equal [[name, Wt::Unison::CHANGED]], one_sided(change).failed.map { |path, reason| [path.b, reason] }
+  end
+
+  def test_a_merge_published_in_the_hub_only_names_every_skipped_path
+    skipped = ["CONFLICT] Skipping memory/line\nbreak (x).md\n  conflicting updates", "CONFLICT] Skipping memory/caf\xE9\n  properties changed on both sides",
+      "ERROR] Skipping memory/pipe\n  path /hub/memory/pipe has unknown file type"]
+
+    assert_equal [["memory/line\nbreak (x).md".b, "conflicting updates"], ["memory/caf\xE9".b, "properties changed on both sides"],
+      ["memory/pipe", "path /hub/memory/pipe has unknown file type"]], one_sided(A_CHANGED, skipped:).skipped.map { |path, reason| [path.b, reason] }
+  end
+
+  # Anything else that failed in that run, or a line that wt cannot read, leaves the run an error as a whole.
+  def test_a_merge_published_in_the_hub_only_with_another_failure_names_nothing
+    skipped = ["CONFLICT] Skipping memory/k.md\n  conflicting updates"]
+    others = ["memory/b.md]: Error in copying locally:\nPermission denied [open(/tree/memory/b.md)]", "memory/b.md: no bracket",
+      "memory/b.md]: Destination updated during synchronization\nThe file memory/b.md has been deleted"]
+    runs = [*others.map { one_sided(A_CHANGED, it, skipped:) }, one_sided(skipped:), one_sided("memory/b.md]: #{REFUSED[0]}", skipped:),
+      one_sided(A_CHANGED, skipped:, count: 2), one_sided(A_CHANGED, skipped:, error: "something else")]
+
+    runs.each_with_index do |result, index|
+      assert_equal [[], [], false], [result.skipped, result.failed, result.one_sided?], index
+    end
+    assert_equal "Error: Internal error: New archives are not identical.", runs.first.diagnostic
+  end
+
   # ICH-740: the template holds PATH alone, and the program comes from the environment (section 14,
   # E44; decision of the user of 2026-12-15).
   def test_the_merge_preference_runs_the_helper_of_this_copy_of_wt
@@ -232,7 +315,7 @@ class UnisonUnitTest < Minitest::Test
     assert_equal 1, command.count("-merge")
     assert_equal({"UNISON" => @pair, "UNISONBACKUPDIR" => File.join(@pair, "backup"), "UNISONLOCALHOSTNAME" => "wt",
                   "WT_RUBY" => RbConfig.ruby, "WT_LIB" => lib, "WT_EXE" => File.expand_path("../../exe/wt", __dir__),
-                  "RUBYOPT" => nil, "RUBYLIB" => nil, "WT_MERGE_DIR" => run, "WT_HUB" => "/hub"}, env)
+                  "RUBYOPT" => nil, "RUBYLIB" => nil, "WT_MERGE_DIR" => run, "WT_HUB" => "/hub", "WT_WORKTREE" => "/tree"}, env)
     assert_path_exists env["WT_EXE"]
     # PATH is the only keyword of Unison in the template: Unison replaces them also inside the values (E44).
     assert_equal ["PATH"], command.last.scan(/CURRENT\w*|NEW|PATH/)

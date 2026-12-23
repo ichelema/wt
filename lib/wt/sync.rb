@@ -14,11 +14,15 @@ module Wt
     CONFLICT_REASONS = ["contents changed on both sides", "conflicting updates", "properties changed on both sides",
       "symbolic links changed on both sides"].freeze
 
+    # What the merge helper found in the replicas at its last look, as the reason of a failed path.
+    MEANWHILE = {MergeRun::CHANGED => Unison::CHANGED, MergeRun::DELETED => "deleted during the merge; run 'wt sync' again"}.freeze
+
     # Every command that reads the state of wt says the same when there is none (also `wt list`).
     NOT_INITIALIZED = "wt is not initialized in this repository: run 'wt init'"
 
-    # One pair after one run. +outcome+ is "ok", "pending" (simulation), "conflict" or "error".
-    # +conflicts+ and +errors+ hold [path, reason]; an error of the whole pair has a nil path.
+    # One pair after one run. +outcome+ is "ok", "pending" (simulation), "changed", "conflict" or "error".
+    # +conflicts+ and +errors+ hold [path, reason]; an error of the whole pair has a nil path. The
+    # outcome is "changed" when every error is a file that changed meanwhile (Unison::CHANGED).
     # +pending+ holds [path, change] with change "create", "update" or "delete". +registered+ says
     # that this run created the pair; +would_register+ that a simulation found a worktree to register.
     # +merged+ holds the paths of the clean merges, +changes+ the number of items that Unison
@@ -29,16 +33,21 @@ module Wt
       def initialize(merged: [], changes: 0, files: nil, resolved: [], ran: false, **) = super
 
       def outcome
-        if errors.any? then "error"
+        if errors.any? { |_, reason| reason != Unison::CHANGED } then "error"
         elsif conflicts.any? then "conflict"
+        elsif errors.any? then "changed"
         elsif pending.any? then "pending"
         else "ok"
         end
       end
 
       # The exit code that the result of this pair alone gives (WT_PLAN.md, section 3).
-      def code = {"error" => EXIT_ERROR, "conflict" => EXIT_CONFLICT}.fetch(outcome, EXIT_OK)
+      def code = {"error" => EXIT_ERROR, "conflict" => EXIT_CONFLICT, "changed" => EXIT_NOT_CONVERGED}.fetch(outcome, EXIT_OK)
     end
+
+    # What one run of Unison found: its Unison::Result, the records of the merge helper by path, and what
+    # they say of every path, as in PairReport.
+    Attempt = Data.define(:result, :records, :conflicts, :errors, :pending)
 
     # A worktree without a pair whose shared files differ from the hub: wt leaves it alone (D14).
     # +paths+ differ in type, content or presence; +permissions+ differ only in their permissions.
@@ -536,12 +545,42 @@ module Wt
     # A run with the merge helper keeps the copies of its records until the registry has them.
     def run_pair(pair, registered, done)
       runs = []
-      result, records = unison(pair, runs, done)
+      repeated = []
+      last = attempt(pair, runs, done)
+      while (why = again(last)) && !repeated.include?(why)
+        # A merge of the second try is not one of those that the run for the permissions already followed.
+        repeated.delete(:merged) if why == :changed
+        repeated << why
+        last = attempt(pair, runs, done)
+      end
+      # Skipped and failed paths come in two lists: the report keeps the order of the paths.
+      conflicts = last.conflicts.sort_by { it.first.b }
+      ids = conflict_ids(pair, last.result, conflicts, last.errors, last.records, done)
+      conflicts = conflicts.zip(ids).map { |(path, reason), id| [path, reason, id] }
+      PairReport.new(worktree: pair.worktree, id: pair.id, registered:, would_register: false, conflicts:, errors: last.errors,
+        pending: last.pending, **done)
+    ensure
+      runs&.each { it.close(timeout: @config.lock_timeout_seconds) }
+    end
+
+    # Why Unison runs again for a pair after +last+, once for each reason, or nil. A change comes at most
+    # once and lets a merge count again: four runs at most.
+    def again(last)
+      # A replica that changed while Unison ran gets one more run, which reads the new version (decision
+      # of the user of 2026-12-23, ICH-808). Only when nothing else went wrong: a file that was deleted
+      # may be the first of a worktree that Git is removing (section 14, E52).
+      if last.errors.any? && last.errors.all? { |_, reason| reason == Unison::CHANGED } then :changed
       # After a clean merge Unison leaves the permissions that changed on one side as they were until
       # the next run (section 14, E44): one more run propagates them, or finds them in conflict. Only
       # after a run that ended with an exit status: a Unison killed during a merge leaves a helper that
       # may still write, and the run again would move its leftovers (decision of the user of 2026-12-16).
-      result, records = unison(pair, runs, done) if result.finished? && done[:merged].any?
+      elsif last.result.finished? && last.records.each_value.any?(&:merged?) then :merged
+      end
+    end
+
+    # One run of Unison for +pair+.
+    def attempt(pair, runs, done)
+      result, records = unison(pair, runs, done)
       conflicts = []
       errors = []
       pending = []
@@ -563,19 +602,12 @@ module Wt
       result.failed.each do |path, reason|
         record = records[path.b]
         if record&.conflict? then conflicts << [path, record.kind]
-        else errors << [path, reason || "failed"]
+        else errors << [path, MEANWHILE[record&.kind] || reason || "failed"]
         end
       end
       problem = run_problem(result, errors)
       errors << [nil, problem] if problem
-      # Skipped and failed paths come in two lists: the report keeps the order of the paths.
-      conflicts.sort_by! { it.first.b }
-      ids = conflict_ids(pair, result, conflicts, errors, records, done)
-      conflicts = conflicts.zip(ids).map { |(path, reason), id| [path, reason, id] }
-      PairReport.new(worktree: pair.worktree, id: pair.id, registered:, would_register: false, conflicts:, errors:, pending:,
-        **done)
-    ensure
-      runs&.each { it.close(timeout: @config.lock_timeout_seconds) }
+      Attempt.new(result:, records:, conflicts:, errors:, pending:)
     end
 
     # One run of Unison for +pair+, run again without confirmbigdel when it stopped only on shared
@@ -594,8 +626,9 @@ module Wt
       end
       records = run ? run.records : {}
       done[:changes] += result.transferred
-      name_files(pair, before, done) if result.transferred.positive?
-      done[:merged] |= records.each_value.reject(&:conflict?).map(&:path)
+      # A run that published a merge on one side only does not count what it copied.
+      name_files(pair, before, done) if result.transferred.positive? || result.one_sided?
+      done[:merged] |= records.each_value.select(&:merged?).map(&:path) - result.failed.map(&:first)
       [result, records]
     end
 
@@ -629,14 +662,17 @@ module Wt
     # name every path it skipped or failed writes the registry: it opens, updates and closes entries
     # (decisions of the user of 2026-12-14), with the copies of the base and of the candidate that
     # the merge helper left in +records+. A simulation, or a run that stopped or that wt cannot
-    # read, shows the ids of the open entries and writes nothing. A failed write is an error of the pair.
+    # read, shows the ids of the open entries and writes nothing. A run that published a merge on one side only
+    # names its conflicts, but Unison did not save what it did: it closes no entry (ICH-808). A failed
+    # write is an error of the pair.
     # The entries that it closed are the resolved files of +done+.
     def conflict_ids(pair, result, conflicts, errors, records, done)
       registry = (@registry ||= ConflictRegistry.new(@repository))
-      trusted = !@dry_run && result.finished? && errors.none? { |path, _| path.nil? }
+      trusted = !@dry_run && (result.finished? || result.one_sided?) && errors.none? { |path, _| path.nil? }
       return registry.open_ids(pair.id, conflicts) unless trusted
 
-      ids, failures, done[:resolved] = registry.update(pair, conflicts:, errors:, paths:, records:)
+      looked_at = result.one_sided? ? [] : paths
+      ids, failures, done[:resolved] = registry.update(pair, conflicts:, errors:, paths: looked_at, records:)
       errors.concat(failures)
       ids
     rescue Error, SystemCallError => e
@@ -710,7 +746,8 @@ module Wt
 
     def finish(pairs:, unregistered:, skipped:, all: false, passes: nil, state: nil)
       failed = @pairs.deleted.find(&:error)
-      code, message = if pairs.any? { it.errors.any? }
+      changed = pairs.flat_map(&:errors).filter_map { |path, reason| path if reason == Unison::CHANGED }.uniq
+      code, message = if pairs.any? { it.outcome == "error" }
         [EXIT_ERROR, "synchronization failed"]
       elsif failed
         [EXIT_ERROR, failed.error]
@@ -718,6 +755,8 @@ module Wt
         [EXIT_CONFLICT, conflict_message(all && !@dry_run)]
       elsif unregistered.any?
         [EXIT_CONFLICT, unregistered_message(state)]
+      elsif changed.any?
+        [EXIT_NOT_CONVERGED, "a shared file changed during the synchronization: not converged: #{shown(changed)}; run 'wt sync' again"]
       elsif state == :changed
         [EXIT_NOT_CONVERGED, "a replica changed while wt compared the replicas: not converged: #{differing}"]
       elsif state == :different
@@ -740,10 +779,9 @@ module Wt
     end
 
     # The first paths that compare found different, so that the user knows where to look.
-    def differing
-      shown = @differences.first(5).join(", ")
-      (@differences.size > 5) ? "#{shown} and #{@differences.size - 5} more" : shown
-    end
+    def differing = shown(@differences)
+
+    def shown(paths) = paths.first(5).join(", ") + ((paths.size > 5) ? " and #{paths.size - 5} more" : "")
 
     def conflict_message(all)
       message = "unresolved conflict: the conflicting paths were left as they are"
