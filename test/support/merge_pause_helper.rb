@@ -7,7 +7,8 @@
 # after its last look at the replicas, before Unison publishes the merge. There it
 # creates <WT_TEST_PAUSE_DIR>/paused and waits for <WT_TEST_PAUSE_DIR>/release: the test
 # acts at a known point instead of catching a short window. Without a release in 60 seconds the
-# helper exits with 1 and writes nothing.
+# helper exits with 1 and writes nothing. WT_TEST_PAUSE_PATH may hold more paths, one per line: the
+# helper of the second one uses paused1 and release1, and so on.
 #
 # With WT_TEST_CHANGE_FILE every helper adds a line to that file at WT_TEST_CHANGE_AT, as an agent
 # that never stops writing: also the second try of wt finds a change. With WT_TEST_CHANGE_LINES, a list of
@@ -17,11 +18,13 @@ require "wt"
 module MergePause
   def self.wait(point, path)
     dir = ENV.fetch("WT_TEST_PAUSE_DIR", nil)
-    return unless dir && ENV["WT_TEST_PAUSE_AT"] == point && ENV["WT_TEST_PAUSE_PATH"].to_s.b == path.to_s.b
+    index = ENV["WT_TEST_PAUSE_PATH"].to_s.b.split("\n").index(path.to_s.b)
+    return unless dir && ENV["WT_TEST_PAUSE_AT"] == point && index
 
-    File.write(File.join(dir, "paused"), "")
+    suffix = index.zero? ? "" : index.to_s
+    File.write(File.join(dir, "paused#{suffix}"), "")
     deadline = now + 60
-    until File.exist?(File.join(dir, "release"))
+    until File.exist?(File.join(dir, "release#{suffix}"))
       abort "merge pause: no release in 60 seconds" if now > deadline
       sleep 0.01
     end

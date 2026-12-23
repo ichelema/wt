@@ -547,7 +547,9 @@ module Wt
       runs = []
       repeated = []
       last = attempt(pair, runs, done)
-      while (why = again(last, done)) && !repeated.include?(why)
+      while (why = again(last)) && !repeated.include?(why)
+        # A merge of the second try is not one of those that the run for the permissions already followed.
+        repeated.delete(:merged) if why == :changed
         repeated << why
         last = attempt(pair, runs, done)
       end
@@ -561,8 +563,9 @@ module Wt
       runs&.each { it.close(timeout: @config.lock_timeout_seconds) }
     end
 
-    # Why Unison runs again for a pair after +last+, once for each reason, or nil.
-    def again(last, done)
+    # Why Unison runs again for a pair after +last+, once for each reason, or nil. A change comes at most
+    # once and lets a merge count again: four runs at most.
+    def again(last)
       # A replica that changed while Unison ran gets one more run, which reads the new version (decision
       # of the user of 2026-12-23, ICH-808). Only when nothing else went wrong: a file that was deleted
       # may be the first of a worktree that Git is removing (section 14, E52).
@@ -571,7 +574,7 @@ module Wt
       # the next run (section 14, E44): one more run propagates them, or finds them in conflict. Only
       # after a run that ended with an exit status: a Unison killed during a merge leaves a helper that
       # may still write, and the run again would move its leftovers (decision of the user of 2026-12-16).
-      elsif last.result.finished? && done[:merged].any? then :merged
+      elsif last.result.finished? && last.records.each_value.any?(&:merged?) then :merged
       end
     end
 

@@ -86,15 +86,20 @@ class ConcurrentChangeTest < Minitest::Test
   end
 
   # Runs `wt <args>` with the helper of +path+ stopped +at+ a point of merge_pause_helper.rb, calls the
-  # block there, then lets it go. Returns [exit status, stdout, stderr].
+  # block there, then lets it go; with more paths it does so for each one, in order, and the block gets
+  # the path. Returns [exit status, stdout, stderr].
   def wt_while(*args, at: "merge", path: A, dir: @tree, env: {})
+    paths = Array(path)
     pause = Dir.mktmpdir("pause", sandbox)
     files = %w[out err].map { File.join(pause, it) }
-    env = clean_env.merge("WT_TEST_PAUSE_DIR" => pause, "WT_TEST_PAUSE_AT" => at, "WT_TEST_PAUSE_PATH" => path, **env)
+    env = clean_env.merge("WT_TEST_PAUSE_DIR" => pause, "WT_TEST_PAUSE_AT" => at, "WT_TEST_PAUSE_PATH" => paths.join("\n"), **env)
     @pid = Process.spawn(env, *paused_command(*args), chdir: dir, unsetenv_others: true, out: files[0], err: files[1])
-    wait_until("the helper did not pause") { File.exist?(File.join(pause, "paused")) }
-    yield
-    File.write(File.join(pause, "release"), "")
+    paths.each_with_index do |name, index|
+      suffix = index.zero? ? "" : index.to_s
+      wait_until("the helper of #{name.inspect} did not pause") { File.exist?(File.join(pause, "paused#{suffix}")) }
+      yield name
+      File.write(File.join(pause, "release#{suffix}"), "")
+    end
     status = nil
     wait_until("wt did not end") { status = Process.wait2(@pid, Process::WNOHANG)&.last }
     @pid = nil
@@ -482,6 +487,27 @@ class ConcurrentChangeTest < Minitest::Test
 
     assert_equal 0, code, out
     assert_equal [0o600, 0o600], [@main, @tree].map { File.stat(File.join(it, A)).mode & 0o777 }
+  end
+
+  # A clean merge of A, then the run for the permissions finds B changed on both sides, and B changes again
+  # during its merge: the merge of B comes after that run, and has one of its own (finding 4 of the
+  # review of PR #23).
+  def test_the_permissions_follow_a_merge_that_comes_after_the_first_ones
+    synchronized(A => lines, B => lines)
+    diverge
+
+    code, out, err = wt_while("sync", path: [A, B]) do |path|
+      if path == A
+        diverge(B)
+        File.chmod(0o600, File.join(@tree, B))
+      else
+        write_file(@tree, B, lines(4 => "worktree\n", 8 => "agent\n"))
+      end
+    end
+
+    assert_equal [0, "[OK] #{@tree}: synchronization complete\n", ""], [code, out, err]
+    [@main, @tree].each { assert_equal lines(0 => "hub\n", 4 => "worktree\n", 8 => "agent\n"), read(it, B), it }
+    assert_equal [0o600, 0o600], [@main, @tree].map { File.stat(File.join(it, B)).mode & 0o777 }
   end
 
   # With --all the pairs after it run, and no other pass: the replicas did not converge.
