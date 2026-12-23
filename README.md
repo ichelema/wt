@@ -13,7 +13,7 @@ overwritten.
 - Unison
 
 Tested with Ruby 4.0.7 (RubyGems 4.0.20), Git 2.56.1, Unison 2.54.0 and Claude Code
-2.1.346–2.1.353, on Arch Linux. Earlier versions are not tested. Linux is the only tested
+2.1.346–2.1.356, on Arch Linux. Earlier versions are not tested. Linux is the only tested
 platform; macOS is expected to work but is not tested. There is no CI.
 
 ## Installation
@@ -516,10 +516,9 @@ touch a project of the user or `~/.unison`. They are the tests in `test/integrat
 from each acceptance test to the tests that prove it is in
 [test/integration/ACCEPTANCE.md](test/integration/ACCEPTANCE.md).
 
-Test results. Last run: 2026-12-21, wt 0.2.0, Linux: 935 tests, 0 failures, line coverage
-99.08 %, branch coverage 94.0 %.
+Test results. Last run: 2026-12-23, wt 0.2.1, Linux: 1166 tests, 0 failures, line coverage
+99.23 %, branch coverage 94.79 %.
 
 ## Not in v1
 
-`wt add`, `wt move`, `wt prune`, `wt repair`, `wt watch`, `wt track` and `wt config` (P1/P2);
-publication on RubyGems.org.
+`wt add`, `wt move`, `wt prune`, `wt repair` and `wt watch` (P1/P2); publication on RubyGems.org.
