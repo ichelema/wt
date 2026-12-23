@@ -25,7 +25,6 @@ module Wt
       def confirmed?(path) = errors.none? { |failed, _| failed.nil? || failed.b == path.b }
     end
 
-    OUTCOMES = %w[ok conflict error].freeze
     CHANGES = %w[create update delete].freeze
 
     # The entries that `wt log` shows and that a rewrite keeps. The file is written again only when
@@ -127,7 +126,7 @@ module Wt
 
     def valid?(data)
       data["version"] == 1 && data["time"].is_a?(String) && data["time"].match?(Pairs::TIME) && data["pair"].is_a?(String) &&
-        path?(data["worktree"]) && OUTCOMES.include?(data["outcome"]) && data["code"].is_a?(Integer) &&
+        path?(data["worktree"]) && Pairs::OUTCOMES.include?(data["outcome"]) && data["code"].is_a?(Integer) &&
         [true, false].include?(data["registered"]) && data["changes"].is_a?(Integer) &&
         paths?(data["merged"]) && paths?(data.fetch("resolved", [])) && (data["files"].nil? || files?(data["files"])) &&
         reasons?(data["conflicts"]) { path?(it["path"]) && (it["id"].nil? || it["id"].is_a?(String)) } &&

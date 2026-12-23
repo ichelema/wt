@@ -28,7 +28,7 @@ module Wt
       def dry_run = true
     end
 
-    LAST_CODES = {"ok" => EXIT_OK, "conflict" => EXIT_CONFLICT, "error" => EXIT_ERROR}.freeze
+    LAST_CODES = {"ok" => EXIT_OK, "conflict" => EXIT_CONFLICT, "error" => EXIT_ERROR, "changed" => EXIT_NOT_CONVERGED}.freeze
 
     # +worktree+ limits the report and the exit code to the pair of that worktree (--worktree).
     def initialize(worktree: nil)
@@ -136,12 +136,13 @@ module Wt
     def same?(path, other) = path.b == other.b
 
     def finish(entries:, unregistered:, missing:, errors:, live:, results:)
-      last = entries.filter_map { LAST_CODES[it.last.outcome] if it.last.is_a?(Pairs::Result) }.max || EXIT_OK
-      code = [last, live&.code || EXIT_OK, errors.any? ? EXIT_ERROR : EXIT_OK].max
+      codes = entries.filter_map { LAST_CODES[it.last.outcome] if it.last.is_a?(Pairs::Result) }
+      code = [*codes, live&.code || EXIT_OK, errors.any? ? EXIT_ERROR : EXIT_OK].max_by { Resolve::RANK.index(it) }
       message = if errors.any? then errors.first
       elsif code == EXIT_OK then nil
       elsif live&.code == code then live.message
       elsif code == EXIT_ERROR then "the last synchronization of a pair ended with an error"
+      elsif code == EXIT_NOT_CONVERGED then "a shared file changed during the last synchronization of a pair: run 'wt sync' again"
       else "the last synchronization of a pair ended with a conflict"
       end
       Report.new(main: @repository.main_worktree, entries:, unregistered:, missing:, errors:, results:, code:, message:,

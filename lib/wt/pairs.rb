@@ -23,8 +23,9 @@ module Wt
     # (WT_PLAN.md, section 7; decision of the user of 2026-12-13).
     class RecoveryNeeded < Error; end
 
-    # The last result of a pair, as #record saved it: +time+ in UTC, +outcome+ "ok", "conflict" or
-    # "error", +conflicts+ and +errors+ as [path, reason] with a nil path for the whole pair.
+    # The last result of a pair, as #record saved it: +time+ in UTC, +outcome+ one of OUTCOMES,
+    # +conflicts+ and +errors+ as [path, reason] with a nil path for the whole pair.
+    OUTCOMES = %w[ok conflict error changed].freeze
     Result = Data.define(:time, :outcome, :conflicts, :errors)
 
     # An entry of results.json that is not what #record writes: an error of its pair only (decision
@@ -306,9 +307,9 @@ module Wt
       end
     end
 
-    # Saves the result of the last synchronization of +pair+: +outcome+ is "ok", "conflict" or
-    # "error", +conflicts+ and +errors+ hold [path, reason] pairs, with a nil path for an error of
-    # the whole pair. The paths are kept in Base64, like the worktrees of the registry. The file only
+    # Saves the result of the last synchronization of +pair+: +outcome+ is one of OUTCOMES,
+    # +conflicts+ and +errors+ hold [path, reason] pairs, with a nil path for an error of the whole
+    # pair. The paths are kept in Base64, like the worktrees of the registry. The file only
     # reports: an unreadable one is written again from scratch, it never blocks a synchronization,
     # and an entry that is not valid is left out (InvalidResult).
     def record(pair, outcome:, code:, conflicts:, errors:)
@@ -604,7 +605,7 @@ module Wt
 
       outcome = entry.fetch("outcome")
       time = entry.fetch("time")
-      raise ArgumentError unless %w[ok conflict error].include?(outcome) && time.is_a?(String) && time.match?(TIME)
+      raise ArgumentError unless OUTCOMES.include?(outcome) && time.is_a?(String) && time.match?(TIME)
 
       Result.new(time:, outcome:, conflicts: reasons(entry.fetch("conflicts"), whole_pair: false),
         errors: reasons(entry.fetch("errors"), whole_pair: true))

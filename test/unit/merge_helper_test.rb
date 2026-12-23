@@ -42,8 +42,9 @@ class MergeHelperTest < Minitest::Test
   def setup
     @dir = File.realpath(Dir.mktmpdir("wt-merge-helper"))
     @hub = File.join(@dir, "hub")
+    @tree = File.join(@dir, "tree")
     @pair = File.join(@dir, "pair")
-    FileUtils.mkdir_p([File.join(@hub, "memory", "sub"), @pair])
+    FileUtils.mkdir_p([File.join(@hub, "memory", "sub"), File.join(@tree, "memory", "sub"), @pair])
     @run = Wt::MergeRun.open(@pair)
     @stderr = StringIO.new
     @stdout = StringIO.new
@@ -54,7 +55,7 @@ class MergeHelperTest < Minitest::Test
     FileUtils.remove_entry(@dir)
   end
 
-  def env = {"WT_MERGE_DIR" => @run.dir, "WT_HUB" => @hub}
+  def env = {"WT_MERGE_DIR" => @run.dir, "WT_HUB" => @hub, "WT_WORKTREE" => @tree}
 
   def helper(*args, env: self.env, runner: Wt::Runner.new)
     output = Wt::Output.new(stdout: @stdout, stderr: @stderr)
@@ -63,8 +64,11 @@ class MergeHelperTest < Minitest::Test
 
   def unison_file(prefix, path) = File.join(@hub, File.dirname(path), "#{prefix}#{File.basename(path)}")
 
-  # The copies that Unison leaves in the hub for +path+: the base only when it is given.
+  # The file at +path+ in the two replicas, and the copies that Unison leaves in the hub: the base only
+  # when it is given.
   def unison_copies(path = PATH, hub:, worktree:, base: nil)
+    File.binwrite(File.join(@hub, path), hub)
+    File.binwrite(File.join(@tree, path), worktree)
     File.binwrite(unison_file(Wt::MergeHelper::HUB, path), hub)
     File.binwrite(unison_file(Wt::MergeHelper::WORKTREE, path), worktree)
     File.binwrite(unison_file(Wt::MergeHelper::BASE, path), base) if base
@@ -325,6 +329,54 @@ class MergeHelperTest < Minitest::Test
     end
   end
 
+  # The last look at the replicas (ICH-808), for a clean merge, for a conflict and without a base: a file
+  # that is no longer the one that Unison copied gets a record of its own, without copies, and a status
+  # that keeps Unison from publishing NEW.
+  def test_a_replica_that_changed_meanwhile_is_not_merged
+    link = ->(file) { File.unlink(file) && File.symlink(".", file) }
+    directory = ->(file) { File.unlink(file) && Dir.mkdir(file) }
+    changes = {"content" => ->(file) { File.binwrite(file, "agent\n") }, "link" => link, "directory" => directory,
+               "unreadable" => ->(file) { File.chmod(0o000, file) }}
+    versions = {"clean" => {hub: lines(0, "hub\n"), worktree: lines(8, "worktree\n"), base: lines},
+                "conflict" => {hub: lines(0, "hub\n"), worktree: lines(0, "worktree\n"), base: lines},
+                "no base" => {hub: "hub\n", worktree: "worktree\n"}}
+    [@hub, @tree].product(changes.to_a, versions.to_a).each_with_index do |(root, (change, make), (outcome, copies)), index|
+      path = "memory/#{index}.md"
+      unison_copies(path, **copies)
+      make.call(File.join(root, path))
+
+      assert_equal 10, helper(path), [root, change, outcome].inspect
+      found = @run.records.fetch(path)
+
+      assert_equal [Wt::MergeRun::CHANGED, nil, nil], found.to_h.values_at(:kind, :base, :candidate)
+      assert_equal [false, false], [found.merged?, found.conflict?]
+    end
+    assert_empty @stderr.string
+  end
+
+  def test_a_file_deleted_meanwhile_is_not_merged
+    {"file" => ->(root) { File.unlink(File.join(root, "memory/sub/a.md")) },
+     "directory" => ->(root) { FileUtils.rm_r(File.join(root, "memory/sub")) && File.write(File.join(root, "memory/sub"), "") }}
+      .each_with_index do |(what, delete), index|
+      unison_copies("memory/sub/a.md", hub: lines(0, "hub\n"), worktree: lines(8, "worktree\n"), base: lines)
+      delete.call(@tree)
+
+      assert_equal 10, helper("memory/sub/a.md"), what
+      File.unlink(new_file("memory/sub/a.md"))
+      records = Dir.glob(File.join(@run.dir, "*", "record.json")).map { JSON.parse(File.read(it))["kind"] }
+
+      assert_equal [Wt::MergeRun::DELETED] * (index + 1), records, what
+    end
+  end
+
+  # The same content written again is no change: Unison takes it as the same file too.
+  def test_the_same_content_written_again_is_merged
+    unison_copies(hub: lines(0, "hub\n"), worktree: lines(8, "worktree\n"), base: lines)
+    File.binwrite(File.join(@tree, PATH), lines(8, "worktree\n"))
+
+    assert_equal [0, true], [helper(PATH), record.merged?]
+  end
+
   def test_a_wrong_number_of_arguments_is_a_usage_error
     [[], [PATH, "extra"]].each do |args|
       @stderr.truncate(0)
@@ -342,10 +394,8 @@ class MergeHelperTest < Minitest::Test
     without_lock = File.join(@pair, "merge-1111111111111111")
     Dir.mkdir(without_lock)
 
-    [{}, {"WT_HUB" => @hub}, {"WT_MERGE_DIR" => @run.dir}, {"WT_MERGE_DIR" => "relative", "WT_HUB" => @hub},
-      {"WT_MERGE_DIR" => @run.dir, "WT_HUB" => "relative"}, {"WT_MERGE_DIR" => gone, "WT_HUB" => @hub},
-      {"WT_MERGE_DIR" => without_lock, "WT_HUB" => @hub},
-      {"WT_MERGE_DIR" => File.join(@run.dir, "lock"), "WT_HUB" => @hub}].each do |context|
+    [{}, *env.keys.map { env.except(it) }, *env.keys.map { env.merge(it => "relative") }, env.merge("WT_MERGE_DIR" => gone),
+      env.merge("WT_MERGE_DIR" => without_lock), env.merge("WT_MERGE_DIR" => File.join(@run.dir, "lock"))].each do |context|
       @stderr.truncate(0)
       @stderr.rewind
 

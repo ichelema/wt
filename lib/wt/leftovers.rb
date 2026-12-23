@@ -10,8 +10,19 @@ module Wt
   # Unison they stay in the replica, and the next run would propagate them as normal files (section
   # 14, E7 and E44). Before every run of Unison wt moves them to <state>/state/merge-leftovers/,
   # without deleting them; `wt status` and `wt sync --dry-run` only list them.
+  #
+  # So do the temporary files of a transfer that Unison did not finish, because the file changed
+  # meanwhile or because Unison was killed (ICH-808). Unison never propagates them, but they would stay.
   module Leftovers
     PREFIX = ".unison.merge"
+
+    # .unison.<name>.<hash>.unison.tmp, a file or a directory, where <hash> names the archive ar<hash> of
+    # the pair for that replica (section 14, E67). Only the ones of the pairs of wt are leftovers:
+    # the user may run a Unison of its own (decision of the user of 2026-12-23).
+    TEMPORARY = /\A\.unison\..*\.(\h{32})\.unison\.tmp\z/mn
+
+    # Unison cuts a name longer than this in the name of its temporary file (E67).
+    NAME_KEPT = 50
 
     # The names next to a shared path that is a file: Unison writes them outside the shared path,
     # where it never propagates them, but `git status` shows them (decision of the user of 2026-12-15).
@@ -22,18 +33,17 @@ module Wt
     Leftover = Data.define(:root, :path, :moved_to)
 
     # The leftovers in the shared +paths+ of the replica at +root+: inside a shared directory every
-    # entry whose name starts with .unison.merge, without following a link and without entering a
-    # leftover directory; next to a shared file the names of SIBLINGS that Git does not track.
-    # Returns relative paths as bytes.
+    # entry whose name starts with .unison.merge and every temporary file, without following a link
+    # and without entering a leftover directory; next to a shared file the names of SIBLINGS, and next to
+    # any shared path its temporary files, that Git does not track. Returns relative paths as bytes.
     def self.find(repository, root, paths)
+      hashes = archive_hashes(repository)
       inside = []
       siblings = []
       paths.each do |path|
-        if lstat(File.join(root.b, path.b))&.directory?
-          walk(root.b, path.b, inside)
-        else
-          siblings.concat(siblings_of(root.b, path.b))
-        end
+        directory = lstat(File.join(root.b, path.b))&.directory?
+        walk(root.b, path.b, hashes, inside) if directory
+        siblings.concat(siblings_of(root.b, path.b, directory ? [] : SIBLINGS, hashes))
       end
       inside + untracked(repository, root, siblings)
     end
@@ -60,13 +70,22 @@ module Wt
       nil
     end
 
-    def self.walk(root, relative, found)
+    # The hashes in the names of the archives of every pair, as bytes. A pair that wt cannot read has none
+    # here: its own synchronization reports it.
+    def self.archive_hashes(repository)
+      found = Dir.glob("*/ar*", base: File.join(repository.state_dir, "pairs"))
+      found.map { File.basename(it) }.grep(Pairs::ARCHIVE) { it.delete_prefix("ar").b }
+    end
+
+    def self.temporary?(name, hashes) = (hash = name[TEMPORARY, 1]) && hashes.include?(hash)
+
+    def self.walk(root, relative, hashes, found)
       Dir.children(File.join(root, relative)).sort.each do |name|
         path = File.join(relative, name.b)
-        if name.b.start_with?(PREFIX)
+        if name.b.start_with?(PREFIX) || temporary?(name.b, hashes)
           found << path
         elsif lstat(File.join(root, path))&.directory?
-          walk(root, path, found)
+          walk(root, path, hashes, found)
         end
       end
     rescue Errno::ENOENT, Errno::ENOTDIR
@@ -78,15 +97,13 @@ module Wt
     # The siblings are read from the directory of the shared file, never probed by name: a name too
     # long for the file system (the sibling of a long shared name) is simply not there, while a
     # directory that wt cannot read stops the search, as in walk.
-    def self.siblings_of(root, path)
-      dir = File.dirname(path)
-      present = Dir.children(File.join(root, dir)).map(&:b)
-      SIBLINGS.filter_map do |kind|
-        name = "#{PREFIX}#{kind}-#{File.basename(path)}".b
-        next unless present.include?(name)
-
-        (dir == ".") ? name : File.join(dir, name)
-      end
+    def self.siblings_of(root, path, kinds, hashes)
+      dir, base = File.split(path)
+      present = Dir.children(File.join(root, dir)).map(&:b).sort
+      names = kinds.map { "#{PREFIX}#{it}-#{base}".b } & present
+      kept = ".unison.#{base.byteslice(0, NAME_KEPT)}".b
+      names += present.select { it.start_with?(kept) && temporary?(it, hashes) }
+      names.map { (dir == ".") ? it : File.join(dir, it) }
     rescue Errno::ENOENT, Errno::ENOTDIR
       # No directory, no sibling.
       []
@@ -125,17 +142,33 @@ module Wt
     end
 
     # A rename keeps the content and leaves no copy behind. Across file systems a regular file is
-    # copied and a link created again; anything else stays where it is.
+    # copied, a link created again and a directory, the temporary copy of a new one, copied with what it
+    # holds; anything else stays where it is.
     def self.transfer(source, target)
+      unlock(source) if lstat(source)&.directory?
       File.rename(source, target)
       File.chmod(0o600, target) if File.lstat(target).file?
     rescue Errno::EXDEV
       stat = File.lstat(source)
       if stat.symlink? then File.symlink(File.readlink(source), target)
       elsif stat.file? then copy(source, target)
-      else raise Errno::EXDEV, "#{utf8(source)} is not a regular file or a link"
+      elsif stat.directory? then copy_directory(source, target)
+      else raise Errno::EXDEV, "#{utf8(source)} is not a regular file, a link or a directory"
       end
-      File.unlink(source)
+      FileUtils.rm_r(source)
+    end
+
+    # The temporary copy of a directory has its permissions: without the write bit it cannot move, and
+    # what it holds cannot be removed (E67).
+    def self.unlock(dir)
+      File.chmod(0o700, dir)
+      Dir.children(dir).map { File.join(dir, it) }.each { unlock(it) if lstat(it)&.directory? }
+    end
+
+    def self.copy_directory(source, target)
+      temporary = "#{target}.tmp"
+      FileUtils.cp_r(source, temporary)
+      File.rename(temporary, target)
     end
 
     # Opened without following a link and without blocking on a FIFO: under the lock nothing may wait.
@@ -152,6 +185,7 @@ module Wt
 
     def self.utf8(bytes) = bytes.dup.force_encoding(Encoding::UTF_8)
 
-    private_class_method :lstat, :walk, :siblings_of, :untracked, :move_one, :transfer, :copy, :utf8
+    private_class_method :lstat, :archive_hashes, :temporary?, :walk, :siblings_of, :untracked, :move_one, :transfer, :copy,
+      :unlock, :copy_directory, :utf8
   end
 end

@@ -2,7 +2,8 @@
 
 module Wt
   # The output of `wt sync`: one line per event in the format of WT_PLAN.md, section 5, or one JSON
-  # document. --quiet keeps only what needs an action: conflicts, errors, warnings, worktrees to attach.
+  # document. --quiet keeps only what needs an action: conflicts, errors, files that changed meanwhile,
+  # warnings, worktrees to attach.
   # `wt status` uses the lines of a pair and of the worktrees to attach.
   module SyncReport
     # What happens to an orphan pair, which `wt status` and a simulation show (WT_PLAN.md, section 8).
@@ -104,7 +105,11 @@ module Wt
       lines = []
       lines << "[REGISTERED] #{name}: new pair #{pair.id}" if pair.registered && !quiet
       lines << "[PENDING] #{name}: not registered yet; wt sync will register it" if pair.would_register && !quiet
-      pair.errors.each { |path, reason| lines << "[ERROR] #{name}: #{"#{path}: " if path}#{reason}" }
+      pair.errors.each do |path, reason|
+        lines << if reason == Unison::CHANGED then "[CHANGED] #{name}: #{path}: #{reason}; run 'wt sync' again"
+        else "[ERROR] #{name}: #{"#{path}: " if path}#{reason}"
+        end
+      end
       pair.conflicts.each do |path, reason, id|
         lines << "[CONFLICT] #{name}: #{path} (#{reason})"
         next unless id

@@ -21,14 +21,19 @@ module Wt
     # A helper of the run still holds its lock after the timeout: it may still write in the hub.
     HelperRunning = Class.new(Error)
 
-    # A record of the helper. +kind+ is one of MergeHelper::KINDS, or MERGED for a clean merge.
+    # A record of the helper. +kind+ is one of MergeHelper::KINDS, MERGED for a clean merge, or what
+    # happened to a replica meanwhile: CHANGED or DELETED, and Unison published nothing (ICH-808).
     # +hub+ and +worktree+ are the SHA-256 of the versions the helper read; +base+ and +candidate+
     # the paths of their copies in the run, or nil.
     Record = Data.define(:path, :kind, :hub, :worktree, :base, :candidate) do
-      def conflict? = kind != MERGED
+      def merged? = kind == MERGED
+
+      def conflict? = ![MERGED, CHANGED, DELETED].include?(kind)
     end
 
     MERGED = "merged"
+    CHANGED = "changed"
+    DELETED = "deleted"
 
     # A record of the helper is a directory with this name, renamed from .new-<name> when complete.
     NAME = /\A\h{16}\z/

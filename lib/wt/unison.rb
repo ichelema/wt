@@ -71,6 +71,25 @@ module Wt
     RECORD = /\A {2}(skipped|failed): /
     EMPTIED = "The following paths have been completely emptied in one replica:"
 
+    # The reason of a failed path whose file changed in a replica after Unison looked for the changes
+    # (ICH-808): its writer is still at work, nothing is broken.
+    CHANGED = "changed during the synchronization"
+
+    # How Unison 2.54.0 says it, after "Failed [<path>]: " (section 14, E66 and E67). A file that was
+    # deleted is left out: Git may be removing the worktree (decision of the user of 2026-12-23).
+    CHANGE = /\A(?:Destination\ updated\ during\ synchronization\n.*?\bha(?:s|ve)\ been\ (?:modified|created)$|
+      The\ source\ file\ .*?\nhas\ been\ modified\ during\ synchronization\.)/mx
+    DELETION = /\ADestination updated during synchronization\n.*?\bhas been deleted$/m
+
+    # Unison published a merge in the hub and could not in the worktree: it keeps the archives of
+    # before and stops with 3, without a summary and without the list of the failed paths (E66).
+    ONE_SIDED = "Error: Internal error: New archives are not identical."
+    FAILED = "Failed ["
+
+    # What Unison prints for a merge that the helper refused, without and with NEW (E44): the helper
+    # left its record.
+    REFUSED = /\A(?:Merge program didn't change either temp file|One output detected but merge command returned nonzero)/
+
     # Unison 2.54.0 keeps the name of a root only up to its first line break in the header of an
     # archive: the next run finds a mismatch, deletes the archive and starts from scratch, so a
     # deletion comes back (section 14, E35). A carriage return, a tab and the other bytes keep it.
@@ -99,7 +118,7 @@ module Wt
       raise Error, "no shared paths to synchronize" if paths.empty?
 
       roots.each { Unison.check_root(it) }
-      hub = roots.first
+      hub, worktree = roots
 
       # Unison drops the white space at the end of a root, and would synchronize another directory
       # (section 14, E23): the final slash keeps the name whole.
@@ -114,7 +133,7 @@ module Wt
       if merge
         command.concat(MERGE)
         # The helper finds the files of Unison next to the file in the first root, the hub (E44).
-        env.update(Unison.helper_env, "WT_MERGE_DIR" => merge, "WT_HUB" => hub)
+        env.update(Unison.helper_env, "WT_MERGE_DIR" => merge, "WT_HUB" => hub, "WT_WORKTREE" => worktree)
       end
       # Unison reads the current directory at start, and stops with 3 when it is gone.
       parse(@runner.run(*command, chdir: pair_dir, env:), paths)
@@ -138,6 +157,8 @@ module Wt
       elsif summary then unread || [skipped.size, failed.size] != [summary[3].to_i, summary[4].to_i]
       else [0, 1, 2].include?(run.status)
       end
+      one_sided = run.status == 3 && !summary && err.lines(chomp: true).include?(ONE_SIDED)
+      failed = one_sided ? one_sided_failures(out) : failed.map { [it, failure_reason(out, it)] }
       Result.new(
         status: run.status,
         complete: nothing || summary&.[](1) == "complete",
@@ -145,7 +166,7 @@ module Wt
         # may follow the progress of Unison after a carriage return, not a line break.
         aborted: run.status == 3 && "#{err}\n#{out}".match?(/(?:\A|[\r\n])Aborting\.\.\.(?:[\r\n]|\z)/),
         skipped:,
-        failed: failed.map { [it, failure_reason(out, it)] },
+        failed:,
         indeterminate:,
         diagnostic: diagnostic(err, out),
         # One line per path below the warning of confirmbigdel: "  'handoff.md'" (section 14, E32).
@@ -197,12 +218,26 @@ module Wt
 
     # "Failed [memory/a.md]: Error in copying locally:\nPermission denied [...]"
     def failure_reason(out, path)
-      marker = "Failed [#{path.b}]: "
+      marker = "#{FAILED}#{path.b}]: ".b
       start = out.index(marker) or return nil
-      lines = out[(start + marker.size)..].lines(chomp: true)
+      text = out[(start + marker.size)..].partition(FAILED).first
+      return CHANGED if change?(text)
+
+      lines = text.lines(chomp: true)
       reason = lines.first.to_s
       reason = "#{reason} #{lines[1]}" if reason.end_with?(":") && lines[1]
       utf8(reason.strip)
+    end
+
+    def change?(text) = text.match?(CHANGE) && !text.match?(DELETION)
+
+    # The failed paths of a run that published a merge on one side only, when every failure is a file
+    # that changed, or a merge that the helper refused, which the next run finds again. With any
+    # other failure, or a line that wt cannot read, none: the run is an error as a whole.
+    def one_sided_failures(out)
+      failures = out.split(FAILED).drop(1).map { it.partition("]: ").values_at(0, 2) }
+      changed, others = failures.partition { |_, text| change?(text) }
+      (others.all? { |_, text| text.match?(REFUSED) }) ? changed.map { |path, _| [utf8(path), CHANGED] } : []
     end
 
     # The lines that say why Unison stopped, with the line that follows one ending in ":" (the

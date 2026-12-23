@@ -51,7 +51,7 @@ module Wt
 
     # The errors and the conflicts of a last result, with their paths.
     def self.detail_lines(name, last)
-      last.errors.map { |path, reason| "[LAST ERROR] #{name}: #{"#{path}: " if path}#{reason}" } +
+      last.errors.map { |path, reason| "[LAST #{(reason == Unison::CHANGED) ? "CHANGED" : "ERROR"}] #{name}: #{"#{path}: " if path}#{reason}" } +
         last.conflicts.map { |path, reason| "[LAST CONFLICT] #{name}: #{path} (#{reason})" }
     end
 

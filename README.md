@@ -302,7 +302,7 @@ new file mode 100644
 |---|---|
 | 0 | Success; for `wt sync --all`, convergence verified. |
 | 10 | A conflict to resolve, or a worktree to attach. |
-| 11 | Lock timeout (`wt compact` too), a replica changed during the synchronization, or no convergence within `max_passes`. |
+| 11 | Lock timeout (`wt compact` too), a file that changed again while wt synchronized it, or no convergence within `max_passes`. Run the command again. |
 | 20 | I/O, transfer, dependency or state error; invalid configuration or allowlist; a shared path tracked by Git; an interrupted `wt resolve`. |
 | 64 | Invalid command line. |
 | 130 | Interrupted by Ctrl-C (`wt: interrupted`). |
@@ -321,6 +321,11 @@ sides are valid: a file that is already invalid in one of the three versions is 
 text file. `auto_merge_text: false` turns the merge off. A file
 name longer than 234 bytes gets no merge: a change on both sides is a conflict. The base and the
 merge candidate stay in the conflict entry.
+
+When someone writes a file while wt merges or copies it, wt synchronizes the pair once more and reads
+the new version. If the file changes again, `wt sync` prints a `[CHANGED]` line and exits with 11: the
+version just written is still in its worktree, and the next `wt sync` brings it to the others. A file
+that is deleted at that moment is an error, exit code 20, without a second try.
 
 Binary files, links and special files:
 

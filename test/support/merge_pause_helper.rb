@@ -3,10 +3,14 @@
 # The program of the merge helpers of a wt started with merge_pause.rb: it patches the helper, then
 # runs exe/wt with the same arguments. The helper of
 # the file WT_TEST_PAUSE_PATH stops at WT_TEST_PAUSE_AT: "start", before it opens the lock of its
-# run, or "merge", once it holds the shared flock of the run, before it reads the versions. There it
+# run, "merge", once it holds the shared flock of the run, before it reads the versions, or "end",
+# after its last look at the replicas, before Unison publishes the merge. There it
 # creates <WT_TEST_PAUSE_DIR>/paused and waits for <WT_TEST_PAUSE_DIR>/release: the test
 # acts at a known point instead of catching a short window. Without a release in 60 seconds the
 # helper exits with 1 and writes nothing.
+#
+# With WT_TEST_CHANGE_FILE every helper adds a line to that file at WT_TEST_CHANGE_AT, as an agent
+# that never stops writing: also the second try of wt finds a change.
 require "wt"
 
 module MergePause
@@ -22,6 +26,11 @@ module MergePause
     end
   end
 
+  def self.change(point)
+    file = ENV.fetch("WT_TEST_CHANGE_FILE", nil)
+    File.write(file, "late\n", mode: "a") if file && ENV["WT_TEST_CHANGE_AT"] == point
+  end
+
   def self.now = Process.clock_gettime(Process::CLOCK_MONOTONIC)
 end
 
@@ -33,9 +42,13 @@ Wt::MergeHelper.prepend(Module.new do
 
   private
 
-  def merge(run_dir, hub, path)
+  def merge(run_dir, replicas, path)
     MergePause.wait("merge", path)
-    super
+    MergePause.change("merge")
+    super.tap do
+      MergePause.wait("end", path)
+      MergePause.change("end")
+    end
   end
 end)
 
