@@ -6,6 +6,8 @@ All notable changes to wt are listed here. The format follows
 
 ## [Unreleased]
 
+## [0.2.2] - 2026-12-23
+
 ### Fixed
 
 - A file that someone writes while `wt sync` merges or copies it no longer ends in exit code 20 with an
