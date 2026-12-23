@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Verify of the phase 8 batches on the installed gem. ICH-808: a file that changes while wt sync merges
-# or copies it (groups A to H).
+# or copies it (groups A to I).
 # Usage: fase8.sh <temporary dir with bin/ and gh/> <dir of the ruby binary>
 # One line per proof; the full capture only on a mismatch. See section 11 of .claude/skills/verify/SKILL.md.
 V=$1
@@ -126,6 +126,15 @@ mkdir -p "$R/memory/sub"; text > "$R/memory/sub/c.md"; check "cartella nuova" 0 
 diverge memory/sub/c.md; always "chmod 555 '$REAL/f8/repo/.claude/worktrees/a/memory/sub'"
 check "20 con il messaggio di prima" 20 "New archives are not identical." "$A" sync; expect "non è un cambio" hasnt "[CHANGED]"
 calm; chmod 755 "$A/memory/sub"; check "poi 0" 0 "[OK]" "$A" sync; expect "uguali" same "$R/memory/sub/c.md" "$A/memory/sub/c.md"
+
+section "I. Il merge arriva solo nell'hub: cambia il permesso, che l'helper non guarda"
+toggle="if [ \"\$(stat -c %a '$REAL/f8/repo/.claude/worktrees/a/memory/a.md')\" = 600 ]; then chmod 640 '$REAL/f8/repo/.claude/worktrees/a/memory/a.md'; else chmod 600 '$REAL/f8/repo/.claude/worktrees/a/memory/a.md'; fi"
+reset memory/a.md memory/b.md; diverge memory/a.md; text 5=hub > "$R/memory/b.md"; text 5=worktree > "$A/memory/b.md"; always "$toggle"
+check "un conflitto nella stessa esecuzione: 10 subito" 10 "[CONFLICT] .claude/worktrees/a: memory/b.md (merge conflict)" "$A" sync; expect "con il file cambiato" has "[CHANGED] .claude/worktrees/a: memory/a.md"
+check "la voce c'è già" 0 "memory/b.md" "$R" conflicts --all
+reset memory/a.md memory/b.md; diverge memory/a.md; diverge memory/b.md; always "$toggle; rm -f '$REAL/f8/repo/.claude/worktrees/a/memory/b.md'"
+check "un file cancellato nella stessa esecuzione: 20" 20 "memory/b.md: deleted during the merge" "$A" sync
+reset memory/a.md memory/b.md
 
 section "F. I temporanei di Unison"
 H=$(ls "$R"/.git/unison/pairs/*/ | grep -E '^ar[0-9a-f]{32}$' | head -1); H=${H#ar}; Z=$(printf '0%.0s' $(seq 32))

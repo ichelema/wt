@@ -22,6 +22,10 @@ module Wt
       # Unison ran to the end: not killed by a signal, not stopped with 3 or a fatal error.
       def finished? = [0, 1, 2].include?(status)
 
+      # Unison published a merge in the hub and not in the worktree, whose file had changed, and stopped
+      # (ONE_SIDED). It looked at every path: skipped and failed hold what it said of them.
+      def one_sided? = status == 3 && failed.any? { |_, reason| reason == CHANGED }
+
       # One result for this run and for +other+, over other paths of the same replicas.
       def join(other)
         with(status: [status, other.status].then { it.include?(nil) ? nil : it.max }, complete: complete && other.complete,
@@ -82,8 +86,11 @@ module Wt
     DELETION = /\ADestination updated during synchronization\n.*?\bhas been deleted$/m
 
     # Unison published a merge in the hub and could not in the worktree: it keeps the archives of
-    # before and stops with 3, without a summary and without the list of the failed paths (E66).
+    # before and stops with 3, without a summary. It named each path that it skipped, with its reason,
+    # when it met it, and how many they are before it began (E66).
     ONE_SIDED = "Error: Internal error: New archives are not identical."
+    PLANNED = /^\d+ items? will be synced, (\d+) skipped$/
+    SKIPPING = /^\[(?:CONFLICT|ERROR)\] Skipping (.*?)\n {2}([^\n]*)$/m
     FAILED = "Failed ["
 
     # What Unison prints for a merge that the helper refused, without and with NEW (E44): the helper
@@ -157,8 +164,11 @@ module Wt
       elsif summary then unread || [skipped.size, failed.size] != [summary[3].to_i, summary[4].to_i]
       else [0, 1, 2].include?(run.status)
       end
-      one_sided = run.status == 3 && !summary && err.lines(chomp: true).include?(ONE_SIDED)
-      failed = one_sided ? one_sided_failures(out) : failed.map { [it, failure_reason(out, it)] }
+      if run.status == 3 && !summary && err.lines(chomp: true).include?(ONE_SIDED)
+        skipped, failed = one_sided(err, out)
+      else
+        failed = failed.map { [it, failure_reason(out, it)] }
+      end
       Result.new(
         status: run.status,
         complete: nothing || summary&.[](1) == "complete",
@@ -231,13 +241,15 @@ module Wt
 
     def change?(text) = text.match?(CHANGE) && !text.match?(DELETION)
 
-    # The failed paths of a run that published a merge on one side only, when every failure is a file
-    # that changed, or a merge that the helper refused, which the next run finds again. With any
-    # other failure, or a line that wt cannot read, none: the run is an error as a whole.
-    def one_sided_failures(out)
-      failures = out.split(FAILED).drop(1).map { it.partition("]: ").values_at(0, 2) }
-      changed, others = failures.partition { |_, text| change?(text) }
-      (others.all? { |_, text| text.match?(REFUSED) }) ? changed.map { |path, _| [utf8(path), CHANGED] } : []
+    # The skipped and the failed paths of a run that published a merge on one side only. Both are empty,
+    # and the run is an error as a whole, when wt cannot read every one, or when something failed other
+    # than a file that changed and a merge that the helper refused, whose record says why.
+    def one_sided(err, out)
+      skipped = err.scan(SKIPPING).map { |path, reason| [utf8(path), utf8(reason)] }
+      failed = out.split(FAILED).drop(1).map { utf8(it.partition("]: ").first) }.map { [it, failure_reason(out, it)] }
+      reasons = failed.map { |_, reason| reason.to_s }
+      read = err[PLANNED, 1]&.to_i == skipped.size && reasons.all? { it == CHANGED || it.match?(REFUSED) }
+      (read && reasons.include?(CHANGED)) ? [skipped, failed] : [[], []]
     end
 
     # The lines that say why Unison stopped, with the line that follows one ending in ":" (the

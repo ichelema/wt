@@ -623,8 +623,8 @@ module Wt
       end
       records = run ? run.records : {}
       done[:changes] += result.transferred
-      # A run that stopped after it published a merge on one side only says nothing of what it copied.
-      name_files(pair, before, done) if result.transferred.positive? || (!result.finished? && result.failed.any?)
+      # A run that published a merge on one side only does not count what it copied.
+      name_files(pair, before, done) if result.transferred.positive? || result.one_sided?
       done[:merged] |= records.each_value.select(&:merged?).map(&:path) - result.failed.map(&:first)
       [result, records]
     end
@@ -659,14 +659,17 @@ module Wt
     # name every path it skipped or failed writes the registry: it opens, updates and closes entries
     # (decisions of the user of 2026-12-14), with the copies of the base and of the candidate that
     # the merge helper left in +records+. A simulation, or a run that stopped or that wt cannot
-    # read, shows the ids of the open entries and writes nothing. A failed write is an error of the pair.
+    # read, shows the ids of the open entries and writes nothing. A run that published a merge on one side only
+    # names its conflicts, but Unison did not save what it did: it closes no entry (ICH-808). A failed
+    # write is an error of the pair.
     # The entries that it closed are the resolved files of +done+.
     def conflict_ids(pair, result, conflicts, errors, records, done)
       registry = (@registry ||= ConflictRegistry.new(@repository))
-      trusted = !@dry_run && result.finished? && errors.none? { |path, _| path.nil? }
+      trusted = !@dry_run && (result.finished? || result.one_sided?) && errors.none? { |path, _| path.nil? }
       return registry.open_ids(pair.id, conflicts) unless trusted
 
-      ids, failures, done[:resolved] = registry.update(pair, conflicts:, errors:, paths:, records:)
+      looked_at = result.one_sided? ? [] : paths
+      ids, failures, done[:resolved] = registry.update(pair, conflicts:, errors:, paths: looked_at, records:)
       errors.concat(failures)
       ids
     rescue Error, SystemCallError => e

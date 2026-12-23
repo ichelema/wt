@@ -278,26 +278,45 @@ class ConcurrentChangeTest < Minitest::Test
   end
 
   # Both tries end with 3: 11, the version of the agent is where it wrote it, the pair needs no
-  # recovery, an open conflict of another file stays open, and the next wt sync leaves no temporary file.
+  # recovery, and the next wt sync leaves no temporary file.
   def test_changes_after_the_last_look_of_both_tries_are_11
     synchronized(A => lines, B => lines)
-    clash(B)
-    assert_equal 10, sync.first
-    id = conflict_id(B, @tree)
     diverge
 
     code, out, err = wt_changing(File.join(@tree, A), "sync", at: "end")
 
     assert_equal [11, not_converged(A)], [code, err], out
     assert_includes out, changed_line(A)
-    assert_equal "#{lines(4 => "worktree\n")}late\nlate\n", read(@tree, A).sub(/(late\n){3,}\z/, "late\nlate\n")
-    assert_equal "open", conflict_entries.fetch(id)["status"]
-
-    code, out, err = sync
-
-    assert_equal 10, code, "#{out}#{err}"
-    assert_equal id, conflict_id(B, @tree)
+    assert_equal "#{lines(4 => "worktree\n")}late\nlate\n", read(@tree, A)
+    refute_equal 20, sync.first
     assert_empty unison_files(@main, @tree)
+  end
+
+  # As above, with a conflict of another file in the same runs, of the merge helper or of Unison itself:
+  # 10 wins, the conflict has its entry at once, and an entry that was open stays the same.
+  def test_a_conflict_counts_also_when_the_merge_reached_the_hub_alone
+    {"merge conflict" => -> { clash(B) },
+     "conflicting updates" => -> { File.unlink(File.join(@tree, B)) && write_file(@main, B, lines(0 => "hub\n")) }}.each do |kind, conflict|
+      synchronized(A => lines, B => lines)
+      conflict.call
+      # The second round finds the entry of the first one open.
+      ids = Array.new(2) do |round|
+        diverge
+        code, out, err = wt_changing(File.join(@tree, A), "sync", at: "end")
+
+        assert_equal [10, "wt: unresolved conflict: the conflicting paths were left as they are\n"], [code, err], "#{kind}, round #{round}: #{out}"
+        assert_includes out, changed_line(A)
+        assert_includes out, "[CONFLICT] #{@tree}: #{B} (#{kind})\n  id: #{conflict_id(B, @tree)}\n"
+        assert_equal ["conflict", 10], last_result
+        write_file(@tree, A, read(@main, A))
+        assert_equal 10, sync.first
+        conflict_id(B, @tree)
+      end
+
+      assert_equal 1, ids.uniq.size, kind
+      write_file(@tree, B, read(@main, B))
+      assert_equal 0, sync.first
+    end
   end
 
   # A file deleted meanwhile gets no second try: Git may be removing the worktree, and another run
@@ -313,6 +332,37 @@ class ConcurrentChangeTest < Minitest::Test
     refute_path_exists File.join(@tree, A)
     assert_equal @runs + 1, unison_runs
     assert_equal 10, sync.first
+  end
+
+  # The same when the merge of another file reached the hub alone in that run (finding 1 of the review of
+  # PR #23): the change of A does not hide the deletion of B.
+  def test_a_file_deleted_while_another_one_changes_is_20_without_a_second_try
+    synchronized(A => lines, B => lines)
+    [A, B].each { diverge(it) }
+
+    code, out, err = wt_while("sync", path: B, env: {"WT_TEST_CHANGE_FILE" => File.join(@tree, A), "WT_TEST_CHANGE_AT" => "end"}) do
+      File.unlink(File.join(@tree, B))
+    end
+
+    assert_equal [20, "wt: synchronization failed\n"], [code, err], out
+    assert_includes out, changed_line(A)
+    assert_includes out, "[ERROR] #{@tree}: #{B}: deleted during the merge; #{AGAIN}\n"
+    assert_equal @runs + 1, unison_runs
+    assert_equal lines(0 => "hub\n"), read(@main, B)
+  end
+
+  # A path that Unison cannot synchronize, in that run too: an error, and no second try.
+  def test_an_error_of_another_file_counts_also_when_the_merge_reached_the_hub_alone
+    synchronized(A => lines)
+    diverge
+    File.mkfifo(File.join(@main, "memory/pipe"))
+
+    code, out, = wt_changing(File.join(@tree, A), "sync", at: "end")
+
+    assert_equal 20, code, out
+    assert_includes out, "[ERROR] #{@tree}: memory/pipe: path #{@main}/memory/pipe has unknown file type\n"
+    assert_includes out, changed_line(A)
+    assert_equal @runs + 1, unison_runs
   end
 
   # Without a merge: B is copied from the hub to the worktree while the merge of A, a conflict, holds

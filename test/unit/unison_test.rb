@@ -259,37 +259,47 @@ class UnisonUnitTest < Minitest::Test
   end
 
   # Section 14, E66: the run published a merge in the hub only, and stopped with 3 without a summary.
-  def one_sided(*failures, stderr: "Finished dumping archives\nError: Internal error: New archives are not identical.\n" \
-                                   "Retaining original archives.  Please run Unison again to bring them up to date.\n")
-    run_unison(status: 3, stderr:, stdout: "changed  <-M-> changed    memory/a.md\n#{failures.map { "ETA\r  \rFailed [#{it}\n" }.join}").first
+  # +skipped+ holds the lines of the paths it skipped, +count+ how many Unison said they are.
+  def one_sided(*failed, skipped: [], count: skipped.size, error: "Internal error: New archives are not identical.")
+    stderr = "Reconciling changes\n\n1 items will be synced, #{count} skipped\nPropagating updates\n".b +
+      skipped.map { "[#{it}\n".b }.join + "Finished dumping archives\nError: #{error}\nRetaining original archives.\n".b
+    run_unison(status: 3, stderr:, stdout: "changed  <-M-> changed    memory/a.md\n#{failed.map { "ETA\r  \rFailed [#{it}\n" }.join}").first
   end
 
-  def test_a_merge_published_in_the_hub_only_names_the_files_that_changed
-    change = "Destination updated during synchronization\nThe contents of file %s have been modified\n"
-    a = "memory/a.md]: #{format(change, "memory/a.md")}"
+  A_CHANGED = "memory/a.md]: Destination updated during synchronization\nThe contents of file memory/a.md have been modified\n"
+  REFUSED = ["Merge program didn't change either temp file", "One output detected but merge command returned nonzero exit status"].freeze
+
+  # The merges that the helper refused stay in the list: its records say why.
+  def test_a_merge_published_in_the_hub_only_names_every_failed_path
     name = "memory/caf\xE9.md".b
-    c = "#{name}]: ".b + format(change, "x").b
-    refused = "memory/b.md]: Merge program didn't change either temp file"
+    change = "#{name}]: ".b + "Destination updated during synchronization\nThe contents of file x have been modified\n".b
+    result = one_sided(A_CHANGED, *REFUSED.map.with_index { |text, index| "memory/#{index}.md]: #{text}" })
 
-    assert_equal [["memory/a.md", Wt::Unison::CHANGED]], one_sided(a, refused).failed
-    assert_equal [name], one_sided(c).failed.map { it.first.b }
-    assert_equal [["memory/a.md", Wt::Unison::CHANGED]],
-      one_sided(a, "memory/b.md]: One output detected but merge command returned nonzero exit status").failed
-    refute_predicate one_sided(a), :finished?
+    assert_equal [["memory/a.md", Wt::Unison::CHANGED], ["memory/0.md", REFUSED[0]], ["memory/1.md", REFUSED[1]]], result.failed
+    assert_equal [true, false, false], [result.one_sided?, result.finished?, result.indeterminate]
+    assert_equal [[name, Wt::Unison::CHANGED]], one_sided(change).failed.map { |path, reason| [path.b, reason] }
   end
 
-  # Anything else that failed in that run, or a text that wt does not know, leaves the run an error as a whole.
-  def test_a_merge_published_in_the_hub_only_with_another_failure_names_nothing
-    a = "memory/a.md]: Destination updated during synchronization\nThe contents of file memory/a.md have been modified\n"
-    ["memory/b.md]: Error in copying locally:\nPermission denied [open(/tree/memory/b.md)]", "memory/b.md: no bracket",
-      "memory/b.md]: Destination updated during synchronization\nThe file memory/b.md has been deleted"].each do |other|
-      result = one_sided(a, other)
+  def test_a_merge_published_in_the_hub_only_names_every_skipped_path
+    skipped = ["CONFLICT] Skipping memory/line\nbreak (x).md\n  conflicting updates", "CONFLICT] Skipping memory/caf\xE9\n  properties changed on both sides",
+      "ERROR] Skipping memory/pipe\n  path /hub/memory/pipe has unknown file type"]
 
-      assert_empty result.failed, other
-      assert_equal "Error: Internal error: New archives are not identical.", result.diagnostic
+    assert_equal [["memory/line\nbreak (x).md".b, "conflicting updates"], ["memory/caf\xE9".b, "properties changed on both sides"],
+      ["memory/pipe", "path /hub/memory/pipe has unknown file type"]], one_sided(A_CHANGED, skipped:).skipped.map { |path, reason| [path.b, reason] }
+  end
+
+  # Anything else that failed in that run, or a line that wt cannot read, leaves the run an error as a whole.
+  def test_a_merge_published_in_the_hub_only_with_another_failure_names_nothing
+    skipped = ["CONFLICT] Skipping memory/k.md\n  conflicting updates"]
+    others = ["memory/b.md]: Error in copying locally:\nPermission denied [open(/tree/memory/b.md)]", "memory/b.md: no bracket",
+      "memory/b.md]: Destination updated during synchronization\nThe file memory/b.md has been deleted"]
+    runs = [*others.map { one_sided(A_CHANGED, it, skipped:) }, one_sided(skipped:), one_sided("memory/b.md]: #{REFUSED[0]}", skipped:),
+      one_sided(A_CHANGED, skipped:, count: 2), one_sided(A_CHANGED, skipped:, error: "something else")]
+
+    runs.each_with_index do |result, index|
+      assert_equal [[], [], false], [result.skipped, result.failed, result.one_sided?], index
     end
-    assert_empty one_sided.failed
-    assert_empty one_sided(a, stderr: "Fatal error: something else\n").failed
+    assert_equal "Error: Internal error: New archives are not identical.", runs.first.diagnostic
   end
 
   # ICH-740: the template holds PATH alone, and the program comes from the environment (section 14,
