@@ -45,6 +45,10 @@ module Wt
       def code = {"error" => EXIT_ERROR, "conflict" => EXIT_CONFLICT, "changed" => EXIT_NOT_CONVERGED}.fetch(outcome, EXIT_OK)
     end
 
+    # What one run of Unison found: its Unison::Result, the records of the merge helper by path, and what
+    # they say of every path, as in PairReport.
+    Attempt = Data.define(:result, :records, :conflicts, :errors, :pending)
+
     # A worktree without a pair whose shared files differ from the hub: wt leaves it alone (D14).
     # +paths+ differ in type, content or presence; +permissions+ differ only in their permissions.
     Unregistered = Data.define(:worktree, :paths, :permissions)
@@ -541,38 +545,37 @@ module Wt
     # A run with the merge helper keeps the copies of its records until the registry has them.
     def run_pair(pair, registered, done)
       runs = []
-      result, records, conflicts, errors, pending = attempt(pair, runs, done)
-      retried = settled = false
-      loop do
-        if errors.any? && errors.all? { |_, reason| reason == Unison::CHANGED }
-          # A replica that changed while Unison ran gets one more run, which reads the new version
-          # (decision of the user of 2026-12-23, ICH-808). Only when nothing else went wrong: a file
-          # that was deleted may be the first of a worktree that Git is removing (section 14, E52).
-          break if retried
-
-          retried = true
-        elsif result.finished? && done[:merged].any? && !settled
-          # After a clean merge Unison leaves the permissions that changed on one side as they were until
-          # the next run (section 14, E44): one more run propagates them, or finds them in conflict. Only
-          # after a run that ended with an exit status: a Unison killed during a merge leaves a helper that
-          # may still write, and the run again would move its leftovers (decision of the user of 2026-12-16).
-          settled = true
-        else
-          break
-        end
-        result, records, conflicts, errors, pending = attempt(pair, runs, done)
+      repeated = []
+      last = attempt(pair, runs, done)
+      while (why = again(last, done)) && !repeated.include?(why)
+        repeated << why
+        last = attempt(pair, runs, done)
       end
       # Skipped and failed paths come in two lists: the report keeps the order of the paths.
-      conflicts.sort_by! { it.first.b }
-      ids = conflict_ids(pair, result, conflicts, errors, records, done)
+      conflicts = last.conflicts.sort_by { it.first.b }
+      ids = conflict_ids(pair, last.result, conflicts, last.errors, last.records, done)
       conflicts = conflicts.zip(ids).map { |(path, reason), id| [path, reason, id] }
-      PairReport.new(worktree: pair.worktree, id: pair.id, registered:, would_register: false, conflicts:, errors:, pending:,
-        **done)
+      PairReport.new(worktree: pair.worktree, id: pair.id, registered:, would_register: false, conflicts:, errors: last.errors,
+        pending: last.pending, **done)
     ensure
       runs&.each { it.close(timeout: @config.lock_timeout_seconds) }
     end
 
-    # One run of Unison and what it says of every path: [result, records, conflicts, errors, pending].
+    # Why Unison runs again for a pair after +last+, once for each reason, or nil.
+    def again(last, done)
+      # A replica that changed while Unison ran gets one more run, which reads the new version (decision
+      # of the user of 2026-12-23, ICH-808). Only when nothing else went wrong: a file that was deleted
+      # may be the first of a worktree that Git is removing (section 14, E52).
+      if last.errors.any? && last.errors.all? { |_, reason| reason == Unison::CHANGED } then :changed
+      # After a clean merge Unison leaves the permissions that changed on one side as they were until
+      # the next run (section 14, E44): one more run propagates them, or finds them in conflict. Only
+      # after a run that ended with an exit status: a Unison killed during a merge leaves a helper that
+      # may still write, and the run again would move its leftovers (decision of the user of 2026-12-16).
+      elsif last.result.finished? && done[:merged].any? then :merged
+      end
+    end
+
+    # One run of Unison for +pair+.
     def attempt(pair, runs, done)
       result, records = unison(pair, runs, done)
       conflicts = []
@@ -601,7 +604,7 @@ module Wt
       end
       problem = run_problem(result, errors)
       errors << [nil, problem] if problem
-      [result, records, conflicts, errors, pending]
+      Attempt.new(result:, records:, conflicts:, errors:, pending:)
     end
 
     # One run of Unison for +pair+, run again without confirmbigdel when it stopped only on shared
