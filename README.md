@@ -8,6 +8,8 @@
 
 wt extends `git worktree`: it keeps the context files of AI agents that Git does not track, such as `CLAUDE.md`, `handoff.md`, and `memory/`, in sync between the main worktree and the linked ones. Each worktree holds real copies, not links, and [Unison](https://github.com/bcpierce00/unison) carries the changes in both directions.
 
+> 📚 Full documentation at [ichelema.github.io/wt](https://ichelema.github.io/wt/) 📚
+
 ## Features
 
 - Gives the shared files to a new worktree as soon as `git worktree add` creates it.
@@ -19,8 +21,6 @@ wt extends `git worktree`: it keeps the context files of AI agents that Git does
 
 - Ruby 4.0 or newer.
 - Git and Unison.
-
-Tested with Ruby 4.0.7, Git 2.56.1, Unison 2.54.0, and Claude Code 2.1.357, on Linux only.
 
 ## Setup
 
@@ -37,8 +37,6 @@ To install _without_ security, run:
 ```sh
 gem install wt-sync
 ```
-
-The gem is `wt-sync`, the command is `wt`: the gem named `wt` is another project. After an upgrade, run `wt init` again in each repository.
 
 ## Usage
 
@@ -115,12 +113,6 @@ Claude Code loads the skill when a task needs it. You can also call it with `/wt
 | [conflicts](https://ichelema.github.io/wt/commands/conflicts/), [diff](https://ichelema.github.io/wt/commands/diff/), [resolve](https://ichelema.github.io/wt/commands/resolve/) | list, compare, and resolve the conflicts |
 | [log](https://ichelema.github.io/wt/commands/log/), [compact](https://ichelema.github.io/wt/commands/compact/) | show the history and the saved versions, and reduce their space |
 | [hooks](https://ichelema.github.io/wt/commands/hooks/) | install the Claude Code hooks |
-
-## Limits
-
-- The hooks see only a `git worktree remove` that Claude Code runs with its Bash tool. In a terminal, use `wt remove <path>`: Git deletes the ignored files without a warning.
-- wt cannot lock an editor out: a write to a file at the moment Unison replaces it can be lost.
-- The shared files and their saved versions stay on one machine. Nothing carries them to another clone.
 
 ## Development
 
