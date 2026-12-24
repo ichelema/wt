@@ -13,6 +13,9 @@ These changes are a conflict:
 - the merge breaks the syntax of a JSON or YAML file;
 - wt has no common version to start from.
 
+A symbolic link is synchronized as a link, never merged: a change on both sides is a conflict. A
+special file (FIFO, socket, device) inside a shared directory stops wt with `20`.
+
 ## Resolve a conflict
 
 In the main worktree, add `--worktree <path>` to `wt diff` and `wt resolve`.
