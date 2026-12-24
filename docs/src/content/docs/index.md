@@ -1,7 +1,6 @@
 ---
 title: wt
 description: Keep the untracked context files of AI agents in sync across Git worktrees.
-tableOfContents: false
 head:
   - tag: title
     content: 'wt: worktree sync'
@@ -14,7 +13,7 @@ and `memory/`. wt copies them to every worktree and carries each change in both 
 [Unison](https://github.com/bcpierce00/unison). It merges text changed on both sides, and a conflict
 never overwrites a version.
 
-![Terminal: wt init sets up the repository, git worktree add creates a worktree that already holds the shared files, and wt sync carries a change of handoff.md back to the main worktree.](../../assets/demo.svg)
+![Terminal: wt init sets up the repository, git worktree add creates a worktree that already holds the shared files, and wt sync carries a change of handoff.md back to the main worktree.](../../assets/demos/overview.svg)
 
 ## Install
 

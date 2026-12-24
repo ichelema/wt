@@ -79,6 +79,7 @@ header.header {
 }
 
 .site-title {
+  gap: 0.6rem;
   color: var(--wt-bright);
   font-size: 1.18rem;
   font-weight: 600;
@@ -90,16 +91,23 @@ header.header {
   height: 2rem;
 }
 
-.sidebar-content a[aria-current='page'] {
+/* Install is a section of the overview: when the address points to it, the menu marks it instead. */
+.sidebar-content a[aria-current='page'],
+html:has(#install:target) .sidebar-content a[href$='/#install'] {
   border-radius: 0;
   box-shadow: inset 2px 0 var(--wt-accent);
   background: transparent;
   color: var(--wt-accent);
 }
 
-/* The overview has no table of contents: keep its text where the other pages have theirs. */
+html:has(#install:target) .sidebar-content a[aria-current='page'] {
+  box-shadow: none;
+  color: var(--wt-bright);
+}
+
+/* Keep the text left of the middle, as Starlight does in a page with a table of contents. */
 @media (min-width: 72rem) {
-  html:not([data-has-toc]) .main-pane {
+  .main-pane {
     --sl-content-margin-inline: auto 0;
     width: calc(
       var(--sl-content-width) + (100% - var(--sl-content-width) - var(--sl-sidebar-width)) / 2
@@ -194,6 +202,24 @@ header.header {
 .expressive-code .frame pre {
   border: 0;
   border-inline-start: 2px solid var(--wt-accent);
+}
+
+/* The examples are alternatives to type one by one: a prompt on each line, and no copy button. */
+.wt-examples .ec-line .code::before {
+  content: '$ ';
+  color: var(--wt-steel);
+}
+
+.wt-examples .copy {
+  display: none;
+}
+
+.sl-markdown-content figcaption {
+  margin-block-start: 0.65rem;
+  color: var(--wt-muted);
+  font-family: var(--wt-font-display);
+  font-style: italic;
+  text-align: center;
 }
 
 /* On a phone the demo scrolls: scaled to the screen, its text is too small to read. */

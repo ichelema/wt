@@ -1,0 +1,237 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Created with EVP v0.19.0 (sha: cb96c0aaffc1342a52ebf085b6e5567cfa938031, frames: 1141, cols: 94, rows: 15, fps: 50, render_time: 22970ms) -->
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1082 498" width="1082" height="498" font-family="&apos;JetBrainsMono Nerd Font Mono&apos;, &apos;Noto Sans Mono&apos;, &apos;Noto Emoji&apos;, &apos;Noto Sans Symbols 2&apos;, &apos;Noto Sans Mono CJK JP&apos;, &apos;unifont_upper&apos;, &apos;unifont_csur&apos;, ui-monospace, Menlo, Consolas, &apos;DejaVu Sans Mono&apos;, monospace" font-size="17" xml:space="preserve">
+<style>
+@font-face { font-family: 'JetBrainsMono Nerd Font Mono'; src: url(data:font/woff2;base64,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) format('woff2'); font-weight: normal; font-style: normal; }
+@font-face { font-family: 'JetBrainsMono Nerd Font Mono'; src: url(data:font/woff2;base64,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) format('woff2'); font-weight: bold; font-style: normal; }.h { visibility: hidden; }
+.b { font-weight: bold; }
+.i { font-style: italic; }
+.u { text-decoration: underline; }
+.s { text-decoration: line-through; }
+.us { text-decoration: underline line-through; }
+text, tspan { font-kerning: none; font-variant-ligatures: none; text-rendering: geometricPrecision; }
+text { letter-spacing: 1px; fill: #cdcecf;  }
+.c0 { fill: #719cd6; }
+.c1 { fill: #c94f6d; }
+</style>
+<rect width="1082" height="498" fill="#171717"/>
+<rect width="1082" height="498" fill="#101722"/>
+<animate id="t" attributeName="x" from="0" to="0" dur="22.82" begin="0s;t.end"/>
+<text y="45"><tspan x="24 35 46 57" class="b c0">acme</tspan><tspan x="68"> </tspan><tspan x="79" class="c1">❯</tspan><tspan x="90" class="h"><set attributeName="visibility" to="visible" begin="t.begin" end="t.begin+2.52"/> 
+</tspan><tspan x="90 101 112 123 134 145 156 167 178 189 200 211 222 233 244 255 266 277 288 299 310 321 332 343 354 365 376 387 398 409 420 431 442 453 464 475 486 497 508 519" class="h"><set attributeName="visibility" to="visible" begin="t.begin+2.52" end="t.end"/> echo '- use JWT' &gt;&gt; memory/decisions.md
+</tspan><tspan x="101" class="h"><set attributeName="visibility" to="visible" begin="t.begin+0.82" end="t.begin+2.52"/>e
+</tspan><tspan x="112" class="h"><set attributeName="visibility" to="visible" begin="t.begin+0.86" end="t.begin+2.52"/>c
+</tspan><tspan x="123" class="h"><set attributeName="visibility" to="visible" begin="t.begin+0.9" end="t.begin+2.52"/>h
+</tspan><tspan x="134" class="h"><set attributeName="visibility" to="visible" begin="t.begin+0.94" end="t.begin+2.52"/>o
+</tspan><tspan x="145" class="h"><set attributeName="visibility" to="visible" begin="t.begin+1" end="t.begin+2.52"/> 
+</tspan><tspan x="156" class="h"><set attributeName="visibility" to="visible" begin="t.begin+1.04" end="t.begin+2.52"/>'
+</tspan><tspan x="167" class="h"><set attributeName="visibility" to="visible" begin="t.begin+1.08" end="t.begin+2.52"/>-
+</tspan><tspan x="178" class="h"><set attributeName="visibility" to="visible" begin="t.begin+1.12" end="t.begin+2.52"/> 
+</tspan><tspan x="189" class="h"><set attributeName="visibility" to="visible" begin="t.begin+1.18" end="t.begin+2.52"/>u
+</tspan><tspan x="200" class="h"><set attributeName="visibility" to="visible" begin="t.begin+1.22" end="t.begin+2.52"/>s
+</tspan><tspan x="211" class="h"><set attributeName="visibility" to="visible" begin="t.begin+1.26" end="t.begin+2.52"/>e
+</tspan><tspan x="222" class="h"><set attributeName="visibility" to="visible" begin="t.begin+1.3" end="t.begin+2.52"/> 
+</tspan><tspan x="233" class="h"><set attributeName="visibility" to="visible" begin="t.begin+1.36" end="t.begin+2.52"/>J
+</tspan><tspan x="244" class="h"><set attributeName="visibility" to="visible" begin="t.begin+1.4" end="t.begin+2.52"/>W
+</tspan><tspan x="255" class="h"><set attributeName="visibility" to="visible" begin="t.begin+1.44" end="t.begin+2.52"/>T
+</tspan><tspan x="266" class="h"><set attributeName="visibility" to="visible" begin="t.begin+1.48" end="t.begin+2.52"/>'
+</tspan><tspan x="277" class="h"><set attributeName="visibility" to="visible" begin="t.begin+1.54" end="t.begin+2.52"/> 
+</tspan><tspan x="288" class="h"><set attributeName="visibility" to="visible" begin="t.begin+1.58" end="t.begin+2.52"/>&gt;
+</tspan><tspan x="299" class="h"><set attributeName="visibility" to="visible" begin="t.begin+1.62" end="t.begin+2.52"/>&gt;
+</tspan><tspan x="310" class="h"><set attributeName="visibility" to="visible" begin="t.begin+1.66" end="t.begin+2.52"/> 
+</tspan><tspan x="321" class="h"><set attributeName="visibility" to="visible" begin="t.begin+1.72" end="t.begin+2.52"/>m
+</tspan><tspan x="332" class="h"><set attributeName="visibility" to="visible" begin="t.begin+1.76" end="t.begin+2.52"/>e
+</tspan><tspan x="343" class="h"><set attributeName="visibility" to="visible" begin="t.begin+1.8" end="t.begin+2.52"/>m
+</tspan><tspan x="354" class="h"><set attributeName="visibility" to="visible" begin="t.begin+1.84" end="t.begin+2.52"/>o
+</tspan><tspan x="365" class="h"><set attributeName="visibility" to="visible" begin="t.begin+1.9" end="t.begin+2.52"/>r
+</tspan><tspan x="376" class="h"><set attributeName="visibility" to="visible" begin="t.begin+1.94" end="t.begin+2.52"/>y
+</tspan><tspan x="387" class="h"><set attributeName="visibility" to="visible" begin="t.begin+1.98" end="t.begin+2.52"/>/
+</tspan><tspan x="398" class="h"><set attributeName="visibility" to="visible" begin="t.begin+2.02" end="t.begin+2.52"/>d
+</tspan><tspan x="409" class="h"><set attributeName="visibility" to="visible" begin="t.begin+2.08" end="t.begin+2.52"/>e
+</tspan><tspan x="420" class="h"><set attributeName="visibility" to="visible" begin="t.begin+2.12" end="t.begin+2.52"/>c
+</tspan><tspan x="431" class="h"><set attributeName="visibility" to="visible" begin="t.begin+2.16" end="t.begin+2.52"/>i
+</tspan><tspan x="442" class="h"><set attributeName="visibility" to="visible" begin="t.begin+2.2" end="t.begin+2.52"/>s
+</tspan><tspan x="453" class="h"><set attributeName="visibility" to="visible" begin="t.begin+2.26" end="t.begin+2.52"/>i
+</tspan><tspan x="464" class="h"><set attributeName="visibility" to="visible" begin="t.begin+2.3" end="t.begin+2.52"/>o
+</tspan><tspan x="475" class="h"><set attributeName="visibility" to="visible" begin="t.begin+2.34" end="t.begin+2.52"/>n
+</tspan><tspan x="486" class="h"><set attributeName="visibility" to="visible" begin="t.begin+2.38" end="t.begin+2.52"/>s
+</tspan><tspan x="497" class="h"><set attributeName="visibility" to="visible" begin="t.begin+2.44" end="t.begin+2.52"/>.
+</tspan><tspan x="508" class="h"><set attributeName="visibility" to="visible" begin="t.begin+2.48" end="t.begin+2.52"/>m
+</tspan></text><text y="75" class="h"><set attributeName="visibility" to="visible" begin="t.begin+2.56" end="t.end"/><tspan x="24 35 46 57" class="b c0">acme</tspan><tspan x="68"> </tspan><tspan x="79" class="c1">❯</tspan><tspan x="90" class="h"><set attributeName="visibility" to="visible" begin="t.begin+2.56" end="t.begin+6.34"/> 
+</tspan><tspan x="90 101 112 123 134 145 156 167 178 189 200 211 222 233 244 255 266 277 288 299 310 321 332 343 354 365 376 387 398 409 420 431 442 453 464 475 486 497 508 519 530 541 552 563 574 585 596 607 618 629 640 651 662 673 684 695 706 717 728 739 750 761 772 783 794 805 816 827" class="h"><set attributeName="visibility" to="visible" begin="t.begin+6.34" end="t.end"/> echo '- next: write the tests' &gt;&gt; .claude/worktrees/auth/handoff.md
+</tspan><tspan x="101" class="h"><set attributeName="visibility" to="visible" begin="t.begin+3.36" end="t.begin+6.34"/>e
+</tspan><tspan x="112" class="h"><set attributeName="visibility" to="visible" begin="t.begin+3.42" end="t.begin+6.34"/>c
+</tspan><tspan x="123" class="h"><set attributeName="visibility" to="visible" begin="t.begin+3.46" end="t.begin+6.34"/>h
+</tspan><tspan x="134" class="h"><set attributeName="visibility" to="visible" begin="t.begin+3.5" end="t.begin+6.34"/>o
+</tspan><tspan x="145" class="h"><set attributeName="visibility" to="visible" begin="t.begin+3.54" end="t.begin+6.34"/> 
+</tspan><tspan x="156" class="h"><set attributeName="visibility" to="visible" begin="t.begin+3.6" end="t.begin+6.34"/>'
+</tspan><tspan x="167" class="h"><set attributeName="visibility" to="visible" begin="t.begin+3.64" end="t.begin+6.34"/>-
+</tspan><tspan x="178" class="h"><set attributeName="visibility" to="visible" begin="t.begin+3.68" end="t.begin+6.34"/> 
+</tspan><tspan x="189" class="h"><set attributeName="visibility" to="visible" begin="t.begin+3.72" end="t.begin+6.34"/>n
+</tspan><tspan x="200" class="h"><set attributeName="visibility" to="visible" begin="t.begin+3.78" end="t.begin+6.34"/>e
+</tspan><tspan x="211" class="h"><set attributeName="visibility" to="visible" begin="t.begin+3.82" end="t.begin+6.34"/>x
+</tspan><tspan x="222" class="h"><set attributeName="visibility" to="visible" begin="t.begin+3.86" end="t.begin+6.34"/>t
+</tspan><tspan x="233" class="h"><set attributeName="visibility" to="visible" begin="t.begin+3.9" end="t.begin+6.34"/>:
+</tspan><tspan x="244" class="h"><set attributeName="visibility" to="visible" begin="t.begin+3.96" end="t.begin+6.34"/> 
+</tspan><tspan x="255" class="h"><set attributeName="visibility" to="visible" begin="t.begin+4" end="t.begin+6.34"/>w
+</tspan><tspan x="266" class="h"><set attributeName="visibility" to="visible" begin="t.begin+4.04" end="t.begin+6.34"/>r
+</tspan><tspan x="277" class="h"><set attributeName="visibility" to="visible" begin="t.begin+4.08" end="t.begin+6.34"/>i
+</tspan><tspan x="288" class="h"><set attributeName="visibility" to="visible" begin="t.begin+4.14" end="t.begin+6.34"/>t
+</tspan><tspan x="299" class="h"><set attributeName="visibility" to="visible" begin="t.begin+4.18" end="t.begin+6.34"/>e
+</tspan><tspan x="310" class="h"><set attributeName="visibility" to="visible" begin="t.begin+4.22" end="t.begin+6.34"/> 
+</tspan><tspan x="321" class="h"><set attributeName="visibility" to="visible" begin="t.begin+4.26" end="t.begin+6.34"/>t
+</tspan><tspan x="332" class="h"><set attributeName="visibility" to="visible" begin="t.begin+4.32" end="t.begin+6.34"/>h
+</tspan><tspan x="343" class="h"><set attributeName="visibility" to="visible" begin="t.begin+4.36" end="t.begin+6.34"/>e
+</tspan><tspan x="354" class="h"><set attributeName="visibility" to="visible" begin="t.begin+4.4" end="t.begin+6.34"/> 
+</tspan><tspan x="365" class="h"><set attributeName="visibility" to="visible" begin="t.begin+4.44" end="t.begin+6.34"/>t
+</tspan><tspan x="376" class="h"><set attributeName="visibility" to="visible" begin="t.begin+4.5" end="t.begin+6.34"/>e
+</tspan><tspan x="387" class="h"><set attributeName="visibility" to="visible" begin="t.begin+4.54" end="t.begin+6.34"/>s
+</tspan><tspan x="398" class="h"><set attributeName="visibility" to="visible" begin="t.begin+4.58" end="t.begin+6.34"/>t
+</tspan><tspan x="409" class="h"><set attributeName="visibility" to="visible" begin="t.begin+4.62" end="t.begin+6.34"/>s
+</tspan><tspan x="420" class="h"><set attributeName="visibility" to="visible" begin="t.begin+4.68" end="t.begin+6.34"/>'
+</tspan><tspan x="431" class="h"><set attributeName="visibility" to="visible" begin="t.begin+4.72" end="t.begin+6.34"/> 
+</tspan><tspan x="442" class="h"><set attributeName="visibility" to="visible" begin="t.begin+4.76" end="t.begin+6.34"/>&gt;
+</tspan><tspan x="453" class="h"><set attributeName="visibility" to="visible" begin="t.begin+4.8" end="t.begin+6.34"/>&gt;
+</tspan><tspan x="464" class="h"><set attributeName="visibility" to="visible" begin="t.begin+4.86" end="t.begin+6.34"/> 
+</tspan><tspan x="475" class="h"><set attributeName="visibility" to="visible" begin="t.begin+4.9" end="t.begin+6.34"/>.
+</tspan><tspan x="486" class="h"><set attributeName="visibility" to="visible" begin="t.begin+4.94" end="t.begin+6.34"/>c
+</tspan><tspan x="497" class="h"><set attributeName="visibility" to="visible" begin="t.begin+4.98" end="t.begin+6.34"/>l
+</tspan><tspan x="508" class="h"><set attributeName="visibility" to="visible" begin="t.begin+5.04" end="t.begin+6.34"/>a
+</tspan><tspan x="519" class="h"><set attributeName="visibility" to="visible" begin="t.begin+5.08" end="t.begin+6.34"/>u
+</tspan><tspan x="530" class="h"><set attributeName="visibility" to="visible" begin="t.begin+5.12" end="t.begin+6.34"/>d
+</tspan><tspan x="541" class="h"><set attributeName="visibility" to="visible" begin="t.begin+5.16" end="t.begin+6.34"/>e
+</tspan><tspan x="552" class="h"><set attributeName="visibility" to="visible" begin="t.begin+5.22" end="t.begin+6.34"/>/
+</tspan><tspan x="563" class="h"><set attributeName="visibility" to="visible" begin="t.begin+5.26" end="t.begin+6.34"/>w
+</tspan><tspan x="574" class="h"><set attributeName="visibility" to="visible" begin="t.begin+5.3" end="t.begin+6.34"/>o
+</tspan><tspan x="585" class="h"><set attributeName="visibility" to="visible" begin="t.begin+5.34" end="t.begin+6.34"/>r
+</tspan><tspan x="596" class="h"><set attributeName="visibility" to="visible" begin="t.begin+5.4" end="t.begin+6.34"/>k
+</tspan><tspan x="607" class="h"><set attributeName="visibility" to="visible" begin="t.begin+5.44" end="t.begin+6.34"/>t
+</tspan><tspan x="618" class="h"><set attributeName="visibility" to="visible" begin="t.begin+5.48" end="t.begin+6.34"/>r
+</tspan><tspan x="629" class="h"><set attributeName="visibility" to="visible" begin="t.begin+5.52" end="t.begin+6.34"/>e
+</tspan><tspan x="640" class="h"><set attributeName="visibility" to="visible" begin="t.begin+5.58" end="t.begin+6.34"/>e
+</tspan><tspan x="651" class="h"><set attributeName="visibility" to="visible" begin="t.begin+5.62" end="t.begin+6.34"/>s
+</tspan><tspan x="662" class="h"><set attributeName="visibility" to="visible" begin="t.begin+5.66" end="t.begin+6.34"/>/
+</tspan><tspan x="673" class="h"><set attributeName="visibility" to="visible" begin="t.begin+5.7" end="t.begin+6.34"/>a
+</tspan><tspan x="684" class="h"><set attributeName="visibility" to="visible" begin="t.begin+5.76" end="t.begin+6.34"/>u
+</tspan><tspan x="695" class="h"><set attributeName="visibility" to="visible" begin="t.begin+5.8" end="t.begin+6.34"/>t
+</tspan><tspan x="706" class="h"><set attributeName="visibility" to="visible" begin="t.begin+5.84" end="t.begin+6.34"/>h
+</tspan><tspan x="717" class="h"><set attributeName="visibility" to="visible" begin="t.begin+5.88" end="t.begin+6.34"/>/
+</tspan><tspan x="728" class="h"><set attributeName="visibility" to="visible" begin="t.begin+5.94" end="t.begin+6.34"/>h
+</tspan><tspan x="739" class="h"><set attributeName="visibility" to="visible" begin="t.begin+5.98" end="t.begin+6.34"/>a
+</tspan><tspan x="750" class="h"><set attributeName="visibility" to="visible" begin="t.begin+6.02" end="t.begin+6.34"/>n
+</tspan><tspan x="761" class="h"><set attributeName="visibility" to="visible" begin="t.begin+6.06" end="t.begin+6.34"/>d
+</tspan><tspan x="772" class="h"><set attributeName="visibility" to="visible" begin="t.begin+6.12" end="t.begin+6.34"/>o
+</tspan><tspan x="783" class="h"><set attributeName="visibility" to="visible" begin="t.begin+6.16" end="t.begin+6.34"/>f
+</tspan><tspan x="794" class="h"><set attributeName="visibility" to="visible" begin="t.begin+6.2" end="t.begin+6.34"/>f
+</tspan><tspan x="805" class="h"><set attributeName="visibility" to="visible" begin="t.begin+6.24" end="t.begin+6.34"/>.
+</tspan><tspan x="816" class="h"><set attributeName="visibility" to="visible" begin="t.begin+6.3" end="t.begin+6.34"/>m
+</tspan></text><text y="105" class="h"><set attributeName="visibility" to="visible" begin="t.begin+6.38" end="t.end"/><tspan x="24 35 46 57" class="b c0">acme</tspan><tspan x="68"> </tspan><tspan x="79" class="c1">❯</tspan><tspan x="90" class="h"><set attributeName="visibility" to="visible" begin="t.begin+6.38" end="t.begin+7.9"/> 
+</tspan><tspan x="90 101 112 123 134 145 156 167 178 189 200 211 222 233 244 255 266 277" class="h"><set attributeName="visibility" to="visible" begin="t.begin+7.9" end="t.end"/> wt sync --dry-run
+</tspan><tspan x="101" class="h"><set attributeName="visibility" to="visible" begin="t.begin+7.18" end="t.begin+7.9"/>w
+</tspan><tspan x="112" class="h"><set attributeName="visibility" to="visible" begin="t.begin+7.22" end="t.begin+7.9"/>t
+</tspan><tspan x="123" class="h"><set attributeName="visibility" to="visible" begin="t.begin+7.28" end="t.begin+7.9"/> 
+</tspan><tspan x="134" class="h"><set attributeName="visibility" to="visible" begin="t.begin+7.32" end="t.begin+7.9"/>s
+</tspan><tspan x="145" class="h"><set attributeName="visibility" to="visible" begin="t.begin+7.36" end="t.begin+7.9"/>y
+</tspan><tspan x="156" class="h"><set attributeName="visibility" to="visible" begin="t.begin+7.4" end="t.begin+7.9"/>n
+</tspan><tspan x="167" class="h"><set attributeName="visibility" to="visible" begin="t.begin+7.46" end="t.begin+7.9"/>c
+</tspan><tspan x="178" class="h"><set attributeName="visibility" to="visible" begin="t.begin+7.5" end="t.begin+7.9"/> 
+</tspan><tspan x="189" class="h"><set attributeName="visibility" to="visible" begin="t.begin+7.54" end="t.begin+7.9"/>-
+</tspan><tspan x="200" class="h"><set attributeName="visibility" to="visible" begin="t.begin+7.58" end="t.begin+7.9"/>-
+</tspan><tspan x="211" class="h"><set attributeName="visibility" to="visible" begin="t.begin+7.64" end="t.begin+7.9"/>d
+</tspan><tspan x="222" class="h"><set attributeName="visibility" to="visible" begin="t.begin+7.68" end="t.begin+7.9"/>r
+</tspan><tspan x="233" class="h"><set attributeName="visibility" to="visible" begin="t.begin+7.72" end="t.begin+7.9"/>y
+</tspan><tspan x="244" class="h"><set attributeName="visibility" to="visible" begin="t.begin+7.76" end="t.begin+7.9"/>-
+</tspan><tspan x="255" class="h"><set attributeName="visibility" to="visible" begin="t.begin+7.82" end="t.begin+7.9"/>r
+</tspan><tspan x="266" class="h"><set attributeName="visibility" to="visible" begin="t.begin+7.86" end="t.begin+7.9"/>u
+</tspan></text><text y="135" class="h"><set attributeName="visibility" to="visible" begin="t.begin+8.14" end="t.end"/><tspan x="24 35 46 57 68 79 90 101 112 123 134 145 156 167 178 189 200 211 222 233 244 255 266 277 288 299 310 321 332 343 354 365 376 387 398 409 420 431 442 453 464 475 486 497 508 519 530 541 552 563 574">[PENDING] .claude/worktrees/auth: update handoff.md
+</tspan></text><text y="165" class="h"><set attributeName="visibility" to="visible" begin="t.begin+8.14" end="t.end"/><tspan x="24 35 46 57 68 79 90 101 112 123 134 145 156 167 178 189 200 211 222 233 244 255 266 277 288 299 310 321 332 343 354 365 376 387 398 409 420 431 442 453 464 475 486 497 508 519 530 541 552 563 574 585 596 607 618 629 640 651 662 673">[PENDING] .claude/worktrees/auth: update memory/decisions.md
+</tspan></text><text y="195" class="h"><set attributeName="visibility" to="visible" begin="t.begin+8.16" end="t.end"/><tspan x="24 35 46 57" class="b c0">acme</tspan><tspan x="68"> </tspan><tspan x="79" class="c1">❯</tspan><tspan x="90" class="h"><set attributeName="visibility" to="visible" begin="t.begin+8.16" end="t.begin+11.98"/> 
+</tspan><tspan x="90 101 112 123 134 145 156 167 178 189 200 211 222 233" class="h"><set attributeName="visibility" to="visible" begin="t.begin+11.98" end="t.end"/> wt sync --all
+</tspan><tspan x="101" class="h"><set attributeName="visibility" to="visible" begin="t.begin+11.44" end="t.begin+11.98"/>w
+</tspan><tspan x="112" class="h"><set attributeName="visibility" to="visible" begin="t.begin+11.5" end="t.begin+11.98"/>t
+</tspan><tspan x="123" class="h"><set attributeName="visibility" to="visible" begin="t.begin+11.54" end="t.begin+11.98"/> 
+</tspan><tspan x="134" class="h"><set attributeName="visibility" to="visible" begin="t.begin+11.58" end="t.begin+11.98"/>s
+</tspan><tspan x="145" class="h"><set attributeName="visibility" to="visible" begin="t.begin+11.62" end="t.begin+11.98"/>y
+</tspan><tspan x="156" class="h"><set attributeName="visibility" to="visible" begin="t.begin+11.68" end="t.begin+11.98"/>n
+</tspan><tspan x="167" class="h"><set attributeName="visibility" to="visible" begin="t.begin+11.72" end="t.begin+11.98"/>c
+</tspan><tspan x="178" class="h"><set attributeName="visibility" to="visible" begin="t.begin+11.76" end="t.begin+11.98"/> 
+</tspan><tspan x="189" class="h"><set attributeName="visibility" to="visible" begin="t.begin+11.8" end="t.begin+11.98"/>-
+</tspan><tspan x="200" class="h"><set attributeName="visibility" to="visible" begin="t.begin+11.86" end="t.begin+11.98"/>-
+</tspan><tspan x="211" class="h"><set attributeName="visibility" to="visible" begin="t.begin+11.9" end="t.begin+11.98"/>a
+</tspan><tspan x="222" class="h"><set attributeName="visibility" to="visible" begin="t.begin+11.94" end="t.begin+11.98"/>l
+</tspan></text><text y="225" class="h"><set attributeName="visibility" to="visible" begin="t.begin+12.24" end="t.end"/><tspan x="24 35 46 57 68 79 90 101 112 123 134 145 156 167 178 189 200 211 222 233 244 255 266 277 288 299 310 321 332 343 354 365 376 387 398 409 420 431 442 453 464 475 486 497 508 519 530 541 552 563 574 585 596">[OK] .claude/worktrees/auth: synchronization complete
+</tspan></text><text y="255" class="h"><set attributeName="visibility" to="visible" begin="t.begin+12.24" end="t.end"/><tspan x="24 35 46 57 68 79 90 101 112 123 134 145 156 167 178 189 200 211 222 233 244 255 266 277 288 299 310 321 332 343 354 365 376 387 398 409 420 431 442 453 464 475 486 497 508">All replicas hold the same files after 1 pass
+</tspan></text><text y="285" class="h"><set attributeName="visibility" to="visible" begin="t.begin+12.24" end="t.end"/><tspan x="24 35 46 57" class="b c0">acme</tspan><tspan x="68"> </tspan><tspan x="79" class="c1">❯</tspan><tspan x="90" class="h"><set attributeName="visibility" to="visible" begin="t.begin+12.24" end="t.begin+15.12"/> 
+</tspan><tspan x="90 101 112 123 134 145 156 167 178 189 200 211 222 233 244" class="h"><set attributeName="visibility" to="visible" begin="t.begin+15.12" end="t.end"/> cat handoff.md
+</tspan><tspan x="101" class="h"><set attributeName="visibility" to="visible" begin="t.begin+14.54" end="t.begin+15.12"/>c
+</tspan><tspan x="112" class="h"><set attributeName="visibility" to="visible" begin="t.begin+14.58" end="t.begin+15.12"/>a
+</tspan><tspan x="123" class="h"><set attributeName="visibility" to="visible" begin="t.begin+14.62" end="t.begin+15.12"/>t
+</tspan><tspan x="134" class="h"><set attributeName="visibility" to="visible" begin="t.begin+14.66" end="t.begin+15.12"/> 
+</tspan><tspan x="145" class="h"><set attributeName="visibility" to="visible" begin="t.begin+14.72" end="t.begin+15.12"/>h
+</tspan><tspan x="156" class="h"><set attributeName="visibility" to="visible" begin="t.begin+14.76" end="t.begin+15.12"/>a
+</tspan><tspan x="167" class="h"><set attributeName="visibility" to="visible" begin="t.begin+14.8" end="t.begin+15.12"/>n
+</tspan><tspan x="178" class="h"><set attributeName="visibility" to="visible" begin="t.begin+14.84" end="t.begin+15.12"/>d
+</tspan><tspan x="189" class="h"><set attributeName="visibility" to="visible" begin="t.begin+14.9" end="t.begin+15.12"/>o
+</tspan><tspan x="200" class="h"><set attributeName="visibility" to="visible" begin="t.begin+14.94" end="t.begin+15.12"/>f
+</tspan><tspan x="211" class="h"><set attributeName="visibility" to="visible" begin="t.begin+14.98" end="t.begin+15.12"/>f
+</tspan><tspan x="222" class="h"><set attributeName="visibility" to="visible" begin="t.begin+15.02" end="t.begin+15.12"/>.
+</tspan><tspan x="233" class="h"><set attributeName="visibility" to="visible" begin="t.begin+15.08" end="t.begin+15.12"/>m
+</tspan></text><text y="315" class="h"><set attributeName="visibility" to="visible" begin="t.begin+15.16" end="t.end"/><tspan x="24 35 46 57 68 79 90 101 112"># Handoff
+</tspan></text><text y="345" class="h"><set attributeName="visibility" to="visible" begin="t.begin+15.16" end="t.end"/><tspan x="24 35 46 57 68 79 90 101 112 123 134 145 156 167 178 189 200 211 222 233 244 255 266">- next: write the tests
+</tspan></text><text y="375" class="h"><set attributeName="visibility" to="visible" begin="t.begin+15.16" end="t.end"/><tspan x="24 35 46 57" class="b c0">acme</tspan><tspan x="68"> </tspan><tspan x="79" class="c1">❯</tspan><tspan x="90" class="h"><set attributeName="visibility" to="visible" begin="t.begin+15.16" end="t.begin+18.68"/> 
+</tspan><tspan x="90 101 112 123 134 145 156 167 178 189 200 211 222 233 244 255 266 277 288 299 310 321 332 343 354 365 376 387 398 409 420 431 442 453 464 475 486 497 508 519 530 541 552 563 574 585 596" class="h"><set attributeName="visibility" to="visible" begin="t.begin+18.68" end="t.end"/> cat .claude/worktrees/auth/memory/decisions.md
+</tspan><tspan x="101" class="h"><set attributeName="visibility" to="visible" begin="t.begin+16.66" end="t.begin+18.68"/>c
+</tspan><tspan x="112" class="h"><set attributeName="visibility" to="visible" begin="t.begin+16.7" end="t.begin+18.68"/>a
+</tspan><tspan x="123" class="h"><set attributeName="visibility" to="visible" begin="t.begin+16.76" end="t.begin+18.68"/>t
+</tspan><tspan x="134" class="h"><set attributeName="visibility" to="visible" begin="t.begin+16.8" end="t.begin+18.68"/> 
+</tspan><tspan x="145" class="h"><set attributeName="visibility" to="visible" begin="t.begin+16.84" end="t.begin+18.68"/>.
+</tspan><tspan x="156" class="h"><set attributeName="visibility" to="visible" begin="t.begin+16.88" end="t.begin+18.68"/>c
+</tspan><tspan x="167" class="h"><set attributeName="visibility" to="visible" begin="t.begin+16.94" end="t.begin+18.68"/>l
+</tspan><tspan x="178" class="h"><set attributeName="visibility" to="visible" begin="t.begin+16.98" end="t.begin+18.68"/>a
+</tspan><tspan x="189" class="h"><set attributeName="visibility" to="visible" begin="t.begin+17.02" end="t.begin+18.68"/>u
+</tspan><tspan x="200" class="h"><set attributeName="visibility" to="visible" begin="t.begin+17.06" end="t.begin+18.68"/>d
+</tspan><tspan x="211" class="h"><set attributeName="visibility" to="visible" begin="t.begin+17.12" end="t.begin+18.68"/>e
+</tspan><tspan x="222" class="h"><set attributeName="visibility" to="visible" begin="t.begin+17.16" end="t.begin+18.68"/>/
+</tspan><tspan x="233" class="h"><set attributeName="visibility" to="visible" begin="t.begin+17.2" end="t.begin+18.68"/>w
+</tspan><tspan x="244" class="h"><set attributeName="visibility" to="visible" begin="t.begin+17.24" end="t.begin+18.68"/>o
+</tspan><tspan x="255" class="h"><set attributeName="visibility" to="visible" begin="t.begin+17.3" end="t.begin+18.68"/>r
+</tspan><tspan x="266" class="h"><set attributeName="visibility" to="visible" begin="t.begin+17.34" end="t.begin+18.68"/>k
+</tspan><tspan x="277" class="h"><set attributeName="visibility" to="visible" begin="t.begin+17.38" end="t.begin+18.68"/>t
+</tspan><tspan x="288" class="h"><set attributeName="visibility" to="visible" begin="t.begin+17.42" end="t.begin+18.68"/>r
+</tspan><tspan x="299" class="h"><set attributeName="visibility" to="visible" begin="t.begin+17.48" end="t.begin+18.68"/>e
+</tspan><tspan x="310" class="h"><set attributeName="visibility" to="visible" begin="t.begin+17.52" end="t.begin+18.68"/>e
+</tspan><tspan x="321" class="h"><set attributeName="visibility" to="visible" begin="t.begin+17.56" end="t.begin+18.68"/>s
+</tspan><tspan x="332" class="h"><set attributeName="visibility" to="visible" begin="t.begin+17.6" end="t.begin+18.68"/>/
+</tspan><tspan x="343" class="h"><set attributeName="visibility" to="visible" begin="t.begin+17.66" end="t.begin+18.68"/>a
+</tspan><tspan x="354" class="h"><set attributeName="visibility" to="visible" begin="t.begin+17.7" end="t.begin+18.68"/>u
+</tspan><tspan x="365" class="h"><set attributeName="visibility" to="visible" begin="t.begin+17.74" end="t.begin+18.68"/>t
+</tspan><tspan x="376" class="h"><set attributeName="visibility" to="visible" begin="t.begin+17.78" end="t.begin+18.68"/>h
+</tspan><tspan x="387" class="h"><set attributeName="visibility" to="visible" begin="t.begin+17.84" end="t.begin+18.68"/>/
+</tspan><tspan x="398" class="h"><set attributeName="visibility" to="visible" begin="t.begin+17.88" end="t.begin+18.68"/>m
+</tspan><tspan x="409" class="h"><set attributeName="visibility" to="visible" begin="t.begin+17.92" end="t.begin+18.68"/>e
+</tspan><tspan x="420" class="h"><set attributeName="visibility" to="visible" begin="t.begin+17.96" end="t.begin+18.68"/>m
+</tspan><tspan x="431" class="h"><set attributeName="visibility" to="visible" begin="t.begin+18.02" end="t.begin+18.68"/>o
+</tspan><tspan x="442" class="h"><set attributeName="visibility" to="visible" begin="t.begin+18.06" end="t.begin+18.68"/>r
+</tspan><tspan x="453" class="h"><set attributeName="visibility" to="visible" begin="t.begin+18.1" end="t.begin+18.68"/>y
+</tspan><tspan x="464" class="h"><set attributeName="visibility" to="visible" begin="t.begin+18.14" end="t.begin+18.68"/>/
+</tspan><tspan x="475" class="h"><set attributeName="visibility" to="visible" begin="t.begin+18.2" end="t.begin+18.68"/>d
+</tspan><tspan x="486" class="h"><set attributeName="visibility" to="visible" begin="t.begin+18.24" end="t.begin+18.68"/>e
+</tspan><tspan x="497" class="h"><set attributeName="visibility" to="visible" begin="t.begin+18.28" end="t.begin+18.68"/>c
+</tspan><tspan x="508" class="h"><set attributeName="visibility" to="visible" begin="t.begin+18.32" end="t.begin+18.68"/>i
+</tspan><tspan x="519" class="h"><set attributeName="visibility" to="visible" begin="t.begin+18.38" end="t.begin+18.68"/>s
+</tspan><tspan x="530" class="h"><set attributeName="visibility" to="visible" begin="t.begin+18.42" end="t.begin+18.68"/>i
+</tspan><tspan x="541" class="h"><set attributeName="visibility" to="visible" begin="t.begin+18.46" end="t.begin+18.68"/>o
+</tspan><tspan x="552" class="h"><set attributeName="visibility" to="visible" begin="t.begin+18.5" end="t.begin+18.68"/>n
+</tspan><tspan x="563" class="h"><set attributeName="visibility" to="visible" begin="t.begin+18.56" end="t.begin+18.68"/>s
+</tspan><tspan x="574" class="h"><set attributeName="visibility" to="visible" begin="t.begin+18.6" end="t.begin+18.68"/>.
+</tspan><tspan x="585" class="h"><set attributeName="visibility" to="visible" begin="t.begin+18.64" end="t.begin+18.68"/>m
+</tspan></text><text y="405" class="h"><set attributeName="visibility" to="visible" begin="t.begin+18.74" end="t.end"/><tspan x="24 35 46 57 68 79 90 101 112 123 134"># Decisions
+</tspan></text><text y="435" class="h"><set attributeName="visibility" to="visible" begin="t.begin+18.74" end="t.end"/><tspan x="24 35 46 57 68 79 90 101 112">- use JWT
+</tspan></text><text y="465" class="h"><set attributeName="visibility" to="visible" begin="t.begin+18.74" end="t.end"/><tspan x="24 35 46 57" class="b c0">acme</tspan><tspan x="68"> </tspan><tspan x="79" class="c1">❯</tspan><tspan x="90"> 
+</tspan></text><rect width="11" height="30" fill="#f0654c" fill-opacity="0.7" class="h">
+  <animate attributeName="x" calcMode="discrete" values="101;112;123;134;145;156;167;178;189;200;211;222;233;244;255;266;277;288;299;310;321;332;343;354;365;376;387;398;409;420;431;442;453;464;475;486;497;508;519;530;101;112;123;134;145;156;167;178;189;200;211;222;233;244;255;266;277;288;299;310;321;332;343;354;365;376;387;398;409;420;431;442;453;464;475;486;497;508;519;530;541;552;563;574;585;596;607;618;629;640;651;662;673;684;695;706;717;728;739;750;761;772;783;794;805;816;827;838;101;112;123;134;145;156;167;178;189;200;211;222;233;244;255;266;277;288;24;101;112;123;134;145;156;167;178;189;200;211;222;233;244;24;101;112;123;134;145;156;167;178;189;200;211;222;233;244;255;101;112;123;134;145;156;167;178;189;200;211;222;233;244;255;266;277;288;299;310;321;332;343;354;365;376;387;398;409;420;431;442;453;464;475;486;497;508;519;530;541;552;563;574;585;596;607;101" keyTimes="0;0.0359;0.0377;0.0394;0.0412;0.0438;0.0456;0.0473;0.0491;0.0517;0.0535;0.0552;0.057;0.0596;0.0613;0.0631;0.0649;0.0675;0.0692;0.071;0.0727;0.0754;0.0771;0.0789;0.0806;0.0833;0.085;0.0868;0.0885;0.0911;0.0929;0.0947;0.0964;0.099;0.1008;0.1025;0.1043;0.1069;0.1087;0.1104;0.1122;0.1472;0.1499;0.1516;0.1534;0.1551;0.1578;0.1595;0.1613;0.163;0.1656;0.1674;0.1691;0.1709;0.1735;0.1753;0.177;0.1788;0.1814;0.1832;0.1849;0.1867;0.1893;0.1911;0.1928;0.1946;0.1972;0.1989;0.2007;0.2025;0.2051;0.2068;0.2086;0.2103;0.213;0.2147;0.2165;0.2182;0.2209;0.2226;0.2244;0.2261;0.2287;0.2305;0.2323;0.234;0.2366;0.2384;0.2401;0.2419;0.2445;0.2463;0.248;0.2498;0.2524;0.2542;0.2559;0.2577;0.2603;0.2621;0.2638;0.2656;0.2682;0.2699;0.2717;0.2734;0.2761;0.2778;0.2796;0.3146;0.3164;0.319;0.3208;0.3225;0.3243;0.3269;0.3287;0.3304;0.3322;0.3348;0.3365;0.3383;0.3401;0.3427;0.3444;0.3462;0.3479;0.3576;0.5013;0.5039;0.5057;0.5074;0.5092;0.5118;0.5136;0.5153;0.5171;0.5197;0.5215;0.5232;0.525;0.5276;0.5364;0.6372;0.6389;0.6407;0.6424;0.645;0.6468;0.6486;0.6503;0.6529;0.6547;0.6564;0.6582;0.6608;0.6626;0.6643;0.7301;0.7318;0.7344;0.7362;0.7379;0.7397;0.7423;0.7441;0.7458;0.7476;0.7502;0.752;0.7537;0.7555;0.7581;0.7599;0.7616;0.7634;0.766;0.7677;0.7695;0.7713;0.7739;0.7756;0.7774;0.7791;0.7818;0.7835;0.7853;0.787;0.7897;0.7914;0.7932;0.7949;0.7975;0.7993;0.8011;0.8028;0.8054;0.8072;0.8089;0.8107;0.8133;0.8151;0.8168;0.8186;0.8212" dur="22.82" begin="t.begin" fill="freeze"/>
+  <animate attributeName="y" calcMode="discrete" values="24;54;84;114;174;204;264;354;444" keyTimes="0;0.1122;0.2796;0.3479;0.3567;0.5276;0.5364;0.6643;0.8212" dur="22.82" begin="t.begin" fill="freeze"/>
+  <animate attributeName="visibility" calcMode="discrete" values="visible;hidden;visible;hidden;visible;hidden;visible;hidden;visible;hidden;visible;hidden;visible;hidden;visible;hidden;visible;hidden;visible;hidden;visible;hidden;visible;hidden;visible;hidden;visible;hidden;visible;hidden;visible;hidden;visible;hidden;visible;hidden;visible;hidden;visible" keyTimes="0;0.0263;0.0359;0.1385;0.1472;0.3059;0.3146;0.3839;0.397;0.4102;0.4233;0.4365;0.4496;0.4628;0.4759;0.489;0.5013;0.5627;0.5758;0.589;0.6021;0.6152;0.6284;0.6906;0.7038;0.7169;0.7301;0.8475;0.8606;0.8738;0.8869;0.9001;0.9132;0.9264;0.9395;0.9527;0.9658;0.979;0.9921" dur="22.82" begin="t.begin" fill="freeze"/>
+</rect>
+
+</svg>

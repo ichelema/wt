@@ -12,7 +12,7 @@ export const nightfox = {
     { settings: { background: '#101722', foreground: '#cdcecf' } },
     token(['comment', 'punctuation.definition.comment'], '#8390a3', 'italic'),
     token(['keyword', 'storage'], '#9d79d6'),
-    token(['entity.name.function', 'support.function'], '#86abdc'),
+    token(['entity.name.function', 'support.function'], '#dbc074', 'bold'),
     token(['string', 'punctuation.definition.string'], '#81b29a'),
     token(['entity.name.tag', 'support.type.property-name'], '#719cd6'),
     token(['constant.numeric', 'constant.language', 'constant.other.option'], '#f4a261'),
