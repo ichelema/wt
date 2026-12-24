@@ -19,8 +19,6 @@ require:
 inherit_gem:
   standard: config/base.yml
 
-inherit_from: .rubocop_todo.yml
-
 AllCops:
   Exclude:
     - 'vendor/**/*'
@@ -40,3 +38,33 @@ Lint/RedundantCopDisableDirective:
 
 Style/Documentation:
   Enabled: false
+
+# Accepted offenses, from the introduction of RuboCop. Do not add files
+# here to let new code pass: fix the offense
+
+Lint/NonLocalExitFromIterator:
+  Exclude:
+    - 'lib/wt/unison.rb'
+
+Lint/RescueException:
+  Exclude:
+    - 'lib/wt/runner.rb'
+
+Performance/CollectionLiteralInLoop:
+  Exclude:
+    - 'test/integration/sync_test.rb'
+    - 'test/integration/wt_command_test.rb'
+    - 'test/unit/runner_test.rb'
+
+ThreadSafety/ClassAndModuleAttributes:
+  Exclude:
+    - 'test/integration/sync_all_test.rb'
+
+ThreadSafety/DirChdir:
+  Exclude:
+    - 'test/integration/repository_test.rb'
+    - 'test/integration/sync_all_test.rb'
+
+ThreadSafety/NewThread:
+  Exclude:
+    - 'lib/wt/runner.rb'
