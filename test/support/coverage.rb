@@ -1,7 +1,7 @@
 # frozen_string_literal: true
 
-# Line and branch coverage of lib/ with SimpleCov, only on request:
-#   COVERAGE=1 mise exec -- bundle exec rake
+# Line and branch coverage of lib/ with SimpleCov, only with COVERAGE=1, which
+# bin/ptest --coverage sets.
 # test_helper requires this file before lib/. Under 98% of the lines, or under 90% in one file,
 # the tests exit with 2. HTML report in coverage/. Filters, thresholds and report are in
 # coverage_profile.rb.

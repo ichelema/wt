@@ -580,7 +580,6 @@ wt/
 │   └── fixtures/
 ├── README.md
 ├── Gemfile
-├── Rakefile
 ├── wt-sync.gemspec
 └── .gitignore
 ```
@@ -596,8 +595,8 @@ Versione di Ruby: 4.0.7 di mise. Fissarla nel progetto con mise ed eseguire ogni
 | Libreria | In Ruby 4.0.7 | Conseguenza |
 |---|---|---|
 | `optparse`, `yaml` (con `psych`), `json`, `open3`, `fileutils`, `digest`, `tempfile`, `shellwords`, `time` | Default gem | Nessuna dipendenza runtime nel gemspec. |
-| `minitest`, `rake` | Non sono default gem: sono installate come gem normali | Dichiararle nel `Gemfile` come dipendenze di sviluppo. |
-| `rubocop`, `rubocop-performance`, `rubocop-thread_safety`, `standard`, `simplecov` | Non sono default gem | Dipendenze di sviluppo nel `Gemfile`, come `minitest` e `rake`: lint e coverage, come in notcursesruby (decisione del 2026-12-13). |
+| `minitest` | Non è una default gem: è installata come gem normale | Dichiararla nel `Gemfile` come dipendenza di sviluppo. |
+| `rubocop`, `rubocop-performance`, `rubocop-thread_safety`, `standard`, `simplecov` | Non sono default gem | Dipendenze di sviluppo nel `Gemfile`, come `minitest`: lint e coverage, come in notcursesruby (decisione del 2026-12-13). |
 | `logger` | Non è una default gem | Se serve, dichiararla nel gemspec; altrimenti non usarla. |
 
 Prima di usare una libreria che non è in questa tabella, controllare allo stesso modo se è una default gem.
@@ -667,7 +666,7 @@ La mappa fra ogni test e i test di `test/integration/` che lo provano è in `tes
 
 ## 12. Deliverable e definizione di completamento
 
-Consegnare la gem installabile `wt-sync`, che installa il comando `wt` (codice sorgente, `wt-sync.gemspec`, `Gemfile`, `Rakefile`), il merge helper, gli adattatori hook, la suite di test, un README in inglese con istruzioni di installazione/configurazione e la sezione da integrare in `CLAUDE.md`. La v1 si installa dalla cartella del progetto (`gem build`, poi `gem install`); la pubblicazione su RubyGems.org è un passo separato, che decide l'utente. L'installazione è quella classica di RubyGems, una per ogni versione di Ruby in cui serve `wt` (decisione D23, sezione 16): `wt` non dipende da mise né da un altro gestore di versioni, e il README non li richiede. mise resta solo lo strumento della macchina di sviluppo. Documentare la versione minima effettivamente testata di Ruby, Git, Unison e Claude Code, e dichiarare che macOS non è provato. Includere il risultato dei test e le limitazioni residue.
+Consegnare la gem installabile `wt-sync`, che installa il comando `wt` (codice sorgente, `wt-sync.gemspec`, `Gemfile`), il merge helper, gli adattatori hook, la suite di test, un README in inglese con istruzioni di installazione/configurazione e la sezione da integrare in `CLAUDE.md`. La v1 si installa dalla cartella del progetto (`gem build`, poi `gem install`); la pubblicazione su RubyGems.org è un passo separato, che decide l'utente. L'installazione è quella classica di RubyGems, una per ogni versione di Ruby in cui serve `wt` (decisione D23, sezione 16): `wt` non dipende da mise né da un altro gestore di versioni, e il README non li richiede. mise resta solo lo strumento della macchina di sviluppo. Documentare la versione minima effettivamente testata di Ruby, Git, Unison e Claude Code, e dichiarare che macOS non è provato. Includere il risultato dei test e le limitazioni residue.
 
 La v1 coincide con la fine della fase 6 della roadmap: tutti i comandi P0. La v1 è completata solo quando sincronizzazione bidirezionale, gestione delle cancellazioni, convergenza multi-worktree, rilevamento e risoluzione dei conflitti e blocco della rimozione non sicura sono dimostrati con test reali. Non dichiarare una sincronizzazione realtime o una garanzia transazionale contro scritture esterne: non sono obiettivi della v1.
 
