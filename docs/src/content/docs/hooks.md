@@ -27,8 +27,12 @@ The command writes three hooks in `~/.claude/settings.json`. With `--local` it w
 The hooks do not see a removal outside the Bash tool of Claude Code. In a terminal, use
 `wt remove <path>`.
 
-## Instructions for the agent
+## Skill for the agent
 
-The README has a
-[section to copy into `CLAUDE.md`](https://github.com/ichelema/wt#shared-context-and-worktree-protocol).
-It tells the agent when to synchronize and how to resolve a conflict.
+The [`wt` skill](https://github.com/ichelema/wt/blob/master/skills/wt/SKILL.md) tells the agent when to
+synchronize and how to resolve a conflict. To add it to Claude Code:
+
+```sh
+curl --fail --location --create-dirs --output ~/.claude/skills/wt/SKILL.md \
+  https://raw.githubusercontent.com/ichelema/wt/master/skills/wt/SKILL.md
+```
