@@ -262,9 +262,13 @@ paths:
   - .claude/rules
   - .claude/settings.json
   - .claude/settings.local.json
+  - notcurses/src
+  - notcurses/include
 ```
 
-`.claude/settings.local.json` è nella lista (decisione dell'utente del 2026-12-24): `wt` sincronizza solo i worktree della stessa macchina, e una sessione avviata in un worktree trova così i permessi e gli hook. Limite accettato: due permessi diversi approvati in due checkout prima di una sincronizzazione sono un conflitto. Su una copia dei 33 file della lista senza `.claude/settings.local.json` (712 KB) la prima sincronizzazione di una coppia costa circa 20 ms e una sincronizzazione senza cambi circa 10 ms; il bit di esecuzione degli script viene conservato.
+`notcurses/` è un clone dei sorgenti C che Git ignora: `wt` lo rifiuta intero, per il suo `.git` e per i link in `notcurses/data`, quindi la lista contiene le due sottocartelle dei sorgenti (decisione dell'utente del 2026-12-24).
+
+`.claude/settings.local.json` è nella lista (decisione dell'utente del 2026-12-24): `wt` sincronizza solo i worktree della stessa macchina, e una sessione avviata in un worktree trova così i permessi e gli hook. Limite accettato: due permessi diversi approvati in due checkout prima di una sincronizzazione sono un conflitto. Su una copia dei 33 file della lista senza `.claude/settings.local.json` e senza i sorgenti C (712 KB) la prima sincronizzazione di una coppia costa circa 20 ms e una sincronizzazione senza cambi circa 10 ms; il bit di esecuzione degli script viene conservato.
 
 ## 5. Rilevamento e risoluzione dei conflitti
 
