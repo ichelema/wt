@@ -1,0 +1,18 @@
+---
+import Default from '@astrojs/starlight/components/PageTitle.astro';
+import { Image } from 'astro:assets';
+
+import wordmark from '../assets/wordmark.png';
+
+const isHome = Astro.locals.starlightRoute.id === '';
+---
+
+{
+  isHome ? (
+    <h1 id="_top" class="wt-wordmark">
+      <Image src={wordmark} alt="wt: worktree sync" width={416} densities={[1, 2]} loading="eager" />
+    </h1>
+  ) : (
+    <Default />
+  )
+}

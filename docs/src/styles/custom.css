@@ -1,0 +1,210 @@
+@import '@fontsource-variable/inter';
+@import '@fontsource-variable/jetbrains-mono';
+@import '@fontsource-variable/newsreader';
+
+/* Palette of nightfox.nvim, with the red of the logo as the accent. */
+:root {
+  --wt-night: #0e1520;
+  --wt-bg: #131a24;
+  --wt-raised: #192330;
+  --wt-soft: #212e3f;
+  --wt-line: #29394f;
+  --wt-steel: #71839b;
+  --wt-text: #cdcecf;
+  --wt-bright: #e4e4e5;
+  --wt-muted: #9aa7b8;
+  --wt-accent: #f0654c;
+  --wt-font-display: 'Newsreader Variable', Georgia, serif;
+
+  --sl-font: 'Inter Variable', system-ui, sans-serif;
+  --sl-font-mono: 'JetBrains Mono Variable', ui-monospace, monospace;
+  --sl-color-accent-low: #3a2230;
+  --sl-color-accent: var(--wt-accent);
+  --sl-color-accent-high: #f7a393;
+  --sl-color-text-accent: var(--wt-accent);
+  --sl-color-white: var(--wt-bright);
+  --sl-color-gray-1: #dfdfe0;
+  --sl-color-gray-2: var(--wt-text);
+  --sl-color-gray-3: var(--wt-muted);
+  --sl-color-gray-4: var(--wt-steel);
+  --sl-color-gray-5: var(--wt-line);
+  --sl-color-gray-6: var(--wt-raised);
+  --sl-color-black: var(--wt-bg);
+  --sl-color-bg-nav: transparent;
+  --sl-color-bg-sidebar: transparent;
+  --sl-color-hairline: var(--wt-line);
+  --sl-color-hairline-light: var(--wt-line);
+  --sl-color-hairline-shade: var(--wt-line);
+  --sl-content-width: 53.75rem;
+  --sl-sidebar-width: 14rem;
+}
+
+/* Night-blue metal: a diagonal sheen over a dark steel gradient, fixed behind the page. */
+body::before {
+  content: '';
+  position: fixed;
+  inset: 0;
+  z-index: -1;
+  background:
+    linear-gradient(
+      112deg,
+      transparent 18%,
+      rgb(113 156 214 / 7%) 34%,
+      rgb(205 220 240 / 5%) 41%,
+      transparent 58%
+    ),
+    radial-gradient(ellipse at 75% -10%, rgb(57 80 109 / 32%), transparent 60%),
+    linear-gradient(180deg, var(--wt-raised), var(--wt-bg) 45%, var(--wt-night));
+}
+
+h1,
+h2,
+h3 {
+  font-family: var(--wt-font-display);
+  font-weight: 500;
+  letter-spacing: -0.025em;
+}
+
+header.header {
+  background: linear-gradient(180deg, #223044, #17202d);
+  box-shadow: inset 0 1px rgb(205 220 240 / 8%);
+}
+
+.right-group .social-icons::after {
+  display: none;
+}
+
+.right-group .social-icons a {
+  color: var(--wt-text);
+}
+
+.site-title {
+  color: var(--wt-bright);
+  font-size: 1.18rem;
+  font-weight: 600;
+  letter-spacing: -0.02em;
+}
+
+.site-title img {
+  width: 2rem;
+  height: 2rem;
+}
+
+.sidebar-content a[aria-current='page'] {
+  border-radius: 0;
+  box-shadow: inset 2px 0 var(--wt-accent);
+  background: transparent;
+  color: var(--wt-accent);
+}
+
+/* The overview has no table of contents: keep its text where the other pages have theirs. */
+@media (min-width: 72rem) {
+  html:not([data-has-toc]) .main-pane {
+    --sl-content-margin-inline: auto 0;
+    width: calc(
+      var(--sl-content-width) + (100% - var(--sl-content-width) - var(--sl-sidebar-width)) / 2
+    );
+  }
+}
+
+.wt-wordmark img {
+  max-width: 100%;
+  display: block;
+  height: auto;
+  margin-inline: auto;
+}
+
+.content-panel h1 {
+  font-size: clamp(2.6rem, 5vw, 3.4rem);
+  line-height: 1;
+}
+
+.sl-markdown-content {
+  line-height: 1.72;
+}
+
+.sl-markdown-content h2 {
+  margin-block-start: 2.8rem;
+  font-size: 2rem;
+  line-height: 1.1;
+}
+
+.sl-markdown-content :is(p, li) {
+  max-width: 68ch;
+}
+
+.wt-lead {
+  color: var(--wt-bright);
+  font-family: var(--wt-font-display);
+  font-size: 1.35rem;
+  line-height: 1.5;
+}
+
+.wt-lead strong {
+  color: var(--wt-accent);
+  font-weight: 500;
+}
+
+.sl-markdown-content a:not(.sl-anchor-link) {
+  text-decoration-thickness: 1px;
+  text-underline-offset: 0.18em;
+}
+
+.sl-markdown-content :is(p, li, td) code:not(pre code) {
+  border: 1px solid var(--wt-line);
+  border-radius: 0.2rem;
+  background: rgb(33 46 63 / 70%);
+  color: #f4a261;
+}
+
+.sl-markdown-content table {
+  display: table;
+  width: 100%;
+  border-block: 1px solid var(--wt-steel);
+}
+
+.sl-markdown-content table :is(th, td) {
+  border-block-end: 1px solid var(--wt-line);
+  padding: 0.6rem 0.85rem;
+  vertical-align: top;
+}
+
+.sl-markdown-content table th {
+  color: var(--wt-muted);
+  font-family: var(--sl-font-mono);
+  font-size: 0.7rem;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.sl-markdown-content table tr:last-child td {
+  border-block-end: 0;
+}
+
+@media (min-width: 42rem) {
+  .sl-markdown-content table th:first-child {
+    width: 15rem;
+  }
+
+  .sl-markdown-content :is(p, li, td) code:not(pre code) {
+    white-space: nowrap;
+  }
+}
+
+.expressive-code .frame pre {
+  border: 0;
+  border-inline-start: 2px solid var(--wt-accent);
+}
+
+/* On a phone the demo scrolls: scaled to the screen, its text is too small to read. */
+.sl-markdown-content p:has(> img) {
+  max-width: none;
+  overflow-x: auto;
+}
+
+.sl-markdown-content img {
+  width: 100%;
+  min-width: 40rem;
+  border: 1px solid var(--wt-line);
+  border-radius: 0.25rem;
+}
