@@ -10,6 +10,8 @@ All notable changes to wt are listed here. The format follows
 
 - wt is published on RubyGems.org: `gem install wt-sync` installs it. The gem is signed.
 - wt has a license: MIT.
+- The `wt` skill, in `skills/wt/SKILL.md`, tells an agent when to synchronize and how to resolve a conflict.
+  It replaces the section of the README to copy into `CLAUDE.md`.
 
 ## [0.2.2] - 2026-12-23
 
