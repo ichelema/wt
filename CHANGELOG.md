@@ -6,6 +6,8 @@ All notable changes to wt are listed here. The format follows
 
 ## [Unreleased]
 
+## [0.3.1] - 2026-12-24
+
 ### Changed
 
 - When `wt` is not in the `PATH`, `wt doctor` and the `post-checkout` hook say to run
