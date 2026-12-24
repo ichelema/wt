@@ -61,8 +61,5 @@ jobs:
           tar -tf wt-sync.gem | grep -x checksums.yaml.gz.sig
 
       - uses: rubygems/configure-rubygems-credentials@c6ca7f4bac0e29c9bde8eeae0a0a986b27efa05f # v2.2.0
-        with:
-          # ID of ichelema on RubyGems.org: the first push of a new gem needs its owner.
-          owner: "73907"
 
       - run: gem push wt-sync.gem
