@@ -138,8 +138,6 @@ gem build wt-sync.gemspec
 gem install --local wt-sync-*.gem
 ```
 
-## [Documentation](https://ichelema.github.io/wt/)
-
 ## [License](LICENSE)
 
 ## [Versions](CHANGELOG.md)
