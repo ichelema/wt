@@ -1,0 +1,59 @@
+# Publishes the gem on RubyGems.org for each tag vX.Y.Z.
+# The trusted publisher of RubyGems.org gives the credentials to this repository and workflow.
+# RubyGems signs the gem when it finds the key and the certificate in ~/.gem: they come from the
+# secrets GEM_SIGNING_KEY and GEM_PRIVATE_KEY_PASSPHRASE and from the variable GEM_PUBLIC_CERT.
+name: release
+
+on:
+  push:
+    tags:
+      - "v*"
+
+permissions:
+  contents: read
+  id-token: write
+
+jobs:
+  push:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - uses: ruby/setup-ruby@v1
+        with:
+          ruby-version: "4.0.7"
+
+      - name: Check that the tag is the version of the gem
+        env:
+          TAG: ${{ github.ref_name }}
+        run: |
+          ruby -e 'version = Gem::Specification.load("wt-sync.gemspec").version; abort "tag #{ENV.fetch("TAG")} != v#{version}" unless ENV.fetch("TAG") == "v#{version}"'
+
+      - name: Prepare the signing key
+        env:
+          SIGNING_KEY: ${{ secrets.GEM_SIGNING_KEY }}
+          SIGNING_PASSPHRASE: ${{ secrets.GEM_PRIVATE_KEY_PASSPHRASE }}
+          PUBLIC_CERT: ${{ vars.GEM_PUBLIC_CERT }}
+        run: |
+          if [ -z "$SIGNING_KEY" ] || [ -z "$SIGNING_PASSPHRASE" ] || [ -z "$PUBLIC_CERT" ]; then
+            echo "missing secret GEM_SIGNING_KEY or GEM_PRIVATE_KEY_PASSPHRASE, or variable GEM_PUBLIC_CERT" >&2
+            exit 1
+          fi
+          umask 077
+          mkdir -p "$HOME/.gem"
+          printf '%s\n' "$SIGNING_KEY" > "$HOME/.gem/gem-private_key.pem"
+          printf '%s\n' "$PUBLIC_CERT" > "$HOME/.gem/gem-public_cert.pem"
+
+      - name: Build the signed gem
+        env:
+          GEM_PRIVATE_KEY_PASSPHRASE: ${{ secrets.GEM_PRIVATE_KEY_PASSPHRASE }}
+        run: |
+          gem build wt-sync.gemspec --output wt-sync.gem
+          tar -tf wt-sync.gem | grep -x checksums.yaml.gz.sig
+
+      - uses: rubygems/configure-rubygems-credentials@c6ca7f4bac0e29c9bde8eeae0a0a986b27efa05f # v2.2.0
+
+      - run: gem push wt-sync.gem

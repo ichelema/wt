@@ -6,6 +6,11 @@ All notable changes to wt are listed here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- wt is published on RubyGems.org: `gem install wt-sync` installs it. The gem is signed.
+- wt has a license: MIT.
+
 ## [0.2.2] - 2026-12-23
 
 ### Fixed
