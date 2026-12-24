@@ -230,9 +230,8 @@ class PostCheckoutTest < Minitest::Test
     code, out, err = add(tree, "--detach", env: {"PATH" => path})
 
     assert_equal [0, ""], [code, out]
-    assert_equal "wt: post-checkout: wt is not in the PATH: install the wt-sync gem from the source folder of wt " \
-                 "(see its README.md); the new worktree gets the shared files at the next 'wt sync --all'\n", err
-    refute_includes err, "gem install"
+    assert_equal "wt: post-checkout: wt is not in the PATH: install it with 'gem install wt-sync'; " \
+                 "the new worktree gets the shared files at the next 'wt sync --all'\n", err
     assert listed?(tree)
     refute_pair(tree)
     code, out, = wt("sync", "--all", dir: @main)

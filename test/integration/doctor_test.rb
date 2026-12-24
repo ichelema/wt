@@ -11,8 +11,8 @@ class DoctorTest < Minitest::Test
   include WtCommand
 
   MISSING_HOOKS = "missing SessionStart, PreToolUse, Stop: run 'wt hooks install'"
-  NO_WT = "wt is not in the PATH: the hooks of Claude Code cannot run it; install the wt-sync gem from the " \
-          "source folder of wt (see its README.md)"
+  NO_WT = "wt is not in the PATH: the hooks of Claude Code cannot run it; install it with " \
+          "'gem install wt-sync'"
 
   def setup
     @main = create_repo
@@ -248,7 +248,6 @@ class DoctorTest < Minitest::Test
     assert_equal ["ok       ruby: #{RUBY_VERSION}\n", "failed   git: git: command not found\n",
       "failed   unison: unison: command not found\n", "warning  claude hooks: #{MISSING_HOOKS}\n",
       "warning  wt: #{NO_WT}\n"], out.lines
-    refute_includes out, "gem install"
   end
 
   def test_untested_unison_version_is_a_warning_and_exits_with_0

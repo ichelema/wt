@@ -6,6 +6,12 @@ All notable changes to wt are listed here. The format follows
 
 ## [Unreleased]
 
+### Changed
+
+- When `wt` is not in the `PATH`, `wt doctor` and the `post-checkout` hook say to run
+  `gem install wt-sync`, not to install the gem from the source folder. Run `wt init` again in each
+  repository to update the hook.
+
 ## [0.3.0] - 2026-12-24
 
 ### Added
