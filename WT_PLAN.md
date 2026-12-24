@@ -827,7 +827,7 @@ Fatti controllati il 2026-12-12 per le decisioni sul nome: su RubyGems.org la ge
 | D19 | Dimensione delle issue | Una issue per comando o per componente: da 2 a 4 per fase, circa 20 per la v1. Un lotto raggruppa le issue di una fase o di mezza fase. | — |
 | D20 | Creazione delle issue | Una fase per volta: subito le issue delle fasi 1 e 2; le issue di ogni fase successiva quando la fase precedente è chiusa. | — |
 | D21 | File di Claude di questo progetto | Tracciati in Git finché `wt` non funziona. | — |
-| D22 | Repository su GitHub | `ichelema/wt` privato, creato dopo la conferma del piano. | — |
+| D22 | Repository su GitHub | `ichelema/wt`, creato privato dopo la conferma del piano. L'utente lo ha reso pubblico (confermato il 2026-12-24). | — |
 | D23 | Installazione e `PATH` | `wt` non dipende da mise né da un altro gestore di versioni: chi riceve la gem non deve usarli. L'installazione è quella classica di RubyGems, una per ogni versione di Ruby in cui serve `wt`. Gli hook chiamano `wt` con il solo nome. Alternative scartate: uno script di avvio in `~/.local/bin`; il backend `gem:` di mise; il percorso assoluto dentro gli hook. | 9, 12 |
 
 ### Scelte tecniche confermate dall'utente
