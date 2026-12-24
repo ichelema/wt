@@ -20,10 +20,7 @@ never overwrites a version.
 wt needs Ruby 4.0 or later, Git and Unison. It is tested on Linux.
 
 ```sh
-git clone https://github.com/ichelema/wt.git
-cd wt
-gem build wt-sync.gemspec
-gem install --local wt-sync-*.gem
+gem install wt-sync
 ```
 
 ## Quick start
