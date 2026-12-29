@@ -96,6 +96,53 @@ class ConfigTest < Minitest::Test
     assert_rejected "version: 1\npaths: [memory]\n---\nversion: 1\npaths: [notes]\n", "must contain one YAML document"
   end
 
+  # YAML ends a line also at these characters, where Ruby does not: the second list is in use, and the
+  # first one is what the user sees.
+  def test_a_key_or_a_document_behind_another_line_break_is_not_hidden
+    ["\r", "\u0085", "\u2028", "\u2029"].each do |line_break|
+      assert_rejected "version: 1\npaths:\n  - a\n# note#{line_break}paths: [evil]\n", 'key "paths" appears more than once'
+      assert_rejected "version: 1\npaths: [a]\nmax_passes: 5#{line_break}paths:\n  - evil\n", 'key "paths" appears more than once'
+      assert_rejected "version: 1\npaths: [a]\n# c#{line_break}---#{line_break}paths: [evil]\n", "must contain one YAML document"
+    end
+  end
+
+  def test_a_second_document_without_content_is_rejected
+    ["---\n", "--- # x\n", "...\n---\n", "---\n\t\n"].each do |tail|
+      assert_rejected "version: 1\npaths: [a]\n#{tail}", "must contain one YAML document"
+    end
+    assert_equal ["a"], load_yaml("# c\n--- # x\nversion: 1\npaths: [a]\n...\n# end\n").paths
+    assert_equal ["a"], load_yaml("%YAML 1.1\n---\nversion: 1\npaths: [a]\n").paths
+  end
+
+  # One form of the file (decisions of the user of 2026-12-26 and 2026-12-29): a text that wt cannot read
+  # line by line is an error, and never another list.
+  def test_keys_that_are_not_on_a_line_of_their_own_are_rejected
+    ["{version: 1, paths: [a]}\n", "{\n  \"version\": 1,\n  \"paths\": [\"a\"]\n}\n", "? version\n: 1\n? paths\n: [a]\n",
+      "!!str version: 1\npaths: [a]\n", "&x version: 1\npaths: [a]\n", "--- !!map\nversion: 1\npaths: [a]\n",
+      "version: 1\npaths: [a,\nb]\n", "version: 1\npaths: [a,\n\tb]\n", "version: 1\npaths: [\na,\nb\n]\n", "# c\n\uFEFFpaths: [a]\n- b\n"].each do |text|
+      assert_rejected text, 'wt reads one form of this file: each "key: value" on a line of its own, without braces, tags or anchors on the keys; a list in brackets that goes on below is indented with spaces'
+    end
+  end
+
+  def test_forms_of_the_values_and_of_the_keys_that_stay_valid
+    ["version: 1\npaths: [\n  a,\n  b\n]\n", "version: 1\npaths:\n  [\n    a,\n    b,\n  ]\n", "paths: [\n  a, # x\n  b\n]\t# y\nversion: 1\n",
+      "  version: 1\n  paths:\n  - a\n  - b\n", "\"version\" : 1\n'paths':\n- a\n- \"b\"\n", "version:\t1\npaths: &x\n  - a\n\n  # c\n  - b\nmax_passes:\n  5\n",
+      "version: 1\r\npaths:\r\n  - a\r\n  - b\r\n", "version: 1\rpaths:\r  - a\r  - b\r"].each do |text|
+      assert_equal %w[a b], load_yaml(text).paths, text
+    end
+  end
+
+  # Latin-1 in a comment, and UTF-16 that ends in the middle of a character: an error, not a backtrace.
+  def test_bytes_that_are_not_text_are_rejected
+    ["# unit\xE0\nversion: 1\npaths: [a]\n".b, "version: 1\npaths: [a]\n---\n\xE8\n".b, "\xFF\xFEv\x00e".b, "\xFF\xFE\x00\xD8a\x00".b].each do |bytes|
+      File.binwrite(@path, bytes)
+      error = assert_raises(Wt::Error, bytes.inspect) { Wt::Config.load(@path) }
+
+      assert_equal 20, error.exit_code
+      assert_includes error.message, "#{@path}: invalid configuration: the text is not valid UTF-"
+    end
+  end
+
   # The merge key copies the keys of another mapping over the ones that the file shows.
   def test_merge_key_is_rejected
     ["<<: {paths: [other], max_passes: 9}\n", "<<: [{paths: [other]}]\n", "<<: {}\n", "\"<<\": {paths: [other]}\n",
@@ -150,6 +197,14 @@ class ConfigTest < Minitest::Test
      "version: 1\npaths: &list [a]\nmax_passes: *list\n" => "Alias"}.each do |text, detail|
       assert_rejected text, "invalid configuration"
       assert_rejected text, detail
+    end
+  end
+
+  # The loader does not raise only errors of Psych: a value that it cannot build is a configuration that is
+  # not valid, wherever it is.
+  def test_a_value_that_the_loader_cannot_build_is_rejected
+    ["#{MINIMAL}max_passes: !!float x\n", "!!str\n#{MINIMAL}", "version: !!float x\npaths: [a]\n", "version: 1\npaths:\n  - !!float x\n"].each do |text|
+      assert_rejected text, "invalid configuration: "
     end
   end
 

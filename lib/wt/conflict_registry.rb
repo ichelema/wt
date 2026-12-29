@@ -300,7 +300,8 @@ module Wt
     def close(entry)
       path = File.join(dir, entry.id, METADATA)
       metadata = JSON.parse(File.read(path))
-      metadata.update("status" => "resolved", "resolved" => now)
+      metadata["status"] = "resolved"
+      metadata["resolved"] = now
       write_file(path, metadata)
     end
 
@@ -349,7 +350,9 @@ module Wt
       stat = File.lstat(full)
       state = {"type" => type(stat), "mode" => mode(stat)}
       case state["type"]
-      when "file" then state.update("size" => stat.size, "sha256" => sha_of_file(full))
+      when "file"
+        state["size"] = stat.size
+        state["sha256"] = sha_of_file(full)
       when "symlink" then state["sha256"] = Digest::SHA256.hexdigest(File.readlink(full).b)
       when "directory" then state["sha256"] = fingerprint(Manifest.of(root, [path]))
       end

@@ -60,12 +60,26 @@ class ConfigTextTest < Minitest::Test
 
   def test_a_form_that_wt_cannot_change
     changes = [[:add, "c"], [:remove, "b"]]
-    ["version: 1\npaths: [a, b]\n", "{version: 1, paths: [a]}\n", "version: 1\npaths:\n  -\n    a\n  - b\n", "version: 1\npaths:\n  - >-\n    a\n  - b\n",
+    ["version: 1\npaths: [a, b]\n", "version: 1\npaths: [\n  a,\n  b\n]\n", "version: 1\npaths:\n  -\n    a\n  - b\n", "version: 1\npaths:\n  - >-\n    a\n  - b\n",
       "version: 1\npaths: [a,\n  b]\n", "version: 1\n# x\r# y\npaths:\n- a\n- b\n", "\uFEFFversion: 1\npaths:\n- a\n- b\n".encode("UTF-16LE")].each do |bytes|
       changes.each do |change|
         error = assert_raises(Wt::Error, bytes.inspect) { text(bytes).public_send(*change) }
 
         assert_equal "wt can change the list of paths of config.yml only when each path is on a line of its own: run 'wt config edit'", error.message
+      end
+    end
+  end
+
+  # YAML ends a line also at these characters: below the list they change nothing for wt, above it or in it
+  # the lines of YAML are not the ones that wt would change.
+  def test_an_unusual_line_break_matters_only_up_to_the_last_path
+    ["\r", "\u0085", "\u2028", "\u2029"].each do |line_break|
+      tail = "version: 1#{line_break}auto_merge_text: false\n# x#{line_break}# y\n"
+
+      assert_equal "paths:\n  - a\n  - b\n  - c\n#{tail}".b, text("paths:\n  - a\n  - b\n#{tail}").add("c"), line_break.inspect
+      assert_equal "paths:\n  - a\n#{tail}".b, text("paths:\n  - a\n  - b\n#{tail}").remove("b"), line_break.inspect
+      ["version: 1\n# x#{line_break}# y\npaths:\n- a\n- b\n", "version: 1\npaths:\n- a # x#{line_break}- b\n", "version: 1\npaths:\n- a\n- b # x#{line_break}max_passes: 3\n"].each do |bytes|
+        assert_raises(Wt::Error, bytes.inspect) { text(bytes).add("c") }
       end
     end
   end

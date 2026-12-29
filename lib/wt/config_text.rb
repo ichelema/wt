@@ -50,17 +50,17 @@ module Wt
       raise unknown
     end
 
-    # The nodes of the list. Each one must be on a line of its own, after its dash: Psych and Ruby may
-    # also count the lines in two ways (a carriage return alone), and then the dash is not there.
+    # The items of the list. Each one must be on a line of its own, after its dash, and up to the last one
+    # YAML must count the lines as Ruby does: it ends one also at a carriage return alone.
     def items(lines)
-      root = Psych.parse_stream(lines.join.force_encoding(Encoding::UTF_8)).children.first.root
-      list = root.children.each_slice(2).find { |key, _| key.value == "paths" }.last
-      raise unknown unless list.style == Psych::Nodes::Sequence::BLOCK
-      return list.children if list.children.all? { |item|
-        item.start_line == item.end_line && lines[item.start_line]&.byteslice(0, item.start_column)&.match?(/\A *- +\z/n)
-      }
+      text = lines.join.force_encoding(Encoding::UTF_8)
+      items = ConfigOutline.new(text).items
+      raise unknown unless items.map(&:value) == YAML.safe_load(text)["paths"]
 
-      raise unknown
+      above = lines.first(items.last.start_line + 1).join.force_encoding(Encoding::UTF_8)
+      raise unknown unless above.scan(ConfigOutline::BREAK).size == above.count("\n")
+
+      items
     end
 
     # +path+ as YAML writes it, with quotes when it needs them, on one line.

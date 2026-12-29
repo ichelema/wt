@@ -1,7 +1,5 @@
 # frozen_string_literal: true
 
-require "fileutils"
-
 module Wt
   # The Git hook post-checkout of wt (WT_PLAN.md, section 9): after `git worktree add` it runs
   # `wt attach` in the new worktree, and in every other case it exits at once without starting wt.
@@ -84,7 +82,7 @@ module Wt
         return Result.new(state: target.hooks_path ? :hooks_path : :foreign, file:, action:, line:)
       end
 
-      FileUtils.mkdir_p(File.dirname(file))
+      Portable.mkdir_p(File.dirname(file))
       write(file, HOOK, 0o755)
       Result.new(state: :installed, file:)
     end

@@ -15,7 +15,10 @@ module Wt
     # confirmbigdel found emptied in one replica.
     # +transferred+ is the number of items that the summary says Unison copied, deleted or merged (E61).
     Result = Data.define(:status, :complete, :aborted, :skipped, :failed, :indeterminate, :diagnostic, :emptied, :transferred) do
-      def initialize(emptied: [], transferred: 0, **) = super
+      def initialize(status:, complete:, aborted:, skipped:, failed:, indeterminate:, diagnostic:, emptied: [],
+        transferred: 0)
+        super
+      end
 
       def success? = status == 0 && complete && !indeterminate && skipped.empty? && failed.empty?
 
@@ -57,12 +60,19 @@ module Wt
     # E44). So the template holds PATH alone, and the program comes from the environment, which
     # Unison does not rewrite. No name in it contains a keyword of Unison. The pattern is a POSIX
     # regular expression on bytes, without ".", which a line break in a name would not match (E45).
-    MERGE = ["-merge", "Regex ([^/]*/)*[^/]{1,#{MERGE_NAME_MAX}} -> " \
-                       '"$WT_RUBY" -I "$WT_LIB" "$WT_EXE" merge-helper PATH'].freeze
+    HELPER = if RUBY_ENGINE == "spinel" then '"$WT_EXE" merge-helper PATH'
+    else '"$WT_RUBY" -I "$WT_LIB" "$WT_EXE" merge-helper PATH'
+    end
+    MERGE = ["-merge", "Regex ([^/]*/)*[^/]{1,#{MERGE_NAME_MAX}} -> #{HELPER}"].freeze
 
     # The Ruby, lib/ and exe/wt of this copy of wt: the helper runs the same code. A RUBYOPT or a
-    # RUBYLIB of the user (bundler/setup of another project) would make it fail at start.
+    # RUBYLIB of the user (bundler/setup of another project) would make it fail at start. A binary made
+    # by Spinel runs itself: the link of its process works also when an update replaced the file. When wt was
+    # killed the helper does not start, and Unison leaves both replicas; another program would start in its
+    # place only if it took the same process id meanwhile (risk accepted by the user on 2026-12-29).
     def self.helper_env
+      return {"WT_EXE" => "/proc/#{Process.pid}/exe"} if RUBY_ENGINE == "spinel"
+
       lib = File.expand_path("..", __dir__)
       {"WT_RUBY" => RbConfig.ruby, "WT_LIB" => lib, "WT_EXE" => File.join(File.dirname(lib), "exe", "wt"),
        "RUBYOPT" => nil, "RUBYLIB" => nil}
@@ -141,7 +151,7 @@ module Wt
       if merge
         command.concat(MERGE)
         # The helper finds the files of Unison next to the file in the first root, the hub (E44).
-        env.update(Unison.helper_env, "WT_MERGE_DIR" => merge, "WT_HUB" => hub, "WT_WORKTREE" => worktree)
+        env.merge!(Unison.helper_env, "WT_MERGE_DIR" => merge, "WT_HUB" => hub, "WT_WORKTREE" => worktree)
       end
       # Unison reads the current directory at start, and stops with 3 when it is gone.
       parse(@runner.run(*command, chdir: pair_dir, env:), paths)

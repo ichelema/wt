@@ -15,6 +15,7 @@ class PairsTest < Minitest::Test
   ARCHIVE = /\Aar\h{32}\z/
 
   def setup
+    needs_ruby "it runs the engine in the process of the test"
     @main = create_repo("repo")
     assert_equal 0, wt("init", dir: @main).first
     @tree = add_worktree(@main, File.join(sandbox, "tree"), "--detach")

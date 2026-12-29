@@ -1,6 +1,5 @@
 # frozen_string_literal: true
 
-require "fileutils"
 require "yaml"
 
 module Wt
@@ -13,8 +12,8 @@ module Wt
     Result = Data.define(:state_dir, :created, :paths, :hook, :exclude_file, :removed)
 
     def run
-      # Dir.pwd raises when the current directory was removed: it is read here, where the error is reported.
-      dir = Dir.pwd
+      # Portable.pwd raises when the current directory was removed: it is read here, where the error is reported.
+      dir = Portable.pwd
       repository = Repository.discover(dir)
       Dependencies.unison_version(repository.runner)
       # Everything is checked once before the first write, so a rejected path leaves no state behind,
@@ -69,7 +68,7 @@ module Wt
     # The mode of mkdir and of File.write applies only to what they create: a directory or a
     # temporary file left by an earlier attempt keeps its own, so the mode is set again.
     def private_dir(path)
-      FileUtils.mkdir_p(path)
+      Portable.mkdir_p(path)
       File.chmod(0o700, path)
     end
   end

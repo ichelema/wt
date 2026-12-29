@@ -1,7 +1,5 @@
 # frozen_string_literal: true
 
-require "fileutils"
-
 module Wt
   # Local Git exclusions for the shared paths, in $GIT_COMMON_DIR/info/exclude: one file for every
   # worktree, and no tracked .gitignore is touched. The lines of wt stay in a block between two
@@ -52,7 +50,7 @@ module Wt
       added = missing(file, paths)
       return added if added.empty?
 
-      FileUtils.mkdir_p(File.dirname(file))
+      Portable.mkdir_p(File.dirname(file))
       current = File.exist?(file) ? File.read(file) : ""
       separator = (current.empty? || current.end_with?("\n")) ? "" : "\n"
       File.write(file, "#{separator}#{added.join("\n")}\n", mode: "a")

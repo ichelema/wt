@@ -717,6 +717,7 @@ class RemoveTest < Minitest::Test
   RUBY
 
   def test_a_file_changed_after_the_synchronization_blocks_the_removal_with_11
+    needs_ruby "it loads Ruby code into wt"
     id = attached
     {"before" => "the worktree and the hub still differ", "between" => "a replica changed while wt compared it with the hub"}
       .each do |mode, message|

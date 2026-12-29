@@ -60,6 +60,26 @@ class UnisonTest < Minitest::Test
     assert_equal [[], []], [result.skipped, result.failed]
   end
 
+  # A runner whose Unison finds no program for the merge helper, as when wt was killed and its process is gone:
+  # a binary is its own helper, through /proc/<pid>/exe.
+  class NoHelper < Wt::Runner
+    def run(*command, env: {}, **) = super(*command, env: env.merge("WT_RUBY" => "/proc/0/exe"), **)
+  end
+
+  def test_a_merge_helper_that_does_not_start_leaves_both_replicas
+    write_file(@hub, "memory/a.md", "1\n2\n3\n4\n5\n")
+    sync
+    write_file(@hub, "memory/a.md", "hub\n2\n3\n4\n5\n")
+    write_file(@tree, "memory/a.md", "1\n2\n3\n4\ntree\n")
+
+    result = Wt::Unison.new(runner: NoHelper.new).sync(pair_dir: @pair, roots: [@hub, @tree], paths: ["memory"], merge: @pair)
+
+    refute_predicate result, :success?
+    assert_equal ["memory/a.md"], result.failed.map(&:first)
+    assert_equal ["hub\n2\n3\n4\n5\n", "1\n2\n3\n4\ntree\n"], [@hub, @tree].map { File.read(File.join(it, "memory/a.md")) }
+    assert_equal ["a.md"], Dir.children(File.join(@hub, "memory"))
+  end
+
   # E24: the same change on both sides is "Nothing to do" with another sentence.
   def test_identical_changes_on_both_sides_are_a_success
     write_file(@hub, "memory/a.md", "a\n")

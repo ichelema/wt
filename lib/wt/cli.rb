@@ -277,7 +277,7 @@ module Wt
       when :present then return ["The post-checkout hook runs wt: #{hook.file}"]
       end
       why = (hook.state == :hooks_path) ? "core.hooksPath is set: wt did not write a hook." : "#{hook.file} is not the hook of wt: wt left it as it is."
-      ["#{why} To attach new worktrees, #{hook.action}", *("  #{hook.line}" if hook.line)]
+      ["#{why} To attach new worktrees, #{hook.action}", ("  #{hook.line}" if hook.line)].compact
     end
 
     def run_doctor(args, options)

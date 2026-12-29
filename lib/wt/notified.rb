@@ -1,6 +1,5 @@
 # frozen_string_literal: true
 
-require "fileutils"
 require "json"
 
 module Wt
@@ -51,7 +50,7 @@ module Wt
     # Replaces the registry with +marks+. The rename makes the file appear whole or not at all.
     def write(marks)
       data = {"version" => VERSION, "notified" => marks.map { {"session" => it.session, "key" => it.key, "time" => it.time} }}
-      FileUtils.mkdir_p(File.dirname(path))
+      Portable.mkdir_p(File.dirname(path))
       temporary = "#{path}.tmp"
       File.open(temporary, File::WRONLY | File::CREAT | File::TRUNC, 0o600) do |file|
         file.write("#{JSON.pretty_generate(data)}\n")

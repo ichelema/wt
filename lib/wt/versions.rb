@@ -109,7 +109,7 @@ module Wt
     # simulation, which keeps its copies there, runs at the same time.
     def temporary
       parent = Pairs.new(@repository).copies_dir
-      FileUtils.mkdir_p(parent, mode: 0o700)
+      Portable.mkdir_p(parent, mode: 0o700)
       File.join(parent, "history-#{SecureRandom.hex(8)}")
     end
 

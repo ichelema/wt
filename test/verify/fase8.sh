@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Verify of the phase 8 batches on the installed gem. ICH-808: a file that changes while wt sync merges
-# or copies it (groups A to I).
+# or copies it (groups A to I). ICH-842 and ICH-843: the one form of config.yml, signals to wt alone, private
+# directories and YAML that a loader cannot build (groups J to M), also with the binary of Spinel as $V/bin/wt.
 # Usage: fase8.sh <temporary dir with bin/ and gh/> <dir of the ruby binary>
 # One line per proof; the full capture only on a mismatch. See section 11 of .claude/skills/verify/SKILL.md.
 V=$1
@@ -178,6 +179,88 @@ WTX=(GIT_DIR="$O/.git" GIT_WORK_TREE="$O"); check "nome non UTF-8, GIT_DIR eredi
 text 1=hub 5=worktree 9=agent > "$F/want"; expect "tutte le modifiche" sh -c "cmp '$F/want' '$O/$NU' && cmp '$F/want' '$F/outer ñ/inner/$NU'"
 run "sync da una directory corrente cancellata: 20" 20 "wt: " "$V/cwd" sh -c 'mkdir gone8 && cd gone8 && rmdir ../gone8 && exec wt sync'
 calm
+
+section "J. config.yml: una sola forma, e mai una lista diversa (ICH-842)"
+Q="$F/q è"; git init -q -b master "$Q"; git -C "$Q" -c user.name=v -c user.email=v@e commit -q --allow-empty -m init
+mkdir -p "$Q/memory"; text > "$Q/memory/a.md"; check "init" 0 "Initialized wt" "$Q" init
+nohook "$Q" --detach "$F/qw"; check "sync --all" 0 "[REGISTERED]" "$Q" sync --all
+C="$Q/.git/unison/config.yml"; GOOD=$(cat "$C"); LIST=$'version: 1\npaths:\n  - memory\n'; BRACES='{version: 1, paths: [memory]}'
+FORM='wt reads one form of this file: each "key: value" on a line of its own, without braces, tags or anchors on the keys'
+printf '%s\n' "$BRACES" > "$C"
+for c in "config validate" "config show" tracked status "sync --all" "track notes" "untrack memory" init doctor; do check "graffe: wt $c dà 20" 20 "$FORM" "$Q" $c; done
+expect "graffe: il file resta com'era" test "$(cat "$C")" = "$BRACES"
+printf '{"tool_name":"Bash","tool_input":{"command":"git worktree remove %s"},"cwd":"%s"}' "$F/qw" "$Q" > "$F/hook.json"
+run "graffe: l'hook blocca git worktree remove" 2 "$FORM" "$Q" sh -c "wt hook pre-tool-use < '$F/hook.json'"
+printf '#!/bin/sh\nprintf "%%s\\n" "%s" > "$1"\n' "$BRACES" > "$F/braces"; chmod +x "$F/braces"; printf '%s\n' "$GOOD" > "$C"
+WTX=(GIT_EDITOR="$F/braces"); check "config edit rifiuta le graffe" 20 "$FORM" "$Q" config edit; WTX=()
+expect "config edit: il file resta valido" test "$(cat "$C")" = "$GOOD"
+for sep in '\342\200\250' '\342\200\251' '\302\205' '\r'; do
+  printf "%s# nota${sep}paths: [evil]\n" "$LIST" > "$C"; check "seconda lista dopo $sep: 20" 20 'key "paths" appears more than once' "$Q" sync --all
+done
+printf '%s---\n' "$LIST" > "$C"; check "secondo documento vuoto: 20" 20 "must contain one YAML document" "$Q" tracked
+printf '# unit\340\n%s' "$LIST" > "$C"; check "commento Latin-1: 20 senza backtrace" 20 "the text is not valid UTF-8" "$Q" status
+printf '\377\376v\000\000\330a\000' > "$C"; check "UTF-16 rotto: 20 senza backtrace" 20 "invalid configuration" "$Q" status
+printf '' > "$C"; check "file vuoto: 20" 20 "must be a YAML mapping" "$Q" status
+printf 'version: 1\npaths: [\n  memory, # x\n  docs\n]\n' > "$C"; check "lista fra parentesi su più righe" 0 "docs" "$Q" tracked
+check "track non sa cambiarla e lo dice" 20 "run 'wt config edit'" "$Q" track notes
+printf '\357\273\277version: 1\r\npaths:\r\n- memory # x\r\n' > "$C"; check "BOM e fine riga di Windows: track" 0 "Added notes" "$Q" track notes
+printf '\357\273\277version: 1\r\npaths:\r\n- memory # x\r\n- notes\r\n' > "$F/want"; expect "track cambia una riga sola" same "$F/want" "$C"
+check "untrack la toglie" 0 "Removed" "$Q" untrack notes; printf '%s\n' "$GOOD" > "$C"
+
+section "K. Un segnale al solo wt mentre Unison lavora (ICH-843)"
+mkdir -p "$F/slow"; cat > "$F/slow/unison" <<EOF
+#!/bin/sh
+touch "\$MARK.ready"; sleep 0.5; /usr/bin/unison "\$@"; code=\$?; touch "\$MARK.ended"; exit \$code
+EOF
+chmod +x "$F/slow/unison"
+# signalled <label> <exit> <"" or nohup> <signal>...: wt starts with INT and QUIT as in a terminal.
+signalled() {
+  local label=$1 want=$2 how=$3 mark="$F/slow/$RANDOM$RANDOM" s code pid; shift 3
+  echo "$label $RANDOM" > "$Q/memory/s.md"
+  python3 -I -c 'import os, resource, signal, sys
+resource.setrlimit(resource.RLIMIT_CORE, (0, 0))
+for s in (signal.SIGINT, signal.SIGQUIT): signal.signal(s, signal.SIG_DFL)
+if sys.argv[1]: signal.signal(signal.SIGHUP, signal.SIG_IGN)
+os.chdir(sys.argv[2]); os.execvp(sys.argv[3], sys.argv[3:])' "$how" "$Q" env -i MARK="$mark" HOME="$F/home" PATH="$F/slow:$DEF" \
+    GEM_HOME="$V/gh" GEM_PATH="$V/gh" wt sync --all >"$V/out" 2>"$V/err" &
+  pid=$!
+  for _ in $(seq 1 500); do [ -e "$mark.ready" ] && break; sleep 0.02; done
+  for s in "$@"; do kill -"$s" $pid; sleep 0.1; done
+  wait $pid; code=$?
+  expect "$label: esce con $want" test "$code" = "$want"
+  expect "$label: Unison è arrivato alla fine e ha copiato il file" sh -c "test -e '$mark.ended' && cmp '$Q/memory/s.md' '$F/qw/memory/s.md'"
+  expect "$label: nessun backtrace" sh -c "! grep -q '\.rb' '$V/err'"
+  check "$label: la coppia è pronta" 0 "[OK]" "$Q" sync --all
+}
+exec 3>&2 2>/dev/null   # bash reports every job that a signal ended
+signalled INT 130 "" INT; signalled "INT INT" 130 "" INT INT; signalled TERM 143 "" TERM; signalled HUP 129 "" HUP
+signalled QUIT 131 "" QUIT; signalled "HUP INT" 129 "" HUP INT; signalled "nohup e HUP" 0 nohup HUP HUP
+exec 2>&3 3>&-
+
+section "L. Le cartelle di wt restano private con ogni umask (ICH-842)"
+U="$F/umask"; git init -q -b master "$U"; git -C "$U" -c user.name=v -c user.email=v@e commit -q --allow-empty -m init
+mkdir -p "$U/memory/sub/deep"; text > "$U/memory/sub/deep/a.md"
+run "init con umask 000" 0 "Initialized wt" "$U" sh -c 'umask 000; exec wt init'
+nohook "$U" --detach "$F/uw"; run "sync --all con umask 000" 0 "[REGISTERED]" "$U" sh -c 'umask 000; exec wt sync --all'
+echo x > "$F/uw/memory/.unison.merge1-x"; run "avanzo spostato con umask 000" 0 "[LEFTOVER]" "$U" sh -c 'umask 000; exec wt sync --all'
+for d in "" /pairs /state /conflicts /state/merge-leftovers; do expect "0700: .git/unison$d" test "$(stat -c %a "$U/.git/unison$d")" = 700; done
+
+section "M. YAML che un lettore non sa costruire (ICH-842)"
+mkdir -p "$Q/memory/y"; i=0
+for special in 'id: 99999999999999999999999999' 'x: !ruby/object:Object {}' 'x: !!set {a, b}' 'x: !!omap [a: 1]' 'x: *unknown' 'day: 2026-12-15'; do
+  i=$((i + 1)); f="memory/y/$i.yml"; printf '%s\na: 1\n\n\nb: 2\n' "$special" > "$Q/$f"; ( cd "$Q" && wtenv wt sync --all ) >/dev/null 2>&1
+  printf '%s\na: hub\n\n\nb: 2\n' "$special" > "$Q/$f"; printf '%s\na: 1\n\n\nb: tree\n' "$special" > "$F/qw/$f"
+  check "si unisce: $special" 0 "[OK]" "$F/qw" sync; printf '%s\na: hub\n\n\nb: tree\n' "$special" > "$F/want"
+  expect "le due modifiche nei due lati" sh -c "cmp '$F/want' '$Q/$f' && cmp '$F/want' '$F/qw/$f'"
+done
+f=memory/y/z.yml; printf 'a:\n\n\nb: 2\n' > "$Q/$f"; ( cd "$Q" && wtenv wt sync --all ) >/dev/null 2>&1
+printf 'a: 1\n\n\nb: 2\n' > "$Q/$f"; printf 'a:\n\n  x: 1\n\nb: 2\n' > "$F/qw/$f"
+check "un merge che rompe la sintassi resta un conflitto" 10 "invalid YAML after merge" "$F/qw" sync
+printf 'a: [\n' > "$F/bad.yml"; printf 'a: !!set {x}\nb: 2\n' > "$F/good.yml"
+check "resolve --manual" 0 "" "$F/qw" resolve $f --manual
+check "resolve --apply rifiuta un YAML rotto" 20 "is not valid YAML" "$F/qw" resolve $f --apply "$F/bad.yml"
+check "resolve --apply accetta un !!set" 0 "[RESOLVED]" "$F/qw" resolve $f --apply "$F/good.yml"
+expect "la versione unita è nei due lati" sh -c "cmp '$F/good.yml' '$Q/$f' && cmp '$F/good.yml' '$F/qw/$f'"
 
 section "Z. HOME e ~/.unison"
 expect "la HOME di prova resta vuota" test -z "$(ls -A "$F/home")"

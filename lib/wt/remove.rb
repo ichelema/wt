@@ -33,7 +33,7 @@ module Wt
     def self.scan(repository, linked)
       outer = linked.path
       top = outer.b
-      walk(outer, top, top, File.join(repository.git_common_dir.b, "worktrees".b))
+      walk(outer, top, top, File.join(repository.git_common_dir.b, "worktrees".b).b)
     end
 
     # Walks +dir+ as bytes, without following symbolic links except for a .git entry, and never
@@ -89,7 +89,7 @@ module Wt
       target = text.delete_prefix("gitdir: ")
       # No path holds a NUL, and Ruby refuses one in a file name: the target is shown escaped, as a
       # path that does not exist (finding 3 of the review of PR #16).
-      shown = target.gsub("\0") { "\\0" }
+      shown = target.split("\0", -1).join("\\0")
       resolved = File.expand_path(shown.start_with?("/") ? shown : File.join(dir, shown)).b
       real = begin
         raise Errno::ENOENT if target.include?("\0")

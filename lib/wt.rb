@@ -2,9 +2,11 @@
 
 require_relative "wt/version"
 require_relative "wt/errors"
+require_relative "wt/portable"
 require_relative "wt/output"
 require_relative "wt/runner"
 require_relative "wt/repository"
+require_relative "wt/config_outline"
 require_relative "wt/config"
 require_relative "wt/allowlist"
 require_relative "wt/lock"

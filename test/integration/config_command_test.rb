@@ -68,6 +68,63 @@ class ConfigCommandTest < Minitest::Test
     assert_equal before, frozen
   end
 
+  # ConfigOutline reads the file line by line beside the YAML loader: both must see the same list, in the
+  # gem and in a binary, whose loader is another program (ICH-842).
+  def test_every_command_reads_one_list_or_refuses_the_file
+    list = "version: 1\npaths:\n  - memory\n"
+    form = "wt reads one form of this file: each \"key: value\" on a line of its own, without braces, tags or anchors on the keys"
+    twice = "key \"paths\" appears more than once"
+    documents = "must contain one YAML document"
+    {
+      "#{list}# x\u2028paths: [evil]\n" => twice, "#{list}# x\u2029paths: [evil]\n" => twice, "#{list}# x\u0085paths: [evil]\n" => twice,
+      "#{list}\"p\\x61ths\": [evil]\n" => twice, "#{list}<<: {paths: [evil]}\n" => "the merge key '<<' is not allowed",
+      "#{list}---\n" => documents, "#{list}# x\u2028---\u2028paths: [evil]\n" => documents, "#{list}...\n---\n#{list}" => documents,
+      "{version: 1, paths: [memory]}\n" => form, "{\n  \"version\": 1,\n  \"paths\": [\"memory\"]\n}\n" => form, "? version\n: 1\n? paths\n: [memory]\n" => form,
+      "# unit\xE0\n#{list}".b => "invalid configuration: the text is not valid UTF-8", "\xFF\xFEv\x00\x00\xD8a\x00".b => "invalid configuration: ",
+      "- memory\n" => "must be a YAML mapping"
+    }.each do |text, problem|
+      File.binwrite(@config, text)
+      [*READERS, %w[status], %w[sync]].each do |command|
+        code, out, err = wt(*command, dir: @main)
+
+        assert_equal [20, ""], [code, out], [command, text].inspect
+        assert_equal "wt: #{@config}: #{problem}", err.b[0, "wt: #{@config}: #{problem}".bytesize].force_encoding(Encoding::UTF_8), text.inspect
+        refute_match BACKTRACE, err.b
+      end
+    end
+    ["version: 1\npaths: [\n  memory\n]\n", "\uFEFF#{list}", list.gsub("\n", "\r\n"), list.tr("\n", "\r"), "%YAML 1.1\n---\n#{list}...\n# end\n"].each do |text|
+      File.binwrite(@config, text)
+
+      assert_equal [0, "memory\n", ""], wt("tracked", dir: @main), text.inspect
+    end
+  end
+
+  # What the loader of a binary cannot build and the one of Ruby can, or refuses in another way: an exit code
+  # of wt, never the error of the loader. A number over 64 bits is a valid timeout for the gem alone.
+  def test_a_value_that_a_loader_cannot_build
+    configure("version: 1\npaths: [memory]\nlock_timeout_seconds: 99999999999999999999\n")
+    number = wt("tracked", dir: @main)
+    loading = %w[tracked status doctor]
+    ["version: 1\npaths: !!omap [a: 1]\n", "version: 1\npaths: !!set {a}\n", "version: 1\npaths: [a]\nmax_passes: !!float x\n",
+      "!!str\nversion: 1\npaths: [a]\n", "version: 1\npaths:\n  - |\n    - 99999999999999999999\n"].each do |text|
+      configure(text)
+      loading.each do |command|
+        code, out, err = wt(command, dir: @main)
+
+        assert_equal 20, code, [command, text].inspect
+        assert_includes "#{out}#{err}", "#{@config}: ", text
+        refute_match(/\.rb:\d+:in [`']<|\((?:\w+::)*\w+Error\)$/, err, text)
+      end
+    end
+
+    if Native::BINARY
+      assert_equal [20, ""], number.first(2)
+      assert_match(/\Awt: #{Regexp.escape(@config)}: invalid configuration: /, number.last)
+    else
+      assert_equal [0, "memory\n", ""], number
+    end
+  end
+
   def test_a_file_that_is_not_valid_stops_the_commands_that_read_it
     {
       "paths: [\n" => "invalid configuration: ",

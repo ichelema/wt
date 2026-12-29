@@ -24,6 +24,17 @@ auto_merge_text: true
 | `lock_timeout_seconds` | How long wt waits for another wt to finish. |
 | `auto_merge_text` | Merge text changed on both sides. With `false` it is a conflict. |
 
+Write each `key: value` on a line of its own. wt refuses any other form of the file: braces around the
+keys, `? key`, a tag or an anchor on a key, a repeated key and a second YAML document. Indent with
+spaces the lines of a list in brackets that goes on below:
+
+```yaml
+paths: [
+  CLAUDE.md,
+  memory
+]
+```
+
 ## Shared paths
 
 ```sh

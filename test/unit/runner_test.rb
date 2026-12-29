@@ -135,7 +135,8 @@ class RunnerTest < Minitest::Test
 
   # Only wt receives these signals, as from the timeout of a hook: the program goes on, and wt
   # waits for it, then raises the first signal once, without the backtrace of the reading threads.
-  {%w[INT INT] => "Interrupt 2", %w[TERM] => "SignalException 15", %w[HUP INT] => "SignalException 1"}.each do |signals, raised|
+  {%w[INT INT] => "Interrupt 2", %w[TERM] => "SignalException 15", %w[HUP INT] => "SignalException 1", %w[QUIT] => "SignalException 3",
+   %w[USR1 USR2] => "SignalException 10", %w[ALRM] => "SignalException 14"}.each do |signals, raised|
     define_method(:"test_#{signals.join("_").downcase}_wait_for_the_program_and_raise_once") do
       Dir.mktmpdir("wt-runner") do |dir|
         ready, done, err = %w[ready done err].map { File.join(dir, it) }
@@ -151,5 +152,50 @@ class RunnerTest < Minitest::Test
         assert_equal ["#{raised} ended=true\n", ""], [File.read(File.join(dir, "out")), File.read(err)]
       end
     end
+  end
+
+  # A runner that sends itself +signal+ as soon as it calls trap for +name+: with a block when it takes
+  # the signals, without one when it gives them back.
+  def runner_signalled(signal, at:, taking:)
+    Class.new(Wt::Runner) do
+      define_singleton_method(:trap) do |name, *handler, &block|
+        super(name, *handler, &block).tap { Process.kill(signal, Process.pid) if name == at && taking == !block.nil? }
+      end
+    end
+  end
+
+  def with_handler(name, handler)
+    previous = trap(name, handler)
+    yield
+  ensure
+    trap(name, previous)
+  end
+
+  # nohup starts wt with HUP ignored: also the one that comes before wt knows it is ignored.
+  def test_an_ignored_signal_stays_ignored
+    with_handler("HUP", "IGNORE") do
+      runner = runner_signalled("HUP", at: "HUP", taking: true)
+      inside = runner.holding_signals do
+        Process.kill("HUP", Process.pid)
+        # The programs that wt runs ignore it too.
+        @runner.run("sh", "-c", "kill -HUP $$; echo alive").stdout
+      end
+
+      assert_equal ["alive\n", "IGNORE"], [inside, trap("HUP", "IGNORE")]
+    end
+  end
+
+  # A Ctrl-C at any point of the end of the block: the caller that rescues it finds every handler back,
+  # and the next block holds the signals again.
+  def test_a_signal_while_the_handlers_go_back_leaves_none_behind
+    names = Wt::Runner::SIGNALS
+    before = names.to_h { |name| [name, trap(name, "DEFAULT")] }
+    names.each do |at|
+      assert_raises(Interrupt, at) { runner_signalled("INT", at:, taking: false).holding_signals { nil } }
+      assert_equal ["DEFAULT"] * names.size, names.map { trap(it, "DEFAULT") }, at
+      refute Thread.current[:wt_holding_signals], at
+    end
+  ensure
+    before&.each { |name, handler| trap(name, handler) }
   end
 end

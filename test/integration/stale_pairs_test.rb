@@ -720,6 +720,7 @@ class StalePairsTest < Minitest::Test
   end
 
   def test_an_interruption_between_the_directory_and_the_registry_leaves_an_entry_that_the_next_sync_deletes
+    needs_ruby "it interrupts the engine in the process of the test"
     kept, gone = trees("kept", "gone")
     synchronized
     id = remove_with_git(gone)

@@ -79,10 +79,15 @@ module Wt
     # turn shows them, so every stop shows one more entry and the stops end.
     def shown(untold)
       size = 0
-      untold.take_while.with_index do |item, index|
+      # Not take_while.with_index: in a binary made by Spinel it returns nil here.
+      kept = []
+      untold.each do |item|
         size += item.lines.sum { ClaudeHook.cut(it).bytesize + 1 }
-        index.zero? || size <= ClaudeHook::REPORT_LIMIT
+        break unless kept.empty? || size <= ClaudeHook::REPORT_LIMIT
+
+        kept << item
       end
+      kept
     end
 
     def attach_lines(report, entry) = SyncReport.unregistered_lines(report.with(unregistered: [entry]))

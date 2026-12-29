@@ -22,8 +22,8 @@ module Wt
     end
 
     def run
-      # Dir.pwd raises when the current directory was removed.
-      repository = Repository.discover(Dir.pwd)
+      # Portable.pwd raises when the current directory was removed.
+      repository = Repository.discover(Portable.pwd)
       raise Error, Sync::NOT_INITIALIZED unless File.file?(repository.config_path)
 
       if @file
