@@ -107,7 +107,8 @@ module Wt
       raise Error, "#{path}: key #{repeated.map(&:inspect).join(", ")} appears more than once" unless repeated.empty?
       return if outline.known? && keys == data.keys
 
-      raise Error, "#{path}: wt reads one form of this file: each \"key: value\" on a line of its own, without braces around them"
+      raise Error, "#{path}: wt reads one form of this file: each \"key: value\" on a line of its own, without braces, tags " \
+                   "or anchors on the keys; a list in brackets that goes on below is indented with spaces"
     end
 
     # The items of a list of paths that are not valid, all of them.

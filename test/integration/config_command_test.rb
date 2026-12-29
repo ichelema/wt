@@ -72,7 +72,7 @@ class ConfigCommandTest < Minitest::Test
   # gem and in a binary, whose loader is another program (ICH-842).
   def test_every_command_reads_one_list_or_refuses_the_file
     list = "version: 1\npaths:\n  - memory\n"
-    form = "wt reads one form of this file: each \"key: value\" on a line of its own, without braces around them"
+    form = "wt reads one form of this file: each \"key: value\" on a line of its own, without braces, tags or anchors on the keys"
     twice = "key \"paths\" appears more than once"
     documents = "must contain one YAML document"
     {

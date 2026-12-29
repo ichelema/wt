@@ -119,8 +119,8 @@ class ConfigTest < Minitest::Test
   def test_keys_that_are_not_on_a_line_of_their_own_are_rejected
     ["{version: 1, paths: [a]}\n", "{\n  \"version\": 1,\n  \"paths\": [\"a\"]\n}\n", "? version\n: 1\n? paths\n: [a]\n",
       "!!str version: 1\npaths: [a]\n", "&x version: 1\npaths: [a]\n", "--- !!map\nversion: 1\npaths: [a]\n",
-      "version: 1\npaths: [a,\nb]\n", "# c\n\uFEFFpaths: [a]\n- b\n"].each do |text|
-      assert_rejected text, 'wt reads one form of this file: each "key: value" on a line of its own, without braces around them'
+      "version: 1\npaths: [a,\nb]\n", "version: 1\npaths: [a,\n\tb]\n", "version: 1\npaths: [\na,\nb\n]\n", "# c\n\uFEFFpaths: [a]\n- b\n"].each do |text|
+      assert_rejected text, 'wt reads one form of this file: each "key: value" on a line of its own, without braces, tags or anchors on the keys; a list in brackets that goes on below is indented with spaces'
     end
   end
 

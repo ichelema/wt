@@ -185,7 +185,7 @@ Q="$F/q è"; git init -q -b master "$Q"; git -C "$Q" -c user.name=v -c user.emai
 mkdir -p "$Q/memory"; text > "$Q/memory/a.md"; check "init" 0 "Initialized wt" "$Q" init
 nohook "$Q" --detach "$F/qw"; check "sync --all" 0 "[REGISTERED]" "$Q" sync --all
 C="$Q/.git/unison/config.yml"; GOOD=$(cat "$C"); LIST=$'version: 1\npaths:\n  - memory\n'; BRACES='{version: 1, paths: [memory]}'
-FORM='wt reads one form of this file: each "key: value" on a line of its own, without braces around them'
+FORM='wt reads one form of this file: each "key: value" on a line of its own, without braces, tags or anchors on the keys'
 printf '%s\n' "$BRACES" > "$C"
 for c in "config validate" "config show" tracked status "sync --all" "track notes" "untrack memory" init doctor; do check "graffe: wt $c dà 20" 20 "$FORM" "$Q" $c; done
 expect "graffe: il file resta com'era" test "$(cat "$C")" = "$BRACES"

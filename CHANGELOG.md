@@ -8,8 +8,14 @@ All notable changes to wt are listed here. The format follows
 
 ### Changed
 
-- `config.yml` has one form: each `key: value` on a line of its own. A file with braces around the keys,
-  such as `{version: 1, paths: [memory]}`, is now an error with exit code 20 (ICH-842).
+- `config.yml` has one form: each `key: value` on a line of its own. These files are now an error with exit
+  code 20: braces around the keys, such as `{version: 1, paths: [memory]}` or JSON; `? key`; a tag or an
+  anchor on a key; a list in brackets whose lines below are not indented with spaces (ICH-842).
+
+### Fixed
+
+- A value of `config.yml` that YAML cannot build, such as `max_passes: !!float x`, is an error with exit code
+  20 and no longer a Ruby backtrace (ICH-842).
 
 ## [0.3.1] - 2026-12-24
 
