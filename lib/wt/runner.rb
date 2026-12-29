@@ -28,7 +28,7 @@ module Wt
     # The signals that end a program and that a program can hold back. INT comes first: see holding_signals.
     SIGNALS = %w[INT TERM HUP QUIT USR1 USR2 ALRM].freeze
     # What trap returns for a signal that is ignored, as HUP under nohup.
-    IGNORED = ["IGNORE", "SIG_IGN", nil].freeze
+    IGNORED = ["IGNORE", nil].freeze
 
     # Runs the block with SIGNALS held back, then raises the first one that came, once: a second Ctrl-C
     # would come out later, with a backtrace. Inside another call the outer one raises. A signal that was

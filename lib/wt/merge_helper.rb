@@ -1,6 +1,6 @@
 # frozen_string_literal: true
 
-require "date"
+require "date" # the YAML loader of Spinel builds a date only with it
 require "digest"
 require "fileutils"
 require "json"

@@ -79,7 +79,7 @@ module Wt
       return unless stat.file?
 
       line = begin
-        File.open(entry, "rb") { it.gets }
+        File.open(entry, "rb", &:gets)
       rescue SystemCallError => e
         return unreadable_finding(outer, entry, e)
       end
