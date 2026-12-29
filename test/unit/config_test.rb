@@ -127,7 +127,7 @@ class ConfigTest < Minitest::Test
   def test_forms_of_the_values_and_of_the_keys_that_stay_valid
     ["version: 1\npaths: [\n  a,\n  b\n]\n", "version: 1\npaths:\n  [\n    a,\n    b,\n  ]\n", "paths: [\n  a, # x\n  b\n]\t# y\nversion: 1\n",
       "  version: 1\n  paths:\n  - a\n  - b\n", "\"version\" : 1\n'paths':\n- a\n- \"b\"\n", "version:\t1\npaths: &x\n  - a\n\n  # c\n  - b\nmax_passes:\n  5\n",
-      "version: 1\r\npaths:\r\n  - a\r\n  - b\r\n"].each do |text|
+      "version: 1\r\npaths:\r\n  - a\r\n  - b\r\n", "version: 1\rpaths:\r  - a\r  - b\r"].each do |text|
       assert_equal %w[a b], load_yaml(text).paths, text
     end
   end

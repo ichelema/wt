@@ -67,7 +67,9 @@ module Wt
 
     # The Ruby, lib/ and exe/wt of this copy of wt: the helper runs the same code. A RUBYOPT or a
     # RUBYLIB of the user (bundler/setup of another project) would make it fail at start. A binary made
-    # by Spinel runs itself: the link of its process works also when an update replaced the file.
+    # by Spinel runs itself: the link of its process works also when an update replaced the file. When wt was
+    # killed the helper does not start, and Unison leaves both replicas; another program would start in its
+    # place only if it took the same process id meanwhile (risk accepted by the user on 2026-12-29).
     def self.helper_env
       return {"WT_EXE" => "/proc/#{Process.pid}/exe"} if RUBY_ENGINE == "spinel"
 

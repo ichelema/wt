@@ -92,7 +92,7 @@ class ConfigCommandTest < Minitest::Test
         refute_match BACKTRACE, err.b
       end
     end
-    ["version: 1\npaths: [\n  memory\n]\n", "\uFEFF#{list}", list.gsub("\n", "\r\n"), "%YAML 1.1\n---\n#{list}...\n# end\n"].each do |text|
+    ["version: 1\npaths: [\n  memory\n]\n", "\uFEFF#{list}", list.gsub("\n", "\r\n"), list.tr("\n", "\r"), "%YAML 1.1\n---\n#{list}...\n# end\n"].each do |text|
       File.binwrite(@config, text)
 
       assert_equal [0, "memory\n", ""], wt("tracked", dir: @main), text.inspect
