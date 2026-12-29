@@ -12,7 +12,7 @@ module Wt
     Result = Data.define(:state_dir, :created, :paths, :hook, :exclude_file, :removed)
 
     def run
-      # Dir.pwd raises when the current directory was removed: it is read here, where the error is reported.
+      # Portable.pwd raises when the current directory was removed: it is read here, where the error is reported.
       dir = Portable.pwd
       repository = Repository.discover(dir)
       Dependencies.unison_version(repository.runner)

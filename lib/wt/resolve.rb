@@ -72,7 +72,7 @@ module Wt
     def run
       return Sync.locked { |repository, config| locked(repository, config) } if @action
 
-      # Dir.pwd raises when the current directory was removed. The plain form only reads, without the lock.
+      # Portable.pwd raises when the current directory was removed. The plain form only reads, without the lock.
       setup(Repository.discover(Portable.pwd))
       raise Error, Sync::NOT_INITIALIZED unless File.file?(@repository.config_path)
 

@@ -77,7 +77,7 @@ module Wt
     # NEW in the hub (decision of the user of 2026-12-15). Every command under the lock does. +dir+
     # names the repository; without it, the current directory (a hook of Claude Code passes its own).
     def self.locked(dir = nil)
-      # Dir.pwd raises when the current directory was removed: it is read here, where the error is reported.
+      # Portable.pwd raises when the current directory was removed: it is read here, where the error is reported.
       dir ||= Portable.pwd
       repository = Repository.discover(dir)
       config = load_config(repository)
@@ -216,7 +216,7 @@ module Wt
     end
 
     # The main worktree has no pair: `wt attach` there takes no lock and writes nothing, also where
-    # wt init never ran. Dir.pwd raises when the current directory was removed.
+    # wt init never ran. Portable.pwd raises when the current directory was removed.
     def attach_to_main?
       @repository = Repository.discover(Portable.pwd)
       target = @worktree || @repository.toplevel
