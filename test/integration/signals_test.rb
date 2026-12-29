@@ -22,18 +22,14 @@ class SignalsTest < Minitest::Test
   # A PATH whose unison says when it starts, waits, runs the real one and says when it ends.
   def slow_unison
     @ready, @ended = %w[ready ended].map { File.join(sandbox, it) }
-    bin = File.join(sandbox, "bin")
-    Dir.mkdir(bin)
-    File.write(File.join(bin, "unison"), <<~SH, perm: 0o755)
-      #!/bin/sh
+    path_with("unison", <<~SH)
       touch '#{@ready}'
       sleep 0.6
-      '#{find_program("unison")}' "$@"
+      "$REAL" "$@"
       code=$?
       touch '#{@ended}'
       exit $code
     SH
-    "#{bin}:#{clean_env.fetch("PATH")}"
   end
 
   # Runs `wt sync` after the shell line +before+ and sends it +signals+ while Unison runs. Returns the
