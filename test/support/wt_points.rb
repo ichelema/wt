@@ -7,7 +7,7 @@
 # WT_TEST_POINTS is a JSON list (WtCommand#wt_at writes it). Each item names a point in "at", alone or
 # with its detail ("resolve.replace worktree"), and what happens there, in the process of wt:
 #   "write": [file, text]   "remove": [path, ...]   "register": true (pairs.marker alone)
-#   "kill": signal   "interrupt": true   "raise": message of a Wt::Error   "full": path, for an ENOSPC
+#   "kill": signal   "raise": message of a Wt::Error   "full": path, for an ENOSPC
 # It happens every time, or only at the time "call". Each one that happens leaves its index in the
 # file WT_TEST_FIRED: a test whose point was never reached proves nothing.
 require "fileutils"
@@ -38,8 +38,12 @@ module WtPoints
     end
     point["remove"]&.each { FileUtils.rm_rf(it) }
     yield if point["register"]
-    Process.kill(point["kill"], Process.pid) if point["kill"]
-    raise Interrupt if point["interrupt"]
+    if point["kill"]
+      Process.kill(point["kill"], Process.pid)
+      # In a binary the signal reaches wt when wt waits, not when kill returns: without a pause what comes
+      # after the point would be done first, and a test would not see that wt no longer holds signals back.
+      sleep 0.2
+    end
     raise Errno::ENOSPC, point["full"] if point["full"]
     raise Wt::Error, point["raise"] if point["raise"]
   end

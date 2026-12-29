@@ -715,7 +715,7 @@ class StalePairsTest < Minitest::Test
     id = remove_with_git(gone)
     kept_id = pair_id(kept)
 
-    assert_equal [130, "", "wt: interrupted\n"], wt_at({at: "pairs.write_file pairs.json", interrupt: true}, "sync", dir: kept)
+    assert_equal [130, "", "wt: interrupted\n"], wt_at({at: "pairs.write_file pairs.json", kill: "INT"}, "sync", dir: kept)
     refute_path_exists File.join(pairs_dir, id)
     assert_equal [kept_id, id].sort, registered_ids.sort
     assert_equal [kept_id], pair_dirs
