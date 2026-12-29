@@ -109,7 +109,7 @@ module Wt
     end
 
     def self.current_directory
-      Dir.pwd
+      Portable.pwd
     rescue SystemCallError => e
       raise Error, "cannot read the current directory: #{e.message}"
     end

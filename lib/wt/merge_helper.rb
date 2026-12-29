@@ -1,5 +1,6 @@
 # frozen_string_literal: true
 
+require "date"
 require "digest"
 require "fileutils"
 require "json"
@@ -47,11 +48,26 @@ module Wt
       if kind == :json
         JSON.parse(utf8, allow_duplicate_key: false)
       else
-        Psych.parse_stream(utf8)
+        MergeHelper.parse_yaml(utf8)
       end
       true
     rescue JSON::ParserError, Psych::SyntaxError
       false
+    end
+
+    # The syntax only. Spinel has no Psych.parse_stream: there the loader reads every document, and stops at
+    # what it cannot build (a Ruby tag, !!set, !!omap, an unknown alias, a number out of its range). That
+    # says nothing about the syntax: the file merges as text (decision of the user of 2026-12-26).
+    def self.parse_yaml(text)
+      return Psych.parse_stream(text) unless RUBY_ENGINE == "spinel"
+
+      begin
+        YAML.load_stream(text)
+      rescue Psych::SyntaxError
+        raise
+      rescue StandardError, NotImplementedError
+        nil
+      end
     end
 
     # Text for the merge: valid UTF-8 without NUL bytes (choice 1 of section 16). `wt diff` compares

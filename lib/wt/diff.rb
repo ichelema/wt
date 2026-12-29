@@ -35,7 +35,7 @@ module Wt
 
     def run
       # Dir.pwd raises when the current directory was removed.
-      @repository = Repository.discover(Dir.pwd)
+      @repository = Repository.discover(Portable.pwd)
       raise Error, Sync::NOT_INITIALIZED unless File.file?(@repository.config_path)
 
       @registry = ConflictRegistry.new(@repository)
@@ -61,7 +61,7 @@ module Wt
       shown = parts.flat_map { [it.from, it.to] }
       journal = @registry.journal(entry.id)
       # While a resolution is interrupted 'wt sync' does not run: its note would lead nowhere.
-      details = [*(note(entry, snapshot) unless journal)]
+      details = journal ? [] : [note(entry, snapshot)].compact
       details.concat([hub, worktree, base].compact.reject { shown.include?(it) }.map { "#{it.name}: #{it.detail}" })
       details << "base: none, wt has no common version of the file" unless base
       details.concat(modes(snapshot))

@@ -6,6 +6,11 @@ All notable changes to wt are listed here. The format follows
 
 ## [Unreleased]
 
+### Changed
+
+- `config.yml` has one form: each `key: value` on a line of its own. A file with braces around the keys,
+  such as `{version: 1, paths: [memory]}`, is now an error with exit code 20 (ICH-842).
+
 ## [0.3.1] - 2026-12-24
 
 ### Changed

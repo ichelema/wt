@@ -22,7 +22,7 @@ module Wt
         change = SharedPaths.new(repository).change(was: bytes, bytes: text.add(@path))
         inside = text.paths - change.paths
         ["Added #{@path} to the shared paths in #{repository.config_path}",
-          *("It takes the place of #{inside.join(", ")}" if inside.any?),
+          *(inside.any? ? ["It takes the place of #{inside.join(", ")}"] : []),
           *change.lines,
           "Run 'wt sync --all' to bring it to every worktree"]
       end
@@ -37,7 +37,7 @@ module Wt
       outer = paths.find { Config.covered?(@path, [it]) }
       stale = Excludes.plan(repository.exclude_path, paths).changed
       [(outer == @path) ? "#{@path} is already a shared path" : "#{@path} is already shared: it is inside #{outer}",
-        *("The lines of wt in #{repository.exclude_path} are not up to date: run 'wt init'" if stale)]
+        *(stale ? ["The lines of wt in #{repository.exclude_path} are not up to date: run 'wt init'"] : [])]
     end
 
     # The rules on the new path alone come first: their reason is worth more than the form of config.yml.

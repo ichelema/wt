@@ -11,7 +11,7 @@ module Wt
 
     attr_reader :toplevel, :git_common_dir, :worktrees, :runner
 
-    def self.discover(dir = Dir.pwd, runner: Runner.new)
+    def self.discover(dir = Portable.pwd, runner: Runner.new)
       git = lambda do |problem, *args|
         result = runner.run("git", *args, chdir: dir)
         raise Error, result.failure("#{problem}: #{dir}") unless result.success?

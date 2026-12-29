@@ -53,14 +53,13 @@ module Wt
     # The nodes of the list. Each one must be on a line of its own, after its dash: Psych and Ruby may
     # also count the lines in two ways (a carriage return alone), and then the dash is not there.
     def items(lines)
-      root = Psych.parse_stream(lines.join.force_encoding(Encoding::UTF_8)).children.first.root
-      list = root.children.each_slice(2).find { |key, _| key.value == "paths" }.last
-      raise unknown unless list.style == Psych::Nodes::Sequence::BLOCK
-      return list.children if list.children.all? { |item|
-        item.start_line == item.end_line && lines[item.start_line]&.byteslice(0, item.start_column)&.match?(/\A *- +\z/n)
-      }
+      text = lines.join.force_encoding(Encoding::UTF_8)
+      outline = ConfigOutline.new(text)
+      # YAML ends a line also where Ruby does not, as at a carriage return alone.
+      same = outline.lines == lines.join.split("\n", -1).size
+      raise unknown unless same && outline.items.map(&:value) == YAML.safe_load(text)["paths"]
 
-      raise unknown
+      outline.items
     end
 
     # +path+ as YAML writes it, with quotes when it needs them, on one line.

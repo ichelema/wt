@@ -60,7 +60,7 @@ class ConfigTextTest < Minitest::Test
 
   def test_a_form_that_wt_cannot_change
     changes = [[:add, "c"], [:remove, "b"]]
-    ["version: 1\npaths: [a, b]\n", "{version: 1, paths: [a]}\n", "version: 1\npaths:\n  -\n    a\n  - b\n", "version: 1\npaths:\n  - >-\n    a\n  - b\n",
+    ["version: 1\npaths: [a, b]\n", "version: 1\npaths: [\n  a,\n  b\n]\n", "version: 1\npaths:\n  -\n    a\n  - b\n", "version: 1\npaths:\n  - >-\n    a\n  - b\n",
       "version: 1\npaths: [a,\n  b]\n", "version: 1\n# x\r# y\npaths:\n- a\n- b\n", "\uFEFFversion: 1\npaths:\n- a\n- b\n".encode("UTF-16LE")].each do |bytes|
       changes.each do |change|
         error = assert_raises(Wt::Error, bytes.inspect) { text(bytes).public_send(*change) }

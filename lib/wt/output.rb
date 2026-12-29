@@ -19,7 +19,7 @@ module Wt
     # --worktree reads a relative one from the current directory (decision of the user of 2026-12-18).
     # A path that begins with "-" would read as an option: it comes last, after "--".
     def self.conflict_command(name, path, worktree, *options, placeholder: nil)
-      words = ["--worktree", escape(worktree), *options.map { escape(it) }, *placeholder]
+      words = ["--worktree", escape(worktree), *options.map { escape(it) }, *(placeholder ? [*placeholder] : [])]
       words = path.b.start_with?("-") ? [*words, "--", escape(path)] : [escape(path), *words]
       ["wt #{name}", *words].join(" ")
     end

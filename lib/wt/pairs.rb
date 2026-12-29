@@ -41,7 +41,7 @@ module Wt
     # holds the hub paths whose copies wt moved to state/kept/<id>/ under +kept_dir+, for a deletion
     # that did not come from `wt remove` (ICH-738).
     Deleted = Data.define(:id, :worktree, :reason, :error, :kept, :kept_dir) do
-      def initialize(kept: [], kept_dir: nil, **) = super
+      def initialize(id:, worktree:, reason:, error:, kept: [], kept_dir: nil) = super
 
       # The absolute path of the kept copy of +path+.
       def copy(path) = File.join(kept_dir.b, path.b).force_encoding(Encoding::UTF_8)
@@ -543,7 +543,7 @@ module Wt
         next unless present?(backup)
 
         target = File.join(kept_dir.b, path.b)
-        FileUtils.mkdir_p(File.dirname(target), mode: 0o700)
+        Portable.mkdir_p(File.dirname(target), mode: 0o700)
         File.rename(backup, target)
         kept << path
       end
@@ -723,7 +723,7 @@ module Wt
       entries = read
       entry = entries.find { it["id"] == pair.id } or return
       if status
-        entry.update("archives" => archives(pair), "hub" => encode(@repository.main_worktree), "paths" => trusted)
+        entry.merge!("archives" => archives(pair), "hub" => encode(@repository.main_worktree), "paths" => trusted)
           .delete("unverified")
       elsif started || archives(pair) != (entry["archives"] || {})
         entry["unverified"] = true

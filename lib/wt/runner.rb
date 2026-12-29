@@ -25,32 +25,33 @@ module Wt
       GIT_REPLACE_REF_BASE GIT_PREFIX GIT_SHALLOW_FILE GIT_COMMON_DIR
     ].to_h { [it, nil] }.freeze
 
-    # Runs the block with the exceptions of the signals (INT, TERM, HUP) held back, then raises the
-    # first one, once: a second Ctrl-C would come out later, with a backtrace. Inside another call
-    # the outer one raises.
+    # The signals that end a program and that a program can hold back. INT comes first: see holding_signals.
+    SIGNALS = %w[INT TERM HUP QUIT USR1 USR2 ALRM].freeze
+    # What trap returns for a signal that is ignored, as HUP under nohup.
+    IGNORED = ["IGNORE", "SIG_IGN", nil].freeze
+
+    # Runs the block with SIGNALS held back, then raises the first one that came, once: a second Ctrl-C
+    # would come out later, with a backtrace. Inside another call the outer one raises. A signal that was
+    # ignored stays ignored, also for the programs that the block runs.
     def self.holding_signals
       return yield if Thread.current[:wt_holding_signals]
 
+      held = []
+      previous = SIGNALS.to_h { |name| [name, trap(name) { held << name }] }
       begin
+        previous.each { |name, handler| trap(name, "IGNORE") if IGNORED.include?(handler) }
         Thread.current[:wt_holding_signals] = true
-        first = nil
-        result = Thread.handle_interrupt(Object => :never) do
-          yield
-        ensure
-          while Thread.pending_interrupt?
-            begin
-              Thread.handle_interrupt(Object => :immediate) { Thread.pass }
-            rescue Exception => e # only the held signals are pending here
-              first ||= e
-            end
-          end
-        end
-        raise first if first
-
-        result
+        result = yield
       ensure
         Thread.current[:wt_holding_signals] = false
+        # INT goes back last: its exception is the only one that a caller rescues, and the other
+        # handlers must be in place by then.
+        previous.reverse_each { |name, handler| trap(name, handler) }
       end
+      first = held.find { !IGNORED.include?(previous[it]) }
+      raise (first == "INT") ? Interrupt.new("") : SignalException.new("SIG#{first}") if first
+
+      result
     end
 
     # The Ctrl-C of a terminal reaches wt and the program together, and the program may still be

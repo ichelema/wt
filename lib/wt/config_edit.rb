@@ -22,7 +22,7 @@ module Wt
 
     # The lines to show at the end.
     def run
-      @repository = Repository.discover(Dir.pwd)
+      @repository = Repository.discover(Portable.pwd)
       @file = @repository.config_path
       raise Error, Sync::NOT_INITIALIZED unless File.file?(@file)
 

@@ -2,6 +2,7 @@
 
 require "json"
 require_relative "errors"
+require_relative "portable"
 
 module Wt
   # `wt hook <event>`: the hooks of Claude Code of the v1, which Claude Code runs with the JSON of the
@@ -293,7 +294,7 @@ module Wt
     # 2026-12-18). A name that is not UTF-8 cannot travel in JSON: its cwd names no directory.
     def self.session_dir(cwd, env)
       current = begin
-        Dir.pwd
+        Portable.pwd
       rescue SystemCallError
         nil
       end

@@ -30,7 +30,10 @@ module Wt
     # that Unison ran, and may have changed the replicas.
     PairReport = Data.define(:worktree, :id, :registered, :would_register, :conflicts, :errors, :pending, :merged, :changes,
       :files, :resolved, :ran) do
-      def initialize(merged: [], changes: 0, files: nil, resolved: [], ran: false, **) = super
+      def initialize(worktree:, id:, registered:, would_register:, conflicts:, errors:, pending:, merged: [], changes: 0,
+        files: nil, resolved: [], ran: false)
+        super
+      end
 
       def outcome
         if errors.any? { |_, reason| reason != Unison::CHANGED } then "error"
@@ -61,7 +64,10 @@ module Wt
     # on the synchronization or on its code: a history, or a version, that wt cannot write.
     Report = Data.define(:main, :all, :dry_run, :pairs, :unregistered, :skipped, :passes, :converged, :code, :message,
       :deleted, :orphans, :leftovers, :warnings) do
-      def initialize(warnings: [], **) = super
+      def initialize(main:, all:, dry_run:, pairs:, unregistered:, skipped:, passes:, converged:, code:, message:, deleted:,
+        orphans:, leftovers:, warnings: [])
+        super
+      end
     end
 
     # Runs the block under the lock with the repository and the configuration, both read again under
@@ -72,7 +78,7 @@ module Wt
     # names the repository; without it, the current directory (a hook of Claude Code passes its own).
     def self.locked(dir = nil)
       # Dir.pwd raises when the current directory was removed: it is read here, where the error is reported.
-      dir ||= Dir.pwd
+      dir ||= Portable.pwd
       repository = Repository.discover(dir)
       config = load_config(repository)
       Lock.hold(repository.lock_path, timeout: config.lock_timeout_seconds) do
@@ -212,7 +218,7 @@ module Wt
     # The main worktree has no pair: `wt attach` there takes no lock and writes nothing, also where
     # wt init never ran. Dir.pwd raises when the current directory was removed.
     def attach_to_main?
-      @repository = Repository.discover(Dir.pwd)
+      @repository = Repository.discover(Portable.pwd)
       target = @worktree || @repository.toplevel
       File.realpath(target.b).b == main.b
     rescue SystemCallError

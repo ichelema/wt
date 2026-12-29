@@ -18,7 +18,10 @@ module Wt
     # conflicts that the run closed.
     Entry = Data.define(:time, :pair, :worktree, :outcome, :code, :registered, :changes, :merged, :conflicts, :errors, :files,
       :resolved) do
-      def initialize(files: nil, resolved: [], **) = super
+      def initialize(time:, pair:, worktree:, outcome:, code:, registered:, changes:, merged:, conflicts:, errors:,
+        files: nil, resolved: [])
+        super
+      end
 
       # Whether the run says that +path+ reached both replicas: after an error of the path, or of the
       # whole pair, the merge may be in one replica only (ICH-808).

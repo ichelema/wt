@@ -14,7 +14,7 @@ module Wt
     # it is and the method returns false.
     def self.replace(file, target, text)
       dir = File.dirname(target)
-      FileUtils.mkdir_p(dir)
+      Portable.mkdir_p(dir)
       stat = File.stat(target) if File.exist?(target)
       mode = stat ? stat.mode & 0o7777 : 0o666 & ~File.umask
       temporary = File.join(dir, ".#{File.basename(target)}.wt-#{Process.pid}-#{SecureRandom.hex(4)}.tmp")

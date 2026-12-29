@@ -30,7 +30,7 @@ module Wt
 
     # Dir.pwd raises when the current directory was removed.
     def self.load
-      repository = Repository.discover(Dir.pwd)
+      repository = Repository.discover(Portable.pwd)
       raise Error, Sync::NOT_INITIALIZED unless File.file?(repository.config_path)
 
       bytes = Config.read(repository.config_path)

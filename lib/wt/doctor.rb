@@ -53,7 +53,7 @@ module Wt
 
     def check_repository
       # Dir.pwd raises when the current directory was removed: here the error becomes a failed check.
-      repository = Repository.discover(Dir.pwd, runner: @runner)
+      repository = Repository.discover(Portable.pwd, runner: @runner)
       add("repository", "ok", "main worktree #{repository.main_worktree}, Git directory #{repository.git_common_dir}")
       repository
     end

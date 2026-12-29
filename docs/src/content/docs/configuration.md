@@ -24,6 +24,9 @@ auto_merge_text: true
 | `lock_timeout_seconds` | How long wt waits for another wt to finish. |
 | `auto_merge_text` | Merge text changed on both sides. With `false` it is a conflict. |
 
+Write each `key: value` on a line of its own, without braces around them: wt refuses any other form
+of the file, a repeated key and a second YAML document.
+
 ## Shared paths
 
 ```sh

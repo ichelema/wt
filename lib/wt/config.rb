@@ -13,7 +13,7 @@ module Wt
     RULES = {
       version: ["must be 1", ->(value) { value.eql?(1) }],
       paths: ["must be a non-empty list of non-empty strings: UTF-8 text without NUL bytes or line breaks",
-        ->(value) { value.is_a?(Array) && !value.empty? && value.all? { path?(it) } }],
+        ->(value) { value.is_a?(Array) && !value.empty? && value.all? { Config.path?(it) } }],
       max_passes: ["must be an integer greater than or equal to 1", ->(value) { value.is_a?(Integer) && value >= 1 }],
       # Infinity is a valid YAML float, but JSON cannot print it.
       lock_timeout_seconds: ["must be a number greater than or equal to 0", lambda { |value|
@@ -67,17 +67,19 @@ module Wt
     # types: no aliases, no symbols, no objects.
     def self.data(bytes, path)
       text = text(bytes)
-      check_structure(Psych.parse_stream(text, filename: path), path)
+      raise Error, "#{path}: invalid configuration: the text is not valid #{text.encoding}" unless text.valid_encoding?
+
+      text = text.encode(Encoding::UTF_8)
       data = YAML.safe_load(text, filename: path)
       raise Error, "#{path}: must be a YAML mapping" unless data.is_a?(Hash)
 
+      check_structure(ConfigOutline.new(text), data, path)
       data
-    rescue Psych::Exception => e
+    rescue Psych::Exception, EncodingError => e
       raise Error, "#{path}: invalid configuration: #{e.message}"
     end
 
-    # +bytes+ as UTF-8, or in the encoding of their byte order mark; other bytes are a syntax error for
-    # the parser.
+    # +bytes+ as UTF-8, or in the encoding of their byte order mark: data refuses the ones that are not valid.
     def self.text(bytes)
       io = StringIO.new(bytes.b)
       io.binmode
@@ -87,18 +89,17 @@ module Wt
 
     # The loader keeps the last value of a repeated key, lets the merge key "<<" replace a key and
     # reads only the first document: in every case the list of paths in use would not be the one
-    # the file seems to say.
-    def self.check_structure(stream, path)
-      raise Error, "#{path}: must contain one YAML document" if stream.children.size > 1
-
-      root = stream.children.first&.root
-      return unless root.is_a?(Psych::Nodes::Mapping)
-
-      keys = root.children.each_slice(2).filter_map { |key, _| key.value if key.is_a?(Psych::Nodes::Scalar) }
+    # the file seems to say. The outline must agree with the loaded +data+: see ConfigOutline.
+    def self.check_structure(outline, data, path)
+      raise Error, "#{path}: must contain one YAML document" if outline.documents > 1
+      keys = outline.keys
       raise Error, "#{path}: the merge key '<<' is not allowed" if keys.include?("<<")
 
       repeated = keys.tally.select { |_, count| count > 1 }.keys
       raise Error, "#{path}: key #{repeated.map(&:inspect).join(", ")} appears more than once" unless repeated.empty?
+      return if outline.known? && keys == data.keys
+
+      raise Error, "#{path}: wt reads one form of this file: each \"key: value\" on a line of its own, without braces around them"
     end
 
     # The items of a list of paths that are not valid, all of them.

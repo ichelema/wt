@@ -103,7 +103,7 @@ module Wt
       names = kinds.map { "#{PREFIX}#{it}-#{base}".b } & present
       kept = ".unison.#{base.byteslice(0, NAME_KEPT)}".b
       names += present.select { it.start_with?(kept) && temporary?(it, hashes) }
-      names.map { (dir == ".") ? it : File.join(dir, it) }
+      names.map { (dir == ".") ? it : File.join(dir, it).b }
     rescue Errno::ENOENT, Errno::ENOTDIR
       # No directory, no sibling.
       []
@@ -128,7 +128,7 @@ module Wt
     # folder, unless the leftover reached it: the next command would add a folder at every try.
     def self.move_one(repository, root, path)
       parent = File.join(repository.state_dir, "state", "merge-leftovers")
-      FileUtils.mkdir_p(parent, mode: 0o700)
+      Portable.mkdir_p(parent, mode: 0o700)
       folder = File.join(parent, "#{Time.now.utc.strftime("%Y%m%dT%H%M%SZ")}-#{SecureRandom.hex(4)}")
       Dir.mkdir(folder, 0o700)
       data = {"version" => 1, "root" => Pairs.encode(root), "path" => Pairs.encode(path), "time" => Pairs.now}
