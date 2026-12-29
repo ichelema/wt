@@ -349,6 +349,7 @@ class ListTest < Minitest::Test
   # Runs exe/wt list with +code+ loaded first: it changes a method of Wt::Pairs to make a race happen
   # in the window that it names, too short to hit from another process.
   def list_with_patch(code)
+    needs_ruby "it loads Ruby code into wt"
     patch = write_file(sandbox, "patch.rb", "require \"fileutils\"\nrequire \"wt\"\n#{code}")
     run_clean(RbConfig.ruby, "-I", File.join(WtCommand::ROOT, "lib"), "-r", patch, File.join(WtCommand::ROOT, "exe", "wt"),
       "list", dir: @main)

@@ -68,6 +68,37 @@ class ConfigCommandTest < Minitest::Test
     assert_equal before, frozen
   end
 
+  # ConfigOutline reads the file line by line beside the YAML loader: both must see the same list, in the
+  # gem and in a binary, whose loader is another program (ICH-842).
+  def test_every_command_reads_one_list_or_refuses_the_file
+    list = "version: 1\npaths:\n  - memory\n"
+    form = "wt reads one form of this file: each \"key: value\" on a line of its own, without braces around them"
+    twice = "key \"paths\" appears more than once"
+    documents = "must contain one YAML document"
+    {
+      "#{list}# x\u2028paths: [evil]\n" => twice, "#{list}# x\u2029paths: [evil]\n" => twice, "#{list}# x\u0085paths: [evil]\n" => twice,
+      "#{list}\"p\\x61ths\": [evil]\n" => twice, "#{list}<<: {paths: [evil]}\n" => "the merge key '<<' is not allowed",
+      "#{list}---\n" => documents, "#{list}# x\u2028---\u2028paths: [evil]\n" => documents, "#{list}...\n---\n#{list}" => documents,
+      "{version: 1, paths: [memory]}\n" => form, "{\n  \"version\": 1,\n  \"paths\": [\"memory\"]\n}\n" => form, "? version\n: 1\n? paths\n: [memory]\n" => form,
+      "# unit\xE0\n#{list}".b => "invalid configuration: the text is not valid UTF-8", "\xFF\xFEv\x00\x00\xD8a\x00".b => "invalid configuration: ",
+      "- memory\n" => "must be a YAML mapping"
+    }.each do |text, problem|
+      File.binwrite(@config, text)
+      [*READERS, %w[status], %w[sync]].each do |command|
+        code, out, err = wt(*command, dir: @main)
+
+        assert_equal [20, ""], [code, out], [command, text].inspect
+        assert_equal "wt: #{@config}: #{problem}", err.b[0, "wt: #{@config}: #{problem}".bytesize].force_encoding(Encoding::UTF_8), text.inspect
+        refute_match BACKTRACE, err.b
+      end
+    end
+    ["version: 1\npaths: [\n  memory\n]\n", "\uFEFF#{list}", list.gsub("\n", "\r\n"), "%YAML 1.1\n---\n#{list}...\n# end\n"].each do |text|
+      File.binwrite(@config, text)
+
+      assert_equal [0, "memory\n", ""], wt("tracked", dir: @main), text.inspect
+    end
+  end
+
   def test_a_file_that_is_not_valid_stops_the_commands_that_read_it
     {
       "paths: [\n" => "invalid configuration: ",

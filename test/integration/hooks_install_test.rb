@@ -259,6 +259,7 @@ class HooksInstallTest < Minitest::Test
   # Without RubyGems Ruby loads the default gem json 2.18.0, which keeps the last value of a repeated
   # key unless it is told otherwise (memory/ambiente.md).
   def test_a_repeated_key_is_refused_with_the_default_gem_json
+    needs_ruby "it chooses the version of the json gem"
     write_file(home, ".claude/settings.json", '{"hooks": {}, "hooks": {"Stop": 1}}')
     before = snapshot(home)
 
@@ -272,6 +273,7 @@ class HooksInstallTest < Minitest::Test
   # The default gem json 2.18.0 reads comments, json 3 refuses them: the file with comments is refused
   # with both, and a slash inside a string is no comment (finding #1 of the review of PR #13).
   def test_a_file_with_comments_is_refused_with_every_version_of_json
+    needs_ruby "it chooses the version of the json gem"
     default_json = [RbConfig.ruby, "--disable-gems", "-I", File.join(ROOT, "lib"), File.join(ROOT, "exe", "wt"), "hooks", "install"]
     ["{\n  // my permissions\n  \"permissions\": {}\n}\n", "{\"hooks\": {} /* wt */}"].each do |text|
       write_file(home, ".claude/settings.json", text)

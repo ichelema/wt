@@ -347,6 +347,41 @@ class MergeTest < Minitest::Test
   end
 
   # Decision of the user of 2026-12-15: a date does not turn the check off, as a safe load would.
+  # Valid YAML whose values the loader of a binary cannot build: it merges, and never stops the helper
+  # (decisions of the user of 2026-12-26 and 2026-12-29, ICH-842).
+  def test_yaml_that_a_loader_cannot_build_is_merged
+    ["id: 99999999999999999999999999", "x: !ruby/object:Object {}", "x: !!set {a, b}", "x: !!omap [a: 1]", "x: *unknown", "x: !!float y",
+      "x: 2026-13-45", "? [a, b]\n: 1"].each_with_index do |special, index|
+      path = "memory/c#{index}.yml"
+      synchronized(path => "#{special}\na: 1\n\n\nb: 2\n")
+      write_file(@main, path, "#{special}\na: hub\n\n\nb: 2\n")
+      write_file(@tree, path, "#{special}\na: 1\n\n\nb: worktree\n")
+
+      code, out, err = sync
+
+      assert_equal [0, ""], [code, err], "#{special}\n#{out}"
+      assert_equal ["#{special}\na: hub\n\n\nb: worktree\n"] * 2, [@main, @tree].map { read(it, path) }
+    end
+  end
+
+  # An update of wt may replace its file while Unison runs: the helper is still the program of this wt.
+  def test_a_binary_replaced_during_the_synchronization_still_merges
+    skip "only for a binary: Ruby has read the whole wt at its start" unless Native::BINARY
+    synchronized("memory/a.md" => lines)
+    diverge("memory/a.md")
+    copy = File.join(sandbox, "wt")
+    bin = File.join(sandbox, "bin")
+    FileUtils.cp(wt_command.first, copy)
+    Dir.mkdir(bin)
+    File.write(File.join(bin, "unison"), "#!/bin/sh\nrm -f '#{copy}'\nexec '#{find_program("unison")}' \"$@\"\n", perm: 0o755)
+
+    code, out, err = run_clean(copy, "sync", dir: @tree, env: {"PATH" => "#{bin}:#{clean_env.fetch("PATH")}"})
+
+    assert_equal [0, ""], [code, err], out
+    refute_path_exists copy
+    assert_equal [lines(0 => "hub\n", 8 => "worktree\n")] * 2, [@main, @tree].map { read(it, "memory/a.md") }
+  end
+
   def test_a_yaml_file_with_a_date_keeps_the_check
     synchronized("memory/c.yaml" => "day: 2026-12-15\na:\n\n\nb: 2\n")
     write_file(@main, "memory/c.yaml", "day: 2026-12-15\na: 1\n\n\nb: 2\n")

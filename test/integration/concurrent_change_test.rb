@@ -82,6 +82,7 @@ class ConcurrentChangeTest < Minitest::Test
 
   # exe/wt with the helpers of merge_pause.rb, loaded after the measurement of the coverage.
   def paused_command(*args)
+    needs_ruby "it loads Ruby code into wt"
     wt_command(*args).then { |command| command.insert(command.size - args.size - 1, "-r", File.join(SUPPORT, "merge_pause.rb")) }
   end
 

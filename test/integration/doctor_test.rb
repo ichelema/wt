@@ -28,6 +28,13 @@ class DoctorTest < Minitest::Test
     @env = {"PATH" => path_with(unison: Wt::Dependencies::TESTED_UNISON)}
   end
 
+  # The Ruby that wt runs on: a binary prints the version that Spinel declares.
+  def ruby_version
+    return RUBY_VERSION unless Native::BINARY
+
+    wt("doctor", "--json", dir: sandbox)[1][/"ruby","status":"ok","message":"(\d+\.\d+\.\d+)"/, 1] || flunk("no version of Ruby")
+  end
+
   def test_all_checks_pass_after_init_from_the_main_and_a_linked_worktree
     linked = add_worktree(@main, File.join(sandbox, "linked"), "--detach")
     wt("init", dir: @main, env: @env)
@@ -36,7 +43,7 @@ class DoctorTest < Minitest::Test
 
     [@main, linked].each do |dir|
       assert_equal [0, <<~TEXT, ""], wt("doctor", dir:, env:)
-        ok       ruby: #{RUBY_VERSION}
+        ok       ruby: #{ruby_version}
         ok       git: #{@git_version}
         ok       unison: 2.54.0
         ok       repository: main worktree #{@main}, Git directory #{@git_dir}
@@ -57,7 +64,7 @@ class DoctorTest < Minitest::Test
 
     assert_equal [0, ""], [code, err]
     assert_equal({"ok" => true, "checks" => [
-      {"name" => "ruby", "status" => "ok", "message" => RUBY_VERSION},
+      {"name" => "ruby", "status" => "ok", "message" => ruby_version},
       {"name" => "git", "status" => "ok", "message" => @git_version},
       {"name" => "unison", "status" => "ok", "message" => "2.54.0"},
       {"name" => "repository", "status" => "ok",
@@ -245,7 +252,7 @@ class DoctorTest < Minitest::Test
 
     assert_equal [20, ""], [code, err]
     # Without a repository the hooks of Claude Code are looked for in the global file.
-    assert_equal ["ok       ruby: #{RUBY_VERSION}\n", "failed   git: git: command not found\n",
+    assert_equal ["ok       ruby: #{ruby_version}\n", "failed   git: git: command not found\n",
       "failed   unison: unison: command not found\n", "warning  claude hooks: #{MISSING_HOOKS}\n",
       "warning  wt: #{NO_WT}\n"], out.lines
   end

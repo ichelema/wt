@@ -155,6 +155,7 @@ class MergeLeftoversTest < Minitest::Test
   # merge_pause.rb: the helper of +path+ stops +at+ "start" or "merge" (merge_pause_helper.rb) until
   # #release, so the test acts at a known point of a real merge. +args+ go to `wt sync`.
   def interrupted_setup(at, path, *args)
+    needs_ruby "it loads Ruby code into wt"
     @first = tree("first")
     @second = tree("second")
     @names = %w[memory/f01.md memory/f02.md]
@@ -694,6 +695,24 @@ class MergeLeftoversTest < Minitest::Test
     assert_equal ["tracked\n", "not a leftover\n"], [read(@main, ".unison.merge2-CLAUDE.md"), read(@main, ".unison.mergeX-CLAUDE.md")]
     assert_equal "rules\n", read(@tree, "CLAUDE.md")
     refute_path_exists File.join(@tree, ".unison.mergeX-CLAUDE.md")
+  end
+
+  # The names that wt builds and the ones that Git prints are the same bytes, also when they are not ASCII: a
+  # tracked file never looks like a leftover (ICH-843).
+  def test_a_tracked_sibling_in_a_directory_that_is_not_ascii_stays
+    commit_file(@main, "docs è ñ/.unison.merge2-note.md", "tracked\n")
+    File.write(File.join(@state, "config.yml"), "version: 1\npaths:\n- memory\n- docs è ñ/note.md\n")
+    write_file(@main, "docs è ñ/note.md", "note\n")
+    write_file(@main, "docs è ñ/.unison.merge1-note.md", "hub\n")
+    tree = tree("late")
+
+    code, out, err = wt("sync", "--all", dir: @main)
+
+    assert_equal [0, ""], [code, err], out
+    assert_moved(out, @main, "docs è ñ/.unison.merge1-note.md", "hub\n")
+    assert_equal 1, leftover_lines(out).size, out
+    assert_equal ["tracked\n"] * 2, [@main, tree].map { read(it, "docs è ñ/.unison.merge2-note.md") }
+    assert_empty git(@main, "status", "--porcelain", "-uno")
   end
 
   # The refusals come before any write: the leftover stays where it is.

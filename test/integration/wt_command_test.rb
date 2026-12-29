@@ -26,7 +26,7 @@ class WtCommandTest < Minitest::Test
     assert_path_exists home
     path = env["PATH"].split(File::PATH_SEPARATOR)
 
-    assert_equal File.dirname(RbConfig.ruby), path.first
+    assert_equal File.dirname(RbConfig.ruby), path.first unless Native::BINARY
     path.each { |dir| assert(%w[ruby git unison].any? { File.executable?(File.join(dir, it)) }, dir) }
   ensure
     ENV["WT_LEAK_PROBE"] = probe

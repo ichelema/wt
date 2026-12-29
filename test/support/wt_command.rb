@@ -4,8 +4,10 @@ require "fileutils"
 require "open3"
 require "rbconfig"
 require_relative "git_sandbox"
+require_relative "native"
 
-# Runs the real exe/wt of this checkout as a separate process, like a user or a hook does.
+# Runs the real exe/wt of this checkout as a separate process, like a user or a hook does; with WT_NATIVE,
+# the binary (native.rb).
 # Include it with GitSandbox, which provides the sandbox and its HOME.
 module WtCommand
   ROOT = File.expand_path("../..", __dir__)
@@ -21,6 +23,7 @@ module WtCommand
   # Runs exe/wt with the Ruby +code+ loaded before it, to stop it at a known point; a run that ends
   # measures its coverage. Returns [exit status, stdout, stderr], with a nil status after a signal.
   def wt_with_patch(code, *args, dir:)
+    needs_ruby "it loads Ruby code into wt"
     patch = write_file(sandbox, "patch.rb", "require \"wt\"\n#{code}")
     command = wt_command(*args)
     # Just before exe/wt: the measurement of the coverage must start before the patch loads wt.
@@ -81,13 +84,18 @@ module WtCommand
 
   private
 
-  # The directories of Ruby, Git and Unison: no other program of the user is found.
+  # The directories of Ruby, Git and Unison: no other program of the user is found. A binary needs no Ruby.
   def clean_path
-    dirs = [RbConfig.ruby, *%w[git unison].filter_map { find_program(it) }].map { File.dirname(it) }
+    dirs = [*(RbConfig.ruby unless Native::BINARY), *%w[git unison].filter_map { find_program(it) }].map { File.dirname(it) }
     dirs.uniq.join(File::PATH_SEPARATOR)
   end
 
-  def wt_command(*args) = [RbConfig.ruby, *COVERAGE_OPTIONS, "-I", File.join(ROOT, "lib"), File.join(ROOT, "exe", "wt"), *args]
+  def wt_command(*args)
+    native_started
+    return [Native::BINARY, *args] if Native::BINARY
+
+    [RbConfig.ruby, *COVERAGE_OPTIONS, "-I", File.join(ROOT, "lib"), File.join(ROOT, "exe", "wt"), *args]
+  end
 
   # The first executable +program+ in the PATH of the test process, or nil.
   def find_program(program)

@@ -399,6 +399,7 @@ class SyncAllTest < Minitest::Test
 
   # T13: the replicas are the same at the first reading, and a file appears before the second one.
   def test_t13_a_replica_that_changes_while_wt_compares_is_not_converged
+    needs_ruby "it runs wt in the process of the test"
     first, second = trees("first", "second")
     synchronized(first, second)
     write_file(@main, "memory/b.md", "b\n")

@@ -221,6 +221,7 @@ class ClaudeHookTest < Minitest::Test
 
   # PreToolUse runs for every Bash command: one that is not a removal does not load the rest of wt.
   def test_a_command_that_is_not_a_removal_does_not_load_the_synchronization
+    needs_ruby "a binary loads no file"
     script = "at_exit { puts $LOADED_FEATURES }; load ARGV.shift"
     command = [RbConfig.ruby, "-I", File.join(ROOT, "lib"), "-e", script, File.join(ROOT, "exe", "wt"), "hook", "pre-tool-use"]
 
