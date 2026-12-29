@@ -8,8 +8,8 @@ import { spawnSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 
-const [work, repo, native, first, count] = process.argv.slice(2);
-if (!count || !fs.existsSync(`${repo}/exe/wt`) || !fs.existsSync(native)) {
+const [work, repo, native, first, sequences] = process.argv.slice(2);
+if (!sequences || !fs.existsSync(`${repo}/exe/wt`) || !fs.existsSync(native)) {
   console.error("usage: bun gem-native.mjs <empty work dir> <checkout of wt> <binary> <first seed> <count>");
   process.exit(64);
 }
@@ -132,18 +132,20 @@ function normal(buffer, root) {
   return text.split("\n").map((line) => { try { return line.startsWith("{") ? JSON.stringify(canonical(JSON.parse(line))) : line; } catch { return line; } }).sort().join("\n");
 }
 
+const result = (done) => ({ code: done.status ?? `signal ${done.signal}`, out: done.stdout, err: done.stderr });
+
 function wt(scene, engine, side, args, input = "") {
   const [program, ...before] = COMMANDS[engine];
   const done = spawnSync(program, [...before, ...args], { cwd: scene.dirs[side], env: scene.env, input, timeout: 60000 });
-  return { code: done.status ?? `signal ${done.signal}`, out: done.stdout, err: done.stderr };
+  return result(done);
 }
 
-// Bun passes arguments as UTF-8: the name that is not UTF-8 goes through sh and printf.
-function wtNamed(scene, engine, side, args, name) {
-  if (!name.includes("in\xe9")) return wt(scene, engine, side, [...args.slice(0, 1), name, ...args.slice(1)]);
-  const script = 'n=$(printf "memory/in\\351.md"); a=$1; shift; b=$1; shift; if [ -n "$b" ]; then exec "$@" "$a" "$n" "$b"; else exec "$@" "$a" "$n"; fi';
-  const done = spawnSync("/bin/sh", ["-c", script, "sh", args[0], args[1] ?? "", ...COMMANDS[engine]], { cwd: scene.dirs[side], env: scene.env, timeout: 60000 });
-  return { code: done.status ?? `signal ${done.signal}`, out: done.stdout, err: done.stderr };
+// wt <command> <name>. Bun passes arguments as UTF-8: the name that is not UTF-8 goes through sh and printf.
+function wtNamed(scene, engine, side, command, name) {
+  if (!name.includes("in\xe9")) return wt(scene, engine, side, [command, name]);
+  const script = 'exec "$@" "$(printf "memory/in\\351.md")"';
+  const done = spawnSync("/bin/sh", ["-c", script, "sh", ...COMMANDS[engine], command], { cwd: scene.dirs[side], env: scene.env, timeout: 60000 });
+  return result(done);
 }
 
 // A command on one of the open conflicts: diff, or --manual and then the action. sh makes the bytes of the name.
@@ -162,20 +164,20 @@ function onConflict(scene, engine, action, choice) {
   const escaped = [...bytesOf(name)].map((byte) => `\\0${byte.toString(8).padStart(3, "0")}`).join("");
   const done = spawnSync("/bin/sh", ["-c", script, "sh", one.worktree, ...COMMANDS[engine]],
     { cwd: scene.dirs.main, env: { ...scene.env, NAME: escaped, MERGED: merged }, timeout: 60000 });
-  return { code: done.status ?? `signal ${done.signal}`, out: done.stdout, err: done.stderr };
+  return result(done);
 }
 
 function step(scene, engine, [kind, side, ...rest]) {
   if (kind === "open") return onConflict(scene, engine, rest[0], rest[1]);
   try {
     switch (kind) {
-      case "write": { const file = full(scene, side, rest[0]); fs.mkdirSync(path.dirname(file.toString("latin1")) && Buffer.from(file.subarray(0, file.lastIndexOf(47))), { recursive: true }); fs.writeFileSync(file, rest[1]); return null; }
+      case "write": { const file = full(scene, side, rest[0]); fs.mkdirSync(file.subarray(0, file.lastIndexOf("/")), { recursive: true }); fs.writeFileSync(file, rest[1]); return null; }
       case "delete": fs.rmSync(full(scene, side, rest[0]), { force: true }); return null;
       case "chmod": fs.chmodSync(full(scene, side, rest[0]), rest[1]); return null;
       case "symlink": fs.rmSync(full(scene, side, rest[0]), { force: true }); fs.symlinkSync(rest[1], full(scene, side, rest[0])); return null;
     }
   } catch { return null; }
-  if (kind === "wt") return rest[0].length === 2 && ["diff", "log"].includes(rest[0][0]) ? wtNamed(scene, engine, side, [rest[0][0]], rest[0][1]) : wt(scene, engine, side, rest[0]);
+  if (kind === "wt") return rest[0].length === 2 && ["diff", "log"].includes(rest[0][0]) ? wtNamed(scene, engine, side, ...rest[0]) : wt(scene, engine, side, rest[0]);
   if (kind === "attach") return wt(scene, engine, "main", ["attach", scene.dirs[side]]);
   if (kind === "remove") return wt(scene, engine, "main", ["remove", scene.dirs[side]]);
   if (kind === "hook") {
@@ -188,10 +190,11 @@ function step(scene, engine, [kind, side, ...rest]) {
 
 let commands = 0;
 const tally = {};
+const count = (label) => { tally[label] = (tally[label] ?? 0) + 1; };
 let differences = 0;
 const from = Number(first);
-console.log(`start: seeds ${from}..${from + Number(count) - 1}, ruby ${ruby}`);
-for (let seed = from; seed < from + Number(count); seed++) {
+console.log(`start: seeds ${from}..${from + Number(sequences) - 1}, ruby ${ruby}`);
+for (let seed = from; seed < from + Number(sequences); seed++) {
   const scenes = {};
   for (const engine of ["ruby", "native"]) {
     scenes[engine] = setup(`${work}/${seed}/${engine === "ruby" ? "r" : "n"}`, engine);
@@ -214,9 +217,8 @@ for (let seed = from; seed < from + Number(count); seed++) {
     }
     if (!results.ruby) continue;
     commands++;
-    tally[`${one[0]} ${Array.isArray(one[2]) ? one[2][0] : ""} exit ${results.ruby.code}`] = (tally[`${one[0]} ${Array.isArray(one[2]) ? one[2][0] : ""} exit ${results.ruby.code}`] ?? 0) + 1;
-    const label = one[0] === "open" ? `${one[2]} ${(results.ruby.out.match(/exit \d+/g) ?? []).join(" ")}` : "";
-    if (label) tally[label] = (tally[label] ?? 0) + 1;
+    count(`${one[0]} ${Array.isArray(one[2]) ? one[2][0] : ""} exit ${results.ruby.code}`);
+    if (one[0] === "open") count(`${one[2]} ${(results.ruby.out.match(/exit \d+/g) ?? []).join(" ")}`);
     const wrong = ["code", "out", "err", "files"].filter((key) => results.ruby[key] !== results.native[key]);
     if (wrong.length > 0) {
       differences++;
@@ -233,6 +235,6 @@ for (let seed = from; seed < from + Number(count); seed++) {
   }
   fs.rmSync(`${work}/${seed}`, { recursive: true, force: true });
 }
-console.log(`${differences === 0 ? "PASS" : "FAIL"}: ${count} sequences, ${commands} commands compared, ${differences} sequences differ`);
+console.log(`${differences === 0 ? "PASS" : "FAIL"}: ${sequences} sequences, ${commands} commands compared, ${differences} sequences differ`);
 console.log(Object.entries(tally).sort().map(([k, n]) => `${k}: ${n}`).join("; "));
 process.exit(differences === 0 ? 0 : 1);
