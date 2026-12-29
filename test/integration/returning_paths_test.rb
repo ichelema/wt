@@ -274,8 +274,12 @@ class ReturningPathsTest < Minitest::Test
     hub("memory/m.md", "m\n")
     # wt itself reads the replicas first: with the whole directory closed no pair runs.
     File.chmod(0o755, File.join(@tree, "docs"))
-    code = "Wt::Unison.prepend(Module.new { def sync(paths:, **) = super.then { |r| (paths == [\"docs\"]) ? r.with(status: 3, complete: false) : r } })\n"
-    status, out, err = wt_with_patch(code, "sync", dir: @main)
+    unison = path_with_fake("unison", <<~SH)
+      case " $* " in *" -path memory "*) exec "$REAL" "$@";; esac
+      "$REAL" "$@"
+      exit 3
+    SH
+    status, out, err = wt("sync", dir: @main, env: {"PATH" => unison})
 
     assert_equal 20, status, out + err
     assert_match(/\[ERROR\] #{Regexp.escape(@tree)}: docs: Unison did not finish/, out + err)

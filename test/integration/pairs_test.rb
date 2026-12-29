@@ -400,35 +400,6 @@ class PairsTest < Minitest::Test
     false
   end
 
-  # A signal while wt saves the fingerprint, after Unison ended with an exit status.
-  class SignalledInSettle < Wt::Pairs
-    def initialize(repository, signal)
-      super(repository)
-      @signal = signal
-    end
-
-    private
-
-    def write_file(path, content)
-      Process.kill(@signal, Process.pid) if path.end_with?("pairs.json")
-      super
-    end
-  end
-
-  %w[INT TERM].each do |signal|
-    define_method(:"test_a_sig#{signal.downcase}_while_wt_saves_the_fingerprint_leaves_the_pair_ready") do
-      write_file(@main, "memory/a.md", "a\n")
-      pair = pairs.register(@tree)
-      pairs.synchronize(pair, paths: ["memory"])
-      write_file(@main, "memory/b.md", "b\n")
-      signalled = SignalledInSettle.new(Wt::Repository.discover(@main), signal)
-
-      assert_raises(SignalException) { signalled.synchronize(pair, paths: ["memory"]) }
-      assert_equal "b\n", File.read(File.join(@tree, "memory/b.md"))
-      assert pairs.synchronize(pair, paths: ["memory"]).success?
-    end
-  end
-
   # A Unison killed by a signal may have written its archives halfway: recovery.
   def test_a_unison_killed_by_a_signal_leaves_the_pair_to_recovery
     write_file(@main, "memory/a.md", "a\n")

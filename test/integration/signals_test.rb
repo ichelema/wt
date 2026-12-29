@@ -22,18 +22,14 @@ class SignalsTest < Minitest::Test
   # A PATH whose unison says when it starts, waits, runs the real one and says when it ends.
   def slow_unison
     @ready, @ended = %w[ready ended].map { File.join(sandbox, it) }
-    bin = File.join(sandbox, "bin")
-    Dir.mkdir(bin)
-    File.write(File.join(bin, "unison"), <<~SH, perm: 0o755)
-      #!/bin/sh
+    path_with_fake("unison", <<~SH)
       touch '#{@ready}'
       sleep 0.6
-      '#{find_program("unison")}' "$@"
+      "$REAL" "$@"
       code=$?
       touch '#{@ended}'
       exit $code
     SH
-    "#{bin}:#{clean_env.fetch("PATH")}"
   end
 
   # Runs `wt sync` after the shell line +before+ and sends it +signals+ while Unison runs. Returns the
@@ -53,7 +49,7 @@ class SignalsTest < Minitest::Test
 
   # Unison ended and copied the file, and the pair needs no recovery.
   def assert_pair_ready
-    assert_path_exists @ended
+    assert_path_exists @ended if @ended
     assert_equal "b\n", File.read(File.join(@tree, "memory/b.md"))
     code, _, err = wt("sync", dir: @tree)
 
@@ -75,6 +71,16 @@ class SignalsTest < Minitest::Test
       status, err = interrupted_sync(*signals)
 
       assert_equal [Signal.list.fetch(signals.first), ""], [status.termsig, err]
+      assert_pair_ready
+    end
+  end
+
+  # A signal while wt saves the fingerprint of the pair, after Unison ended.
+  {"INT" => [130, "wt: interrupted\n"], "TERM" => [nil, ""]}.each do |signal, ending|
+    define_method(:"test_a_sig#{signal.downcase}_while_wt_saves_the_fingerprint_leaves_the_pair_ready") do
+      code, _, err = wt_at({at: "pairs.write_file pairs.json", kill: signal}, "sync", dir: @tree)
+
+      assert_equal ending, [code, err]
       assert_pair_ready
     end
   end

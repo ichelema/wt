@@ -288,9 +288,8 @@ class TrackTest < Minitest::Test
     share_docs
     conflict
     run_wt("resolve", "docs/a.md", "--worktree", @tree, "--manual")
-    kill = "Wt::ConflictRegistry.prepend(Module.new { def remove_journal(id) = Process.kill(:KILL, Process.pid) })\n"
 
-    assert_nil wt_with_patch(kill, "resolve", "docs/a.md", "--worktree", @tree, "--root", dir: @main).first
+    assert_nil wt_at({at: "registry.remove_journal", kill: "KILL"}, "resolve", "docs/a.md", "--worktree", @tree, "--root", dir: @main).first
     # A change that keeps the path goes on.
     run_wt("track", "notes")
     git(@main, "add", "-f", "docs/b.md")
@@ -331,15 +330,11 @@ class TrackTest < Minitest::Test
   end
 
   def test_an_interruption_between_the_two_files
-    kill = <<~RUBY
-      Wt::AtomicFile.singleton_class.prepend(Module.new do
-        def replace(file, target, text, &) = file.end_with?("config.yml") ? Process.kill(:KILL, Process.pid) : super
-      end)
-    RUBY
+    kill = {at: "atomic_file.replace config.yml", kill: "KILL"}
     {%w[track docs] => "has lines that wt init removes: /docs", %w[untrack memory] => "has no /memory"}.each do |command, problem|
       before = config
 
-      assert_nil wt_with_patch(kill, *command, dir: @main).first
+      assert_nil wt_at(kill, *command, dir: @main).first
       assert_equal before, config
       assert_includes run_wt("doctor", code: 20), problem
       sync
@@ -366,9 +361,8 @@ class TrackTest < Minitest::Test
   # The bases of the pairs after config.yml: the next command does it, and the change is done.
   def test_a_registry_that_wt_cannot_write_at_the_end
     share_docs
-    patch = "Wt::Pairs.prepend(Module.new { def keep_bases(paths) = paths.include?(\"docs\") ? super : raise(Wt::Error, \"no\") })\n"
 
-    assert_equal 0, wt_with_patch(patch, "untrack", "docs", dir: @main).first
+    assert_equal 0, wt_at({at: "pairs.keep_bases CLAUDE.md memory", raise: "no"}, "untrack", "docs", dir: @main).first
     File.unlink(File.join(@tree, "docs/a.md"))
     run_wt("track", "docs")
     sync
@@ -387,15 +381,8 @@ class TrackTest < Minitest::Test
 
   # config.yml changed by hand while wt writes: just before its rename.
   def test_a_change_by_hand_meanwhile_is_kept
-    late = <<~RUBY
-      Wt::AtomicFile.singleton_class.prepend(Module.new do
-        def replace(file, target, text, &)
-          File.write(file, File.read(file) + "# mine\n") if file.end_with?("config.yml")
-          super
-        end
-      end)
-    RUBY
-    code, _, err = wt_with_patch(late.sub("\n\")", "\\n\")"), "track", "docs", dir: @main)
+    late = {at: "atomic_file.replace config.yml", write: [@config, "#{CONFIG}# mine\n"]}
+    code, _, err = wt_at(late, "track", "docs", dir: @main)
 
     assert_equal 20, code
     assert_includes err, "#{@config} changed meanwhile: wt did not overwrite it; run 'wt init' to update #{@exclude}"

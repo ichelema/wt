@@ -3,26 +3,10 @@
 require "test_helper"
 require "json"
 require "shellwords"
-require "stringio"
 require "yaml"
 require_relative "../support/git_sandbox"
 require_relative "../support/wt_command"
 require_relative "../support/conflict_entries"
-
-# Lets a test change a replica while `wt sync --all` compares the replicas (T13). Without an
-# action it reads the manifest as usual.
-module ChangeWhileComparing
-  class << self
-    attr_accessor :action
-  end
-
-  def of(root, paths)
-    action = ChangeWhileComparing.action
-    action.call(root) if action && caller_locations(1, 1).first.label.include?("compare")
-    super
-  end
-end
-Wt::Manifest.singleton_class.prepend(ChangeWhileComparing)
 
 # `wt sync --all`: every pair in passes, until the replicas converge (WT_PLAN.md, section 6), with
 # real Git worktrees and the real Unison.
@@ -48,7 +32,6 @@ class SyncAllTest < Minitest::Test
     ensure
       process.join
     end
-    ChangeWhileComparing.action = nil
     assert_empty Dir.children(home), "a command wrote in HOME"
   ensure
     super
@@ -399,25 +382,17 @@ class SyncAllTest < Minitest::Test
 
   # T13: the replicas are the same at the first reading, and a file appears before the second one.
   def test_t13_a_replica_that_changes_while_wt_compares_is_not_converged
-    needs_ruby "it runs wt in the process of the test"
     first, second = trees("first", "second")
     synchronized(first, second)
     write_file(@main, "memory/b.md", "b\n")
-    calls = 0
-    ChangeWhileComparing.action = lambda do |_root|
-      calls += 1
-      write_file(second, "memory/late.md", "late\n") if calls == 4
-    end
-    out = StringIO.new
-    err = StringIO.new
+    late = {at: "sync.compare_again", write: [File.join(second, "memory/late.md"), "late\n"]}
 
-    code = Dir.chdir(@main) { Wt::CLI.run(%w[sync --all], stdout: out, stderr: err) }
-    ChangeWhileComparing.action = nil
+    code, out, err = wt_at([late, {at: "sync.compare_reading"}], "sync", "--all", dir: @main)
 
     assert_equal [11, "wt: a replica changed while wt compared the replicas: not converged: memory/late.md\n"],
-      [code, err.string]
-    refute_includes out.string, "All replicas"
-    assert_equal 6, calls, "one pass, two readings of three replicas"
+      [code, err]
+    refute_includes out, "All replicas"
+    assert_equal 6, fired.count(1), "one pass, two readings of three replicas"
     assert_equal ["b\n", "b\n"], [first, second].map { File.read(File.join(it, "memory/b.md")) }
     assert_equal [false, false, true], [@main, first, second].map { File.exist?(File.join(it, "memory/late.md")) }
 

@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require "fileutils"
+require "json"
 require "open3"
 require "rbconfig"
 require_relative "git_sandbox"
@@ -20,23 +21,39 @@ module WtCommand
     run_clean(*wt_command(*args), dir:, env:)
   end
 
-  # Runs exe/wt with the Ruby +code+ loaded before it, to stop it at a known point; a run that ends
-  # measures its coverage. Returns [exit status, stdout, stderr], with a nil status after a signal.
-  def wt_with_patch(code, *args, dir:)
-    needs_ruby "it loads Ruby code into wt"
-    patch = write_file(sandbox, "patch.rb", "require \"wt\"\n#{code}")
-    command = wt_command(*args)
-    # Just before exe/wt: the measurement of the coverage must start before the patch loads wt.
-    command.insert(command.size - args.size - 1, "-r", patch)
-    run_clean(*command, dir:)
+  # Runs wt with +points+, one item or more of the list of wt_points.rb: what stops wt, or changes a file under
+  # it, at a known point. Fails when wt did not reach one of them. A run that ends measures its
+  # coverage. Returns [exit status, stdout, stderr], with a nil status after a signal.
+  def wt_at(points, *args, dir:, env: {})
+    points = [points].flatten
+    File.write(fired_file, "")
+    env = env.merge("WT_TEST_POINTS" => JSON.generate(points), "WT_TEST_FIRED" => fired_file)
+    result = run_clean(*points_command(*args), dir:, env:)
+
+    assert_empty points.each_index.to_a - fired, "wt did not reach every point of #{points.inspect}: #{result.inspect}"
+    result
+  end
+
+  # The points that the last wt_at reached, by their index in its list, once for each time.
+  def fired = File.readlines(fired_file, chomp: true).map(&:to_i)
+
+  # The command of a wt that has the points of wt_points.rb.
+  def points_command(*args)
+    if Native::BINARY
+      skip "not for the binary that is distributed: set WT_NATIVE_POINTS" unless Native::POINTS_BINARY
+      native_started
+      return [Native::POINTS_BINARY, *args]
+    end
+
+    wt_command(*args, options: ["-r", File.join(ROOT, Native::POINTS)])
   end
 
   # Runs +command+ with the variables of clean_env and +env+ alone, like a hook or a cron job that
   # starts wt: nothing of the test process (locale, HOME, PATH, Bundler) reaches it. A nil value in
-  # +env+ removes the variable. +input+ goes to stdin. Returns [exit status, stdout, stderr].
-  def run_clean(*command, dir:, env: {}, input: "")
+  # +env+ removes the variable. +input+ goes to stdin, +options+ to Process.spawn. Returns [exit status, stdout, stderr].
+  def run_clean(*command, dir:, env: {}, input: "", **options)
     stdout, stderr, status = Open3.capture3(clean_env.merge(env), *command, stdin_data: input, chdir: dir,
-      unsetenv_others: true)
+      unsetenv_others: true, **options)
     [status.exitstatus, stdout, stderr]
   end
 
@@ -82,7 +99,17 @@ module WtCommand
     dir
   end
 
+  # The PATH of clean_env with the shell code +script+ in the place of +program+, which it can run as "$REAL": it
+  # ends wt ($PPID) or the program at a known moment, for a binary too.
+  def path_with_fake(program, script)
+    dir = Dir.mktmpdir(program, sandbox)
+    File.write(File.join(dir, program), "#!/bin/sh\nREAL='#{find_program(program)}'\n#{script}", perm: 0o755)
+    [dir, clean_path].join(File::PATH_SEPARATOR)
+  end
+
   private
+
+  def fired_file = File.join(sandbox, "fired")
 
   # The directories of Ruby, Git and Unison: no other program of the user is found. A binary needs no Ruby.
   def clean_path
@@ -90,11 +117,12 @@ module WtCommand
     dirs.uniq.join(File::PATH_SEPARATOR)
   end
 
-  def wt_command(*args)
+  # +options+ are the ones of Ruby, after the measurement of the coverage, which must start before they load wt.
+  def wt_command(*args, options: [])
     native_started
     return [Native::BINARY, *args] if Native::BINARY
 
-    [RbConfig.ruby, *COVERAGE_OPTIONS, "-I", File.join(ROOT, "lib"), File.join(ROOT, "exe", "wt"), *args]
+    [RbConfig.ruby, *COVERAGE_OPTIONS, *options, "-I", File.join(ROOT, "lib"), File.join(ROOT, "exe", "wt"), *args]
   end
 
   # The first executable +program+ in the PATH of the test process, or nil.

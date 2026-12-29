@@ -21,18 +21,6 @@ class SavedVersionsTest < Minitest::Test
   LINES = (1..9).map { "l#{it}\n" }.freeze
   READERS = ["log memory/a.md", "compact", "compact --clear"].freeze
 
-  # Loaded before exe/wt: SIGKILL when wt is about to run the Git command NAME, or right after it.
-  KILL = <<~RUBY
-    Wt::Runner.prepend(Module.new do
-      def run(*command, **options)
-        return super unless command.include?(NAME)
-
-        super if AFTER
-        Process.kill(:KILL, Process.pid)
-      end
-    end)
-  RUBY
-
   def setup
     @main = create_repo("repo")
     assert_equal 0, wt("init", dir: @main).first
@@ -142,15 +130,15 @@ class SavedVersionsTest < Minitest::Test
   def test_the_origin_after_a_run_that_did_not_finish
     sync
     unfinished = {
-      "killed" => "Wt::Unison.prepend(Module.new { def sync(**) = super.with(status: nil, complete: false, transferred: 0) })\n",
-      "aborted" => "Wt::Unison.prepend(Module.new { def sync(**) = super.with(status: 3, complete: false, aborted: true, transferred: 0) })\n",
-      "raised" => "Wt::Pairs.prepend(Module.new { def synchronize(...) = super.then { raise Wt::Error, \"boom\" } })\n"
+      "killed" => -> { sync_with_unison("kill -KILL $$\n") },
+      "aborted" => -> { sync_with_unison("echo Aborting... >&2\nexit 3\n") },
+      "raised" => -> { wt_at({at: "pairs.synchronized", raise: "boom"}, "sync", dir: @tree) }
     }
-    unfinished.each do |name, code|
+    unfinished.each do |name, command|
       hub("memory/#{name}-hub.md", "hub\n")
       tree("memory/#{name}.md", "worktree\n")
 
-      assert_equal 20, wt_with_patch(code, "sync", dir: @tree).first, name
+      assert_equal 20, command.call.first, name
       # The archives may not be the ones that wt knows: the pair needs a new base before the next case.
       assert_equal 0, wt("attach", @tree, dir: @main).first, name
 
@@ -164,20 +152,11 @@ class SavedVersionsTest < Minitest::Test
   def test_the_origin_when_unison_did_not_run
     hub("memory/a.md", "a\n")
     sync
-    {
-      ["missing", "wt-none: command not found"] => "Wt::Runner.prepend(Module.new { def run(name, ...) = super(name == \"unison\" ? \"wt-none\" : name, ...) })\n",
-      ["archives", "recovery needed"] => "Dir.glob(#{File.join(@state, "pairs", "*", "ar*").dump}).each { File.rename(it, \"\#{it}.away\") }\n"
-    }.each do |(name, reason), code|
-      late = File.join(@main, "memory/#{name}.md")
-      code += <<~RUBY
-        Wt::Pairs.prepend(Module.new do
-          def synchronize(...)
-            File.write(#{late.dump}, "late\n")
-            super
-          end
-        end)
-      RUBY
-      status, out, err = wt_with_patch(code, "sync", dir: @tree)
+    no_unison = path_with_only(Dir.mktmpdir("bin", sandbox), "git")
+    {"missing" => "unison: command not found", "archives" => "recovery needed"}.each do |name, reason|
+      Dir.glob(File.join(@state, "pairs", "*", "ar*")).each { File.rename(it, "#{it}.away") } if name == "archives"
+      late = {at: "pairs.synchronize", write: [File.join(@main, "memory/#{name}.md"), "late\n"]}
+      status, out, err = wt_at(late, "sync", dir: @tree, env: (name == "missing") ? {"PATH" => no_unison} : {})
 
       assert_equal 20, status, name
       assert_includes out + err, reason
@@ -193,17 +172,9 @@ class SavedVersionsTest < Minitest::Test
   def test_the_leftovers_of_a_merge_are_not_saved
     hub("memory/a.md", LINES.join)
     sync
-    code = <<~RUBY
-      Wt::Unison.prepend(Module.new do
-        def sync(**)
-          File.write(#{File.join(@main, "memory/.unison.merge1-a.md").dump}, "left\n")
-          super.with(status: nil, complete: false, transferred: 0)
-        end
-      end)
-    RUBY
     tree("memory/b.md", "b\n")
 
-    assert_equal 20, wt_with_patch(code, "sync", dir: @tree).first
+    assert_equal 20, sync_with_unison("kill -KILL $$\n", before: "echo left > '#{File.join(@main, "memory/.unison.merge1-a.md")}'\n").first
     assert_path_exists File.join(@main, "memory/.unison.merge1-a.md")
     assert_empty versions("memory/.unison.merge1-a.md")
     assert_equal [[@tree, "b\n"]], versions("memory/b.md")
@@ -379,13 +350,7 @@ class SavedVersionsTest < Minitest::Test
     assert_equal [[HUB, "a\n"], [HUB, "b\n"]], versions("memory/a.md")
     assert_equal 0, wt("compact", dir: @main).first
     # The deletion, stopped when the repository has already left its place.
-    code = <<~RUBY
-      FileUtils.singleton_class.prepend(Module.new do
-        def rm_r(list, **) = Dir.glob("history-*", base: list.to_s).any? ? Process.kill(:KILL, Process.pid) : super
-      end)
-    RUBY
-
-    assert_nil wt_with_patch(code, "compact", "--clear", dir: @main).first
+    assert_nil wt_at({at: "file_utils.rm_r history", kill: "KILL"}, "compact", "--clear", dir: @main).first
     refute_path_exists saved_git
     refute_empty Dir.children(File.join(@state, "tmp"))
     sync
@@ -535,5 +500,17 @@ class SavedVersionsTest < Minitest::Test
 
   private
 
-  def kill(name, after, *, dir:) = wt_with_patch("NAME = #{name.dump}\nAFTER = #{after}\n#{KILL}", *, dir:)
+  # Runs wt with a SIGKILL when it is about to run the Git command +name+, or right +after+ it.
+  def kill(name, after, *, dir:)
+    git = path_with_fake("git", <<~SH)
+      case " $* " in *" #{name} "*) #{'"$REAL" "$@";' if after} kill -KILL $PPID; exit;; esac
+      exec "$REAL" "$@"
+    SH
+    wt(*, dir:, env: {"PATH" => git})
+  end
+
+  # Runs wt sync with a Unison that does its work, says nothing of it, not even the summary, and ends with +script+.
+  def sync_with_unison(script, before: "")
+    wt("sync", dir: @tree, env: {"PATH" => path_with_fake("unison", "#{before}\"$REAL\" \"$@\" > /dev/null 2>&1\n#{script}")})
+  end
 end

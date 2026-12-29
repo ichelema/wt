@@ -690,46 +690,18 @@ class RemoveTest < Minitest::Test
     refute_path_exists marker
   end
 
-  # A file changed after the synchronization and before the comparison, without a race: a driver
-  # runs the CLI in its own process and writes the file at the moment the mode names. "before"
-  # writes it before the first reading of the replicas, "between" between the two readings.
-  CHANGE_DRIVER = <<~RUBY
-    require "wt"
-    mode, file = ARGV.shift(2)
-    write = -> { File.write(file, "late\\n") }
-    Wt::Sync.prepend(Module.new do
-      define_method(:compare_with_hub) do |worktree|
-        if mode == "before" then write.call
-        else
-          readings = 0
-          Wt::Manifest.singleton_class.prepend(Module.new do
-            define_method(:of) do |root, paths|
-              readings += 1
-              write.call if readings == 3
-              super(root, paths)
-            end
-          end)
-        end
-        super(worktree)
-      end
-    end)
-    exit Wt::CLI.run(ARGV)
-  RUBY
-
+  # A file changed after the synchronization: before the first reading of the replicas, then between the two.
   def test_a_file_changed_after_the_synchronization_blocks_the_removal_with_11
-    needs_ruby "it loads Ruby code into wt"
     id = attached
-    {"before" => "the worktree and the hub still differ", "between" => "a replica changed while wt compared it with the hub"}
-      .each do |mode, message|
-      late = File.join(@tree, "memory/late-#{mode}.md")
+    {"sync.compare_with_hub" => "the worktree and the hub still differ",
+     "sync.compare_again" => "a replica changed while wt compared it with the hub"}.each do |point, message|
+      late = "memory/late-#{point}.md"
 
-      code, out, err = run_clean(RbConfig.ruby, *COVERAGE_OPTIONS, "-I", File.join(ROOT, "lib"), "-e", CHANGE_DRIVER,
-        mode, late, "remove", @tree, dir: @main)
+      code, out, err = wt_at({at: point, write: [File.join(@tree, late), "late\n"]}, "remove", @tree, dir: @main)
 
-      assert_equal [11, "[OK] #{@tree}: synchronization complete\n", "wt: #{message}: memory/late-#{mode}.md; #{UNSAFE}\n"],
-        [code, out, err], mode
+      assert_equal [11, "[OK] #{@tree}: synchronization complete\n", "wt: #{message}: #{late}; #{UNSAFE}\n"], [code, out, err], point
       assert_pair_kept(id)
-      assert_equal "late\n", read(@tree, "memory/late-#{mode}.md")
+      assert_equal "late\n", read(@tree, late)
     end
   end
 

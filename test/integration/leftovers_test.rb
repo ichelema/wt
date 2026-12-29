@@ -152,10 +152,9 @@ class MergeLeftoversTest < Minitest::Test
 
   # The pairs of first and second share two files that the hub and first changed on distinct lines:
   # Unison runs the helper, a Ruby process, for each of them. The wt of first starts with
-  # merge_pause.rb: the helper of +path+ stops +at+ "start" or "merge" (merge_pause_helper.rb) until
+  # the points of wt_points.rb: the helper of +path+ stops +at+ "start" or "merge" until
   # #release, so the test acts at a known point of a real merge. +args+ go to `wt sync`.
   def interrupted_setup(at, path, *args)
-    needs_ruby "it loads Ruby code into wt"
     @first = tree("first")
     @second = tree("second")
     @names = %w[memory/f01.md memory/f02.md]
@@ -169,14 +168,7 @@ class MergeLeftoversTest < Minitest::Test
     Dir.mkdir(@pause)
     @out_file = File.join(sandbox, "sync.out")
     env = clean_env.merge("WT_TEST_PAUSE_DIR" => @pause, "WT_TEST_PAUSE_AT" => at, "WT_TEST_PAUSE_PATH" => path)
-    @wt = Process.spawn(env, *paused_wt_command("sync", *args), chdir: @first, unsetenv_others: true, out: @out_file, err: [:child, :out])
-  end
-
-  # The command of WtCommand#wt_command with the patch that pauses a merge helper, after the
-  # measurement of the coverage.
-  def paused_wt_command(*args)
-    [RbConfig.ruby, *WtCommand::COVERAGE_OPTIONS, "-I", File.join(WtCommand::ROOT, "lib"),
-      "-r", File.join(WtCommand::ROOT, "test", "support", "merge_pause.rb"), File.join(WtCommand::ROOT, "exe", "wt"), *args]
+    @wt = Process.spawn(env, *points_command("sync", *args), chdir: @first, unsetenv_others: true, out: @out_file, err: [:child, :out])
   end
 
   # Waits for the helper to stop at its point and returns the pid of the Unison that runs it.
