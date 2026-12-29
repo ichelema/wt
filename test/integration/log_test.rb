@@ -286,16 +286,16 @@ class LogTest < Minitest::Test
   end
 
   # A file that may not grow stops the write in the middle of the line, like a full disk: what was there
-  # stays as it was. The history is the largest file that this command writes, so it alone meets the limit:
-  # the coverage would be larger, and is not measured here.
+  # stays as it was. The history is the largest file that this command writes, so it alone meets the limit;
+  # only the soft limit is lower, and coverage_child.rb raises it again for its own file.
   def test_a_write_that_stops_halfway_is_taken_back
     synchronized
     File.write(history, File.readlines(history).last * 300, mode: "a")
     before = File.binread(history)
     write_file(@main, "memory/b.md", "b\n")
     # Without the trap the signal XFSZ would end wt.
-    code, out, = run_clean("/bin/sh", "-c", "trap '' XFSZ; exec \"$@\"", "sh", *(wt_command("sync") - COVERAGE_OPTIONS),
-      dir: @tree, rlimit_fsize: before.bytesize + 10)
+    code, out, = run_clean("/bin/sh", "-c", "trap '' XFSZ; exec \"$@\"", "sh", *wt_command("sync"),
+      dir: @tree, rlimit_fsize: [before.bytesize + 10, Process.getrlimit(:FSIZE).last])
 
     assert_equal 0, code
     assert_includes out, "[WARNING] cannot write the history in #{history}: File too large"

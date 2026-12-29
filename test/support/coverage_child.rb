@@ -16,5 +16,7 @@ at_exit do
   result = Coverage.result.select { |path, _| path.start_with?(lib) }
   dir = File.join(root, "coverage", "children")
   FileUtils.mkdir_p(dir)
+  # A test may have lowered the size that a file can reach.
+  Process.setrlimit(:FSIZE, Process.getrlimit(:FSIZE).last)
   File.binwrite(File.join(dir, "#{Process.pid}-#{rand(1 << 30)}.bin"), Marshal.dump(result))
 end
