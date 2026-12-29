@@ -45,16 +45,15 @@ module WtCommand
       return [Native::POINTS_BINARY, *args]
     end
 
-    # Just before exe/wt: the measurement of the coverage must start before the points load wt.
-    wt_command(*args).then { it.insert(it.size - args.size - 1, "-r", File.join(ROOT, Native::POINTS)) }
+    wt_command(*args, options: ["-r", File.join(ROOT, Native::POINTS)])
   end
 
   # Runs +command+ with the variables of clean_env and +env+ alone, like a hook or a cron job that
   # starts wt: nothing of the test process (locale, HOME, PATH, Bundler) reaches it. A nil value in
-  # +env+ removes the variable. +input+ goes to stdin. Returns [exit status, stdout, stderr].
-  def run_clean(*command, dir:, env: {}, input: "")
+  # +env+ removes the variable. +input+ goes to stdin, +options+ to Process.spawn. Returns [exit status, stdout, stderr].
+  def run_clean(*command, dir:, env: {}, input: "", **options)
     stdout, stderr, status = Open3.capture3(clean_env.merge(env), *command, stdin_data: input, chdir: dir,
-      unsetenv_others: true)
+      unsetenv_others: true, **options)
     [status.exitstatus, stdout, stderr]
   end
 
@@ -118,11 +117,12 @@ module WtCommand
     dirs.uniq.join(File::PATH_SEPARATOR)
   end
 
-  def wt_command(*args)
+  # +options+ are the ones of Ruby, after the measurement of the coverage, which must start before they load wt.
+  def wt_command(*args, options: [])
     native_started
     return [Native::BINARY, *args] if Native::BINARY
 
-    [RbConfig.ruby, *COVERAGE_OPTIONS, "-I", File.join(ROOT, "lib"), File.join(ROOT, "exe", "wt"), *args]
+    [RbConfig.ruby, *COVERAGE_OPTIONS, *options, "-I", File.join(ROOT, "lib"), File.join(ROOT, "exe", "wt"), *args]
   end
 
   # The first executable +program+ in the PATH of the test process, or nil.

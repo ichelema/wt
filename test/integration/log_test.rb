@@ -294,10 +294,10 @@ class LogTest < Minitest::Test
     before = File.binread(history)
     write_file(@main, "memory/b.md", "b\n")
     # Without the trap the signal XFSZ would end wt.
-    out, _, status = Open3.capture3(clean_env, "/bin/sh", "-c", "trap '' XFSZ; exec \"$@\"", "sh", *(wt_command("sync") - COVERAGE_OPTIONS),
-      chdir: @tree, unsetenv_others: true, rlimit_fsize: before.bytesize + 10)
+    code, out, = run_clean("/bin/sh", "-c", "trap '' XFSZ; exec \"$@\"", "sh", *(wt_command("sync") - COVERAGE_OPTIONS),
+      dir: @tree, rlimit_fsize: before.bytesize + 10)
 
-    assert_equal 0, status.exitstatus
+    assert_equal 0, code
     assert_includes out, "[WARNING] cannot write the history in #{history}: File too large"
     assert_equal before, File.binread(history)
     assert_equal "b\n", File.read(File.join(@tree, "memory/b.md"))
