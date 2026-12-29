@@ -12,7 +12,6 @@ module Wt
     # The line breaks of YAML 1.1, as libyaml reads them: after one of them a key may begin.
     BREAK = /\r\n|[\n\r\u0085\u2028\u2029]/
     KEY = /\A("(?:[^"\\]|\\.)*"|'(?:[^']|'')*'|[^\s\uFEFF"'#\[\]{},&*!|>%@`-].*?)[ \t]*:(?=[ \t]|\z)/
-    ITEM = /\A( *- +)(\S.*)\z/
     MARKER = /\A(---|\.\.\.)(?=[ \t]|\z)/
 
     attr_reader :keys, :documents, :items, :lines
@@ -78,12 +77,14 @@ module Wt
       @known = false
     end
 
+    # The line of an item is YAML by itself. One that goes on below reads as another value, or as nil.
     def item(line, index)
-      match = ITEM.match(line)
-      value = YAML.safe_load("- #{match[2]}\n").first if match
-      @items << Item.new(value:, start_line: index, start_column: match ? match[1].bytesize : 0)
-    rescue Psych::Exception
-      @items << Item.new(value: nil, start_line: index, start_column: 0)
+      value = begin
+        YAML.safe_load(line).first
+      rescue Psych::Exception
+        nil
+      end
+      @items << Item.new(value:, start_line: index, start_column: line[/\A *- */].size)
     end
   end
 end

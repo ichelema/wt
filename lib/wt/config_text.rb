@@ -50,13 +50,12 @@ module Wt
       raise unknown
     end
 
-    # The nodes of the list. Each one must be on a line of its own, after its dash: Psych and Ruby may
-    # also count the lines in two ways (a carriage return alone), and then the dash is not there.
+    # The items of the list. Each one must be on a line of its own, after its dash, and YAML must count the
+    # lines as Ruby does: it ends one also at a carriage return alone.
     def items(lines)
       text = lines.join.force_encoding(Encoding::UTF_8)
       outline = ConfigOutline.new(text)
-      # YAML ends a line also where Ruby does not, as at a carriage return alone.
-      same = outline.lines == lines.join.split("\n", -1).size
+      same = outline.lines == text.count("\n") + 1
       raise unknown unless same && outline.items.map(&:value) == YAML.safe_load(text)["paths"]
 
       outline.items
