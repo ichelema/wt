@@ -502,7 +502,7 @@ class SavedVersionsTest < Minitest::Test
 
   # Runs wt with a SIGKILL when it is about to run the Git command +name+, or right +after+ it.
   def kill(name, after, *, dir:)
-    git = path_with("git", <<~SH)
+    git = path_with_fake("git", <<~SH)
       case " $* " in *" #{name} "*) #{'"$REAL" "$@";' if after} kill -KILL $PPID; exit;; esac
       exec "$REAL" "$@"
     SH
@@ -511,6 +511,6 @@ class SavedVersionsTest < Minitest::Test
 
   # Runs wt sync with a Unison that does its work, says nothing of it, not even the summary, and ends with +script+.
   def sync_with_unison(script, before: "")
-    wt("sync", dir: @tree, env: {"PATH" => path_with("unison", "#{before}\"$REAL\" \"$@\" > /dev/null 2>&1\n#{script}")})
+    wt("sync", dir: @tree, env: {"PATH" => path_with_fake("unison", "#{before}\"$REAL\" \"$@\" > /dev/null 2>&1\n#{script}")})
   end
 end

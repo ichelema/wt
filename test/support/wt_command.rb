@@ -101,7 +101,7 @@ module WtCommand
 
   # The PATH of clean_env with the shell code +script+ in the place of +program+, which it can run as "$REAL": it
   # ends wt ($PPID) or the program at a known moment, for a binary too.
-  def path_with(program, script)
+  def path_with_fake(program, script)
     dir = Dir.mktmpdir(program, sandbox)
     File.write(File.join(dir, program), "#!/bin/sh\nREAL='#{find_program(program)}'\n#{script}", perm: 0o755)
     [dir, clean_path].join(File::PATH_SEPARATOR)

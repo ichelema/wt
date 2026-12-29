@@ -22,7 +22,7 @@ class SignalsTest < Minitest::Test
   # A PATH whose unison says when it starts, waits, runs the real one and says when it ends.
   def slow_unison
     @ready, @ended = %w[ready ended].map { File.join(sandbox, it) }
-    path_with("unison", <<~SH)
+    path_with_fake("unison", <<~SH)
       touch '#{@ready}'
       sleep 0.6
       "$REAL" "$@"
