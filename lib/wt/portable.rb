@@ -19,7 +19,7 @@ module Wt
       parent = File.dirname(path)
       mkdir_p(parent, mode:) unless parent == path
       begin
-        Dir.mkdir(path)
+        Dir.mkdir(path, mode || 0o777)
         File.chmod(mode, path) if mode
       rescue SystemCallError
         raise unless File.directory?(path)
