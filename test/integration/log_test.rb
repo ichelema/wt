@@ -185,15 +185,11 @@ class LogTest < Minitest::Test
     first, second = tree("first"), tree("second")
     write_file(@main, "memory/a.md", "a\n")
     # The hub changes after the first pair ran: a second pass, which only the first pair needs.
-    code, out, = wt_with_patch(<<~RUBY, "sync", "--all", dir: @main)
-      Wt::Pairs.prepend(Module.new do
-        def synchronize(pair, **)
-          super.tap { File.write(#{File.join(@main, "memory/late.md").dump}, "late\\n") unless @late || !(@late = true) }
-        end
-      end)
-    RUBY
+    late = {at: "pairs.synchronized", call: 1, write: [File.join(@main, "memory/late.md"), "late\n"]}
+    code, out, = wt_at(late, "sync", "--all", dir: @main)
 
     assert_equal 0, code, out
+    assert_equal "late\n", File.read(File.join(first, "memory/late.md")), "no second pass"
     lines = logged
 
     assert_equal 3, lines.grep(/new pair/).size, lines.inspect
@@ -289,24 +285,20 @@ class LogTest < Minitest::Test
     assert_equal 0, wt("remove", @tree, dir: @main).first
   end
 
-  # A full disk in the middle of the line: what was there stays as it was.
+  # A file that may not grow stops the write in the middle of the line, like a full disk: what was there
+  # stays as it was. The history is the largest file that this command writes, so it alone meets the limit:
+  # the coverage would be larger, and is not measured here.
   def test_a_write_that_stops_halfway_is_taken_back
     synchronized
+    File.write(history, File.readlines(history).last * 300, mode: "a")
     before = File.binread(history)
     write_file(@main, "memory/b.md", "b\n")
-    code, out, = wt_with_patch(<<~RUBY, "sync", dir: @tree)
-      File.prepend(Module.new do
-        def write(text)
-          return super unless path.end_with?("history.jsonl")
+    # Without the trap the signal XFSZ would end wt.
+    out, _, status = Open3.capture3(clean_env, "/bin/sh", "-c", "trap '' XFSZ; exec \"$@\"", "sh", *(wt_command("sync") - COVERAGE_OPTIONS),
+      chdir: @tree, unsetenv_others: true, rlimit_fsize: before.bytesize + 10)
 
-          super(text[0, 10])
-          raise Errno::ENOSPC
-        end
-      end)
-    RUBY
-
-    assert_equal 0, code
-    assert_includes out, "[WARNING] cannot write the history in #{history}: No space left on device"
+    assert_equal 0, status.exitstatus
+    assert_includes out, "[WARNING] cannot write the history in #{history}: File too large"
     assert_equal before, File.binread(history)
     assert_equal "b\n", File.read(File.join(@tree, "memory/b.md"))
   end
@@ -317,7 +309,7 @@ class LogTest < Minitest::Test
     write_file(@main, "memory/a.md", "hub\n")
     write_file(@tree, "memory/a.md", "worktree\n")
 
-    assert_nil wt_with_patch("Wt::Pairs.prepend(Module.new { def record(...) = Process.kill(:KILL, Process.pid) })\n", "sync", dir: @tree).first
+    assert_nil wt_at({at: "pairs.record", kill: "KILL"}, "sync", dir: @tree).first
     assert_equal 10, sync.first
     id = conflict_id("memory/a.md")
     conflict = ["[CONFLICT] #{@tree}: 1 conflict", "  conflict: memory/a.md (merge conflict) #{id}"]
@@ -330,15 +322,7 @@ class LogTest < Minitest::Test
     synchronized("memory/a.md" => LINES.join, "memory/b.md" => "b\n")
     write_file(@main, "memory/a.md", ["hub\n", *LINES.drop(1)].join)
     write_file(@tree, "memory/a.md", [*LINES.take(8), "worktree\n"].join)
-    code, = wt_with_patch(<<~RUBY, "sync", dir: @tree)
-      Wt::Pairs.prepend(Module.new do
-        def synchronize(...)
-          raise Wt::Error, "boom" if @merged
-
-          super.tap { @merged = true }
-        end
-      end)
-    RUBY
+    code, = wt_at({at: "pairs.synchronize", call: 2, raise: "boom"}, "sync", dir: @tree)
 
     assert_equal 20, code
     assert_equal ["[ERROR] #{@tree}: 1 change, 1 error", "  merge not confirmed: memory/a.md", "  error: boom"], logged.last(3)
@@ -372,11 +356,8 @@ class LogTest < Minitest::Test
     write_file(@main, "memory/a.md", "hub\n")
     write_file(@tree, "memory/a.md", "worktree\n")
     write_file(@main, "memory/b.md", "changed\n")
-    code, out, = wt_with_patch(<<~RUBY, "sync", dir: @tree)
-      Wt::Pairs.prepend(Module.new do
-        def synchronize(pair, **) = super.tap { File.write(#{File.join(@main, "memory/late.md").dump}, "late\n") }
-      end)
-    RUBY
+    late = {at: "pairs.synchronized", write: [File.join(@main, "memory/late.md"), "late\n"]}
+    code, out, = wt_at(late, "sync", dir: @tree)
 
     assert_equal 10, code, out
     assert_equal ["[CONFLICT] #{@tree}: 1 change, 1 conflict", "  updated: memory/b.md"], logged.last(3).take(2)
@@ -420,7 +401,7 @@ class LogTest < Minitest::Test
   def test_names_that_wt_cannot_tell
     synchronized
     write_file(@main, "memory/b.md", "b\n")
-    code, out, err = wt_with_patch("Wt::Manifest.singleton_class.prepend(Module.new { def states(...) = raise(Wt::Error, \"no\") })\n", "sync", dir: @tree)
+    code, out, err = wt_at({at: "manifest.states", raise: "no"}, "sync", dir: @tree)
 
     assert_equal [0, "[OK] #{@tree}: synchronization complete\n", ""], [code, out, err]
     assert_equal [*registered, "[OK] #{@tree}: 1 change"], logged

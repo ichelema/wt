@@ -27,16 +27,6 @@ class DiffTest < Minitest::Test
   USAGE = "Usage: wt diff <file> [--worktree <path>]"
   NOT_INITIALIZED = "wt: wt is not initialized in this repository: run 'wt init'\n"
 
-  # Loaded before exe/wt: SIGKILL right after the first replica is renamed.
-  KILL_AFTER_FIRST_WRITE = <<~RUBY
-    Wt::Resolve.prepend(Module.new do
-      private def replace(...)
-        super
-        Process.kill(:KILL, Process.pid)
-      end
-    end)
-  RUBY
-
   def setup
     @main = create_repo("repo")
     assert_equal 0, wt("init", dir: @main).first
@@ -344,13 +334,14 @@ class DiffTest < Minitest::Test
       *change("memory/c.md", "hub", "worktree", "newer", "worktree")), ""], show("memory/c.md")
   end
 
-  # `wt sync` waits for the resolution: the way out is the command that completes it.
+  # `wt sync` waits for the resolution: the way out is the command that completes it. SIGKILL comes right after
+  # the first replica is renamed.
   def test_an_interrupted_resolution_shows_the_command_that_completes_it
     synchronized("memory/a.md" => "a\n")
     id = conflicting("memory/a.md", hub: "hub\n", worktree: "worktree\n")
     assert_equal 0, wt("resolve", "memory/a.md", "--manual", dir: @tree).first
 
-    assert_nil wt_with_patch(KILL_AFTER_FIRST_WRITE, "resolve", "memory/a.md", "--local", dir: @tree).first
+    assert_nil wt_at({at: "resolve.replaced", kill: "KILL"}, "resolve", "memory/a.md", "--local", dir: @tree).first
     assert_path_exists File.join(conflicts_dir, id, "journal.json")
     assert_equal [0, output("memory/a.md", id, MERGE, "  interrupted: a 'wt resolve' stopped before it finished writing the replicas",
       *change("memory/a.md", "base", "hub", "a", "hub"), *change("memory/a.md", "base", "worktree", "a", "worktree"),

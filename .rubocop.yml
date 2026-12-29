@@ -52,14 +52,9 @@ Performance/CollectionLiteralInLoop:
     - 'test/integration/wt_command_test.rb'
     - 'test/unit/runner_test.rb'
 
-ThreadSafety/ClassAndModuleAttributes:
-  Exclude:
-    - 'test/integration/sync_all_test.rb'
-
 ThreadSafety/DirChdir:
   Exclude:
     - 'test/integration/repository_test.rb'
-    - 'test/integration/sync_all_test.rb'
 
 ThreadSafety/NewThread:
   Exclude:

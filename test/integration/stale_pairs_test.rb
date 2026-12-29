@@ -709,24 +709,13 @@ class StalePairsTest < Minitest::Test
 
   # Ctrl-C after the directory and before the registry: an entry without a directory, for a pair that
   # is not active.
-  class InterruptedAtTheRegistry < Wt::Pairs
-    private
-
-    def write_file(path, content)
-      raise Interrupt if path == registry_path
-
-      super
-    end
-  end
-
   def test_an_interruption_between_the_directory_and_the_registry_leaves_an_entry_that_the_next_sync_deletes
-    needs_ruby "it interrupts the engine in the process of the test"
     kept, gone = trees("kept", "gone")
     synchronized
     id = remove_with_git(gone)
     kept_id = pair_id(kept)
 
-    assert_raises(Interrupt) { InterruptedAtTheRegistry.new(Wt::Repository.discover(@main)).delete_stale }
+    assert_equal [130, "", "wt: interrupted\n"], wt_at({at: "pairs.write_file pairs.json", interrupt: true}, "sync", dir: kept)
     refute_path_exists File.join(pairs_dir, id)
     assert_equal [kept_id, id].sort, registered_ids.sort
     assert_equal [kept_id], pair_dirs

@@ -53,7 +53,7 @@ class SignalsTest < Minitest::Test
 
   # Unison ended and copied the file, and the pair needs no recovery.
   def assert_pair_ready
-    assert_path_exists @ended
+    assert_path_exists @ended if @ended
     assert_equal "b\n", File.read(File.join(@tree, "memory/b.md"))
     code, _, err = wt("sync", dir: @tree)
 
@@ -75,6 +75,16 @@ class SignalsTest < Minitest::Test
       status, err = interrupted_sync(*signals)
 
       assert_equal [Signal.list.fetch(signals.first), ""], [status.termsig, err]
+      assert_pair_ready
+    end
+  end
+
+  # A signal while wt saves the fingerprint of the pair, after Unison ended.
+  {"INT" => [130, "wt: interrupted\n"], "TERM" => [nil, ""]}.each do |signal, ending|
+    define_method(:"test_a_sig#{signal.downcase}_while_wt_saves_the_fingerprint_leaves_the_pair_ready") do
+      code, _, err = wt_at({at: "pairs.write_file pairs.json", kill: signal}, "sync", dir: @tree)
+
+      assert_equal ending, [code, err]
       assert_pair_ready
     end
   end

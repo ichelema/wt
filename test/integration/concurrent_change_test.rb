@@ -8,7 +8,7 @@ require_relative "../support/conflict_entries"
 
 # A replica that changes while `wt sync` synchronizes it (ICH-808; WT_PLAN.md, sections 3, 5, 7 and
 # 14, E66 and E67): wt tries once more, then exits with 11. Real Git worktrees and the real Unison;
-# merge_pause.rb stops a merge helper at a known point, or makes every helper change a file.
+# wt_points.rb stops a merge helper at a known point, or makes every helper change a file.
 class ConcurrentChangeTest < Minitest::Test
   include GitSandbox
   include WtCommand
@@ -16,7 +16,6 @@ class ConcurrentChangeTest < Minitest::Test
 
   A = "memory/a.md"
   B = "memory/b.md"
-  SUPPORT = File.join(WtCommand::ROOT, "test", "support")
   AGAIN = "run 'wt sync' again"
 
   def setup
@@ -80,13 +79,7 @@ class ConcurrentChangeTest < Minitest::Test
     write_file(@tree, path, lines(4 => "worktree\n"))
   end
 
-  # exe/wt with the helpers of merge_pause.rb, loaded after the measurement of the coverage.
-  def paused_command(*args)
-    needs_ruby "it loads Ruby code into wt"
-    wt_command(*args).then { |command| command.insert(command.size - args.size - 1, "-r", File.join(SUPPORT, "merge_pause.rb")) }
-  end
-
-  # Runs `wt <args>` with the helper of +path+ stopped +at+ a point of merge_pause_helper.rb, calls the
+  # Runs `wt <args>` with the helper of +path+ stopped +at+ a point of wt_points.rb, calls the
   # block there, then lets it go; with more paths it does so for each one, in order, and the block gets
   # the path. Returns [exit status, stdout, stderr].
   def wt_while(*args, at: "merge", path: A, dir: @tree, env: {})
@@ -94,7 +87,7 @@ class ConcurrentChangeTest < Minitest::Test
     pause = Dir.mktmpdir("pause", sandbox)
     files = %w[out err].map { File.join(pause, it) }
     env = clean_env.merge("WT_TEST_PAUSE_DIR" => pause, "WT_TEST_PAUSE_AT" => at, "WT_TEST_PAUSE_PATH" => paths.join("\n"), **env)
-    @pid = Process.spawn(env, *paused_command(*args), chdir: dir, unsetenv_others: true, out: files[0], err: files[1])
+    @pid = Process.spawn(env, *points_command(*args), chdir: dir, unsetenv_others: true, out: files[0], err: files[1])
     paths.each_with_index do |name, index|
       suffix = index.zero? ? "" : index.to_s
       wait_until("the helper of #{name.inspect} did not pause") { File.exist?(File.join(pause, "paused#{suffix}")) }
@@ -109,7 +102,7 @@ class ConcurrentChangeTest < Minitest::Test
 
   # Runs `wt <args>` with every merge helper adding a line to +file+ +at+ a point of its work.
   def wt_changing(file, *args, at: "merge", dir: @tree)
-    run_clean(*paused_command(*args), dir:, env: {"WT_TEST_CHANGE_FILE" => file, "WT_TEST_CHANGE_AT" => at})
+    run_clean(*points_command(*args), dir:, env: {"WT_TEST_CHANGE_FILE" => file, "WT_TEST_CHANGE_AT" => at})
   end
 
   def wait_until(message)
@@ -332,7 +325,7 @@ class ConcurrentChangeTest < Minitest::Test
     diverge
     env = {"WT_TEST_CHANGE_FILE" => File.join(@tree, A), "WT_TEST_CHANGE_AT" => "end", "WT_TEST_CHANGE_LINES" => "8,6"}
 
-    assert_equal 11, run_clean(*paused_command("sync"), dir: @tree, env:).first
+    assert_equal 11, run_clean(*points_command("sync"), dir: @tree, env:).first
     assert_equal lines(4 => "worktree\n", 6 => "late\n", 8 => "late\n"), read(@tree, A)
     code, out, err = sync
 
@@ -546,7 +539,7 @@ class ConcurrentChangeTest < Minitest::Test
     diverge
     input = JSON.generate("cwd" => @main, "tool_input" => {"command" => "git worktree remove #{@tree}"})
 
-    code, _, err = run_clean(*paused_command("hook", "pre-tool-use"), dir: @main, input:,
+    code, _, err = run_clean(*points_command("hook", "pre-tool-use"), dir: @main, input:,
       env: {"WT_TEST_CHANGE_FILE" => File.join(@tree, A), "WT_TEST_CHANGE_AT" => "merge"})
 
     assert_equal 2, code

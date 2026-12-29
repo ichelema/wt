@@ -28,16 +28,9 @@ class ResolveTest < Minitest::Test
   NOT_INITIALIZED = "wt is not initialized in this repository: run 'wt init'"
   TEMPORARY = /\A\.unison\.wt-\h{16}\.unison\.tmp\z/
 
-  # Loaded before exe/wt: SIGKILL right after the first replica is renamed, or before it.
-  KILL_AFTER_FIRST_WRITE = <<~RUBY
-    Wt::Resolve.prepend(Module.new do
-      private def replace(...)
-        super
-        Process.kill(:KILL, Process.pid)
-      end
-    end)
-  RUBY
-  KILL_BEFORE_FIRST_WRITE = "Wt::Resolve.prepend(Module.new { private def replace(...) = Process.kill(:KILL, Process.pid) })\n"
+  # SIGKILL right after the first replica is renamed, or before it (wt_points.rb).
+  KILL_AFTER_FIRST_WRITE = {at: "resolve.replaced", kill: "KILL"}.freeze
+  KILL_BEFORE_FIRST_WRITE = {at: "resolve.replace", kill: "KILL"}.freeze
 
   def setup
     @main = create_repo("repo")
@@ -56,7 +49,7 @@ class ResolveTest < Minitest::Test
 
   def resolve(*args, dir: @tree, env: {}) = wt("resolve", *args, dir:, env:)
 
-  def resolve_with_patch(code, *args, dir: @tree) = wt_with_patch(code, "resolve", *args, dir:)
+  def resolve_at(points, *args, dir: @tree) = wt_at(points, "resolve", *args, dir:)
 
   def tree(name) = add_worktree(@main, File.join(sandbox, name), "--detach")
 
@@ -448,15 +441,15 @@ class ResolveTest < Minitest::Test
   def test_t14_a_marker_that_cannot_be_written_after_the_report
     synchronized("memory/a.md" => "a\n")
     id = conflicting("memory/a.md")
-    patch = "Wt::ConflictRegistry.prepend(Module.new { def mark_analyzed(*) = raise(Errno::ENOSPC, \"metadata.json\") })\n"
+    full = {at: "registry.mark_analyzed", full: "metadata.json"}
     message = "wt: the copies of memory/a.md are written, but wt could not mark the snapshot as analyzed (No space left on " \
               "device - metadata.json): an action needs 'wt resolve --manual' again\n"
 
-    code, out, err = resolve_with_patch(patch, "memory/a.md", "--manual")
+    code, out, err = resolve_at(full, "memory/a.md", "--manual")
 
     assert_equal [20, message], [code, err]
     assert_includes out, "  hub: "
-    code, out, err = resolve_with_patch(patch, "memory/a.md", "--manual", "--json")
+    code, out, err = resolve_at(full, "memory/a.md", "--manual", "--json")
 
     assert_equal [20, message, 1], [code, err, out.lines.size]
     assert_equal "manual", JSON.parse(out)["action"]
@@ -838,7 +831,7 @@ class ResolveTest < Minitest::Test
     manual("memory/a.md")
     merged = merged_file("merged\n")
 
-    assert_nil resolve_with_patch(KILL_AFTER_FIRST_WRITE, "memory/a.md", "--apply", merged).first
+    assert_nil resolve_at(KILL_AFTER_FIRST_WRITE, "memory/a.md", "--apply", merged).first
     assert_equal ["merged\n", "memory/a.md, worktree\n"], [read(@main, "memory/a.md"), read(@tree, "memory/a.md")]
     assert_path_exists journal(id)
     assert_equal [0, 1], [@main, @tree].map { Dir.children(File.join(it, "memory")).grep(TEMPORARY).size }
@@ -897,14 +890,8 @@ class ResolveTest < Minitest::Test
     id = conflicting("memory/a.md")
     manual("memory/a.md")
 
-    code, out, = resolve_with_patch(<<~RUBY, "memory/a.md", "--apply", merged_file("merged\n"))
-      Wt::Resolve.prepend(Module.new do
-        private def finish(entry)
-          File.write(File.join(@pair.worktree, entry.path), "changed before the synchronization\n")
-          super
-        end
-      end)
-    RUBY
+    late = {at: "resolve.finish", write: [File.join(@tree, "memory/a.md"), "changed before the synchronization\n"]}
+    code, out, = resolve_at(late, "memory/a.md", "--apply", merged_file("merged\n"))
 
     assert_equal 10, code, out
     assert_equal "[OPEN] #{@tree}: memory/a.md (#{id}): written with --apply; the conflict is still open", out.lines(chomp: true).first
@@ -919,14 +906,8 @@ class ResolveTest < Minitest::Test
     id = conflicting("memory/a.md")
     manual("memory/a.md")
 
-    code, out, err = resolve_with_patch(<<~RUBY, "memory/a.md", "--apply", merged_file("merged\n"))
-      Wt::Resolve.prepend(Module.new do
-        private def replace(entry, journal, side)
-          super
-          File.write(File.join(@pair.worktree, entry.path), "changed between the writes\n") if side == "hub"
-        end
-      end)
-    RUBY
+    late = {at: "resolve.replaced hub", write: [File.join(@tree, "memory/a.md"), "changed between the writes\n"]}
+    code, out, err = resolve_at(late, "memory/a.md", "--apply", merged_file("merged\n"))
 
     assert_equal [20, "", "wt: a replica changed while wt wrote it; #{interruption(id)}\n"], [code, out, err]
     assert_equal ["merged\n", "changed between the writes\n"], [read(@main, "memory/a.md"), read(@tree, "memory/a.md")]
@@ -989,7 +970,7 @@ class ResolveTest < Minitest::Test
     manual("memory/a.md")
     merged = merged_file("merged\n")
 
-    assert_nil resolve_with_patch(KILL_BEFORE_FIRST_WRITE, "memory/a.md", "--apply", merged).first
+    assert_nil resolve_at(KILL_BEFORE_FIRST_WRITE, "memory/a.md", "--apply", merged).first
     data = JSON.parse(File.read(journal(id)))
 
     assert_equal ["apply", sha("merged\n")], [data["action"], data.dig("target", "sha256")]
@@ -1013,7 +994,7 @@ class ResolveTest < Minitest::Test
     synchronized("memory/a.md" => "a\n")
     id, merged = interrupted
 
-    assert_nil resolve_with_patch(KILL_BEFORE_FIRST_WRITE, "memory/a.md", "--apply", merged).first
+    assert_nil resolve_at(KILL_BEFORE_FIRST_WRITE, "memory/a.md", "--apply", merged).first
     assert_equal ["merged\n", "memory/a.md, worktree\n"], [read(@main, "memory/a.md"), read(@tree, "memory/a.md")]
     assert_path_exists journal(id)
     assert_equal [20, "wt: #{interruption(id)}\n"], sync.values_at(0, 2)
@@ -1049,9 +1030,9 @@ class ResolveTest < Minitest::Test
     synchronized("memory/a.md" => "a\n", "memory/b.md" => "b\n")
     id = conflicting("memory/a.md")
     manual("memory/a.md")
-    patch = "Wt::Sync.prepend(Module.new { def run_locked(*) = raise(Wt::Error, @all ? \"all pairs failed\" : \"the pair failed\") })\n"
+    failures = [{at: "sync.run_locked pair", raise: "the pair failed"}, {at: "sync.run_locked all", raise: "all pairs failed"}]
 
-    code, out, err = resolve_with_patch(patch, "memory/a.md", "--apply", merged_file("merged\n"))
+    code, out, err = resolve_at(failures, "memory/a.md", "--apply", merged_file("merged\n"))
 
     assert_equal 20, code
     assert_equal "[OPEN] #{@tree}: memory/a.md (#{id}): written with --apply; the conflict is still open", out.lines(chomp: true).first
@@ -1059,7 +1040,7 @@ class ResolveTest < Minitest::Test
     conflicting("memory/b.md")
     manual("memory/b.md")
 
-    code, out, = resolve_with_patch(patch, "memory/b.md", "--apply", merged_file("merged\n"), "--json")
+    code, out, = resolve_at(failures, "memory/b.md", "--apply", merged_file("merged\n"), "--json")
 
     assert_equal [20, false, "the pair failed; all pairs failed", []], [code, *JSON.parse(out).values_at("ok", "message", "syncs")]
   end
@@ -1087,9 +1068,8 @@ class ResolveTest < Minitest::Test
     synchronized("memory/a.md" => "a\n")
     id, merged = interrupted
     hub = File.join(@main, "memory/a.md")
-    patch = "Wt::Resolve.prepend(Module.new { private def prepare(*) = File.write(#{hub.inspect}, \"edited\\n\").then { super } })\n"
 
-    code, out, err = resolve_with_patch(patch, "memory/a.md", "--apply", merged)
+    code, out, err = resolve_at({at: "resolve.prepare", write: [hub, "edited\n"]}, "memory/a.md", "--apply", merged)
 
     assert_equal 20, code, out
     assert_includes err, "a replica changed while wt wrote it; #{interruption(id)}"
@@ -1105,9 +1085,8 @@ class ResolveTest < Minitest::Test
     synchronized("memory/a.md" => "a\n")
     id, merged = interrupted
     hub = File.join(@main, "memory/a.md")
-    patch = "Wt::Resolve.prepend(Module.new { private def replace(*) = File.write(#{hub.inspect}, \"edited\\n\").then { super } })\n"
 
-    code, out, err = resolve_with_patch(patch, "memory/a.md", "--apply", merged)
+    code, out, err = resolve_at({at: "resolve.replace", write: [hub, "edited\n"]}, "memory/a.md", "--apply", merged)
 
     assert_equal [20, ""], [code, out]
     assert_includes err, "a replica changed while wt wrote it; #{interruption(id)}"
@@ -1130,10 +1109,8 @@ class ResolveTest < Minitest::Test
       id = conflicting("memory/a.md")
       manual("memory/a.md")
       hub = File.join(@main, "memory/a.md")
-      patch = "Wt::Resolve.prepend(Module.new { private def replace(entry, journal, side) = " \
-              "(File.write(#{hub.inspect}, \"edited\\n\") if side == \"worktree\").then { super } })\n"
 
-      code, out, err = resolve_with_patch(patch, "memory/a.md", *action)
+      code, out, err = resolve_at({at: "resolve.replace worktree", write: [hub, "edited\n"]}, "memory/a.md", *action)
 
       assert_equal [20, ""], [code, out], action.inspect
       assert_includes err, "a replica changed while wt wrote it"
@@ -1162,8 +1139,8 @@ class ResolveTest < Minitest::Test
     manual("memory/sub/x.md")
     merged = merged_file("merged\n")
 
-    assert_nil resolve_with_patch(KILL_AFTER_FIRST_WRITE, "memory/sub/x.md", "--apply", merged).first
-    assert_nil resolve_with_patch(KILL_BEFORE_FIRST_WRITE, "memory/sub/x.md", "--apply", merged).first
+    assert_nil resolve_at(KILL_AFTER_FIRST_WRITE, "memory/sub/x.md", "--apply", merged).first
+    assert_nil resolve_at(KILL_BEFORE_FIRST_WRITE, "memory/sub/x.md", "--apply", merged).first
     assert_equal "merged\n", read(@main, "memory/sub/x.md")
     refute_path_exists File.join(@tree, "memory/sub/x.md")
     write_file(@main, "memory/sub/x.md", "x, hub\n")
@@ -1199,7 +1176,7 @@ class ResolveTest < Minitest::Test
     id = conflicting("memory/a.md")
     manual("memory/a.md")
 
-    assert_nil resolve_with_patch(KILL_BEFORE_FIRST_WRITE, "memory/a.md", "--root").first
+    assert_nil resolve_at(KILL_BEFORE_FIRST_WRITE, "memory/a.md", "--root").first
     assert_path_exists journal(id)
 
     code, out, err = resolve("memory/a.md", "--local")

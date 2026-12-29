@@ -346,15 +346,6 @@ class ListTest < Minitest::Test
     assert_equal 0, expected.first
   end
 
-  # Runs exe/wt list with +code+ loaded first: it changes a method of Wt::Pairs to make a race happen
-  # in the window that it names, too short to hit from another process.
-  def list_with_patch(code)
-    needs_ruby "it loads Ruby code into wt"
-    patch = write_file(sandbox, "patch.rb", "require \"fileutils\"\nrequire \"wt\"\n#{code}")
-    run_clean(RbConfig.ruby, "-I", File.join(WtCommand::ROOT, "lib"), "-r", patch, File.join(WtCommand::ROOT, "exe", "wt"),
-      "list", dir: @main)
-  end
-
   # A worktree that disappears between the check of its directory and the read of its marker is
   # gone, not an error (decision of the user of 2026-12-14): before Git names its marker...
   def test_a_worktree_removed_while_list_reads_it_is_unusable
@@ -363,9 +354,7 @@ class ListTest < Minitest::Test
     id = pair_id(tree)
     head = short_head(tree)
 
-    code, out, err = list_with_patch(<<~RUBY)
-      Wt::Pairs.prepend(Module.new { def linked_worktree(dir) = FileUtils.rm_rf(dir).then { super } })
-    RUBY
+    code, out, err = wt_at({at: "pairs.linked_worktree", remove: [tree]}, "list", dir: @main)
 
     assert_equal [0, ""], [code, err]
     assert_equal ["[HUB] #{@main}: main", "[UNUSABLE] #{short(tree)}: detached #{head}; directory missing",
@@ -379,12 +368,9 @@ class ListTest < Minitest::Test
     synchronized
     id = pair_id(tree)
     head = short_head(tree)
+    git_dir = git(tree, "rev-parse", "--absolute-git-dir").chomp
 
-    code, out, err = list_with_patch(<<~RUBY)
-      Wt::Pairs.prepend(Module.new do
-        private def marker_path(worktree) = super.tap { FileUtils.rm_rf([worktree, File.dirname(it)]) }
-      end)
-    RUBY
+    code, out, err = wt_at({at: "pairs.marker_path", remove: [tree, git_dir]}, "list", dir: @main)
 
     assert_equal [0, ""], [code, err]
     assert_equal ["[HUB] #{@main}: main", "[UNUSABLE] #{short(tree)}: detached #{head}; directory missing",
@@ -400,18 +386,7 @@ class ListTest < Minitest::Test
     old = pair_id(tree)
     head = short_head(tree)
 
-    code, out, err = list_with_patch(<<~RUBY)
-      Wt::Pairs.prepend(Module.new do
-        private def marker(worktree)
-          # Set first: #register reads the marker too.
-          unless $renewed
-            $renewed = true
-            register(worktree)
-          end
-          super
-        end
-      end)
-    RUBY
+    code, out, err = wt_at({at: "pairs.marker", call: 1, register: true}, "list", dir: @main)
 
     assert_equal [0, ""], [code, err]
     refute_equal old, pair_id(tree)
