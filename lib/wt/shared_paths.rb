@@ -14,10 +14,10 @@ module Wt
     Change = Data.define(:paths, :exclude_file, :removed, :left) do
       # What the user must know after the change, whatever command made it.
       def lines
-        [*[SharedPaths.removed_line(exclude_file, removed)].compact, *left.map do |entry|
+        [SharedPaths.removed_line(exclude_file, removed), *left.map do |entry|
           "The conflict #{entry.id} (#{ConflictRegistry.text(entry.path)}) stays in 'wt conflicts': wt could not synchronize " \
           "its path any more"
-        end]
+        end].compact
       end
     end
 
