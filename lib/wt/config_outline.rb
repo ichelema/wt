@@ -14,7 +14,7 @@ module Wt
     KEY = /\A("(?:[^"\\]|\\.)*"|'(?:[^']|'')*'|[^\s\uFEFF"'#\[\]{},&*!|>%@`-].*?)[ \t]*:(?=[ \t]|\z)/
     MARKER = /\A(---|\.\.\.)(?=[ \t]|\z)/
 
-    attr_reader :keys, :documents, :items, :lines
+    attr_reader :keys, :documents, :items
 
     # +text+ is valid UTF-8.
     def initialize(text)
@@ -25,9 +25,7 @@ module Wt
       @indent = nil
       @started = false
       @ended = false
-      list = text.split(BREAK, -1)
-      @lines = list.size
-      list.each_with_index { |line, index| read(line, index) }
+      text.split(BREAK, -1).each_with_index { |line, index| read(line, index) }
     end
 
     def known? = @known

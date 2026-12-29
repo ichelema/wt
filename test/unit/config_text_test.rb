@@ -70,6 +70,20 @@ class ConfigTextTest < Minitest::Test
     end
   end
 
+  # YAML ends a line also at these characters: below the list they change nothing for wt, above it or in it
+  # the lines of YAML are not the ones that wt would change.
+  def test_an_unusual_line_break_matters_only_up_to_the_last_path
+    ["\r", "\u0085", "\u2028", "\u2029"].each do |line_break|
+      tail = "version: 1#{line_break}auto_merge_text: false\n# x#{line_break}# y\n"
+
+      assert_equal "paths:\n  - a\n  - b\n  - c\n#{tail}".b, text("paths:\n  - a\n  - b\n#{tail}").add("c"), line_break.inspect
+      assert_equal "paths:\n  - a\n#{tail}".b, text("paths:\n  - a\n  - b\n#{tail}").remove("b"), line_break.inspect
+      ["version: 1\n# x#{line_break}# y\npaths:\n- a\n- b\n", "version: 1\npaths:\n- a # x#{line_break}- b\n", "version: 1\npaths:\n- a\n- b # x#{line_break}max_passes: 3\n"].each do |bytes|
+        assert_raises(Wt::Error, bytes.inspect) { text(bytes).add("c") }
+      end
+    end
+  end
+
   # The last protection: a result that does not read as the list that wt wants is never written.
   def test_a_result_that_reads_as_another_list
     wrong = text("version: 1\npaths:\n- a\n")

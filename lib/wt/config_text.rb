@@ -50,15 +50,17 @@ module Wt
       raise unknown
     end
 
-    # The items of the list. Each one must be on a line of its own, after its dash, and YAML must count the
-    # lines as Ruby does: it ends one also at a carriage return alone.
+    # The items of the list. Each one must be on a line of its own, after its dash, and up to the last one
+    # YAML must count the lines as Ruby does: it ends one also at a carriage return alone.
     def items(lines)
       text = lines.join.force_encoding(Encoding::UTF_8)
-      outline = ConfigOutline.new(text)
-      same = outline.lines == text.count("\n") + 1
-      raise unknown unless same && outline.items.map(&:value) == YAML.safe_load(text)["paths"]
+      items = ConfigOutline.new(text).items
+      raise unknown unless items.map(&:value) == YAML.safe_load(text)["paths"]
 
-      outline.items
+      above = lines.first(items.last.start_line + 1).join.force_encoding(Encoding::UTF_8)
+      raise unknown unless above.scan(ConfigOutline::BREAK).size == above.count("\n")
+
+      items
     end
 
     # +path+ as YAML writes it, with quotes when it needs them, on one line.
