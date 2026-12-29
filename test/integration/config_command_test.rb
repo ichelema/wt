@@ -99,6 +99,32 @@ class ConfigCommandTest < Minitest::Test
     end
   end
 
+  # What the loader of a binary cannot build and the one of Ruby can, or refuses in another way: an exit code
+  # of wt, never the error of the loader. A number over 64 bits is a valid timeout for the gem alone.
+  def test_a_value_that_a_loader_cannot_build
+    configure("version: 1\npaths: [memory]\nlock_timeout_seconds: 99999999999999999999\n")
+    number = wt("tracked", dir: @main)
+    loading = %w[tracked status doctor]
+    ["version: 1\npaths: !!omap [a: 1]\n", "version: 1\npaths: !!set {a}\n", "version: 1\npaths: [a]\nmax_passes: !!float x\n",
+      "!!str\nversion: 1\npaths: [a]\n", "version: 1\npaths:\n  - |\n    - 99999999999999999999\n"].each do |text|
+      configure(text)
+      loading.each do |command|
+        code, out, err = wt(command, dir: @main)
+
+        assert_equal 20, code, [command, text].inspect
+        assert_includes "#{out}#{err}", "#{@config}: ", text
+        refute_match(/\.rb:\d+:in [`']<|\((?:\w+::)*\w+Error\)$/, err, text)
+      end
+    end
+
+    if Native::BINARY
+      assert_equal [20, ""], number.first(2)
+      assert_match(/\Awt: #{Regexp.escape(@config)}: invalid configuration: /, number.last)
+    else
+      assert_equal [0, "memory\n", ""], number
+    end
+  end
+
   def test_a_file_that_is_not_valid_stops_the_commands_that_read_it
     {
       "paths: [\n" => "invalid configuration: ",

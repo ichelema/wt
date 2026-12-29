@@ -70,12 +70,20 @@ module Wt
       raise Error, "#{path}: invalid configuration: the text is not valid #{text.encoding}" unless text.valid_encoding?
 
       text = text.encode(Encoding::UTF_8)
-      data = YAML.safe_load(text, filename: path)
+      data = load_yaml(text, path)
       raise Error, "#{path}: must be a YAML mapping" unless data.is_a?(Hash)
 
       check_structure(ConfigOutline.new(text), data, path)
       data
-    rescue Psych::Exception, EncodingError => e
+    rescue EncodingError => e
+      raise Error, "#{path}: invalid configuration: #{e.message}"
+    end
+
+    # The loader raises more than Psych::Exception for a value that it cannot build, and the one of Spinel
+    # does it for other values (a number over 64 bits, !!omap): the file is not valid, whatever the error is.
+    def self.load_yaml(text, path)
+      YAML.safe_load(text, filename: path)
+    rescue StandardError, NotImplementedError => e
       raise Error, "#{path}: invalid configuration: #{e.message}"
     end
 
@@ -124,6 +132,6 @@ module Wt
       relative.empty? ? "." : relative
     end
 
-    private_class_method :check_structure, :invalid_paths, :outermost, :plain?
+    private_class_method :check_structure, :load_yaml, :invalid_paths, :outermost, :plain?
   end
 end

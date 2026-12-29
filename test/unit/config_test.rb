@@ -200,6 +200,14 @@ class ConfigTest < Minitest::Test
     end
   end
 
+  # The loader does not raise only errors of Psych: a value that it cannot build is a configuration that is
+  # not valid, wherever it is.
+  def test_a_value_that_the_loader_cannot_build_is_rejected
+    ["#{MINIMAL}max_passes: !!float x\n", "!!str\n#{MINIMAL}", "version: !!float x\npaths: [a]\n", "version: 1\npaths:\n  - !!float x\n"].each do |text|
+      assert_rejected text, "invalid configuration: "
+    end
+  end
+
   def test_document_that_is_not_a_mapping_is_rejected
     ["", "# only a comment\n", "- CLAUDE.md\n", "CLAUDE.md\n"].each do |text|
       assert_rejected text, "must be a YAML mapping"

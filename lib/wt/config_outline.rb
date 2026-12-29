@@ -73,15 +73,16 @@ module Wt
       return @known = false unless text
 
       @keys << YAML.safe_load(text)
-    rescue Psych::Exception
+    rescue StandardError, NotImplementedError
       @known = false
     end
 
-    # The line of an item is YAML by itself. One that goes on below reads as another value, or as nil.
+    # The line of an item is YAML by itself. One that goes on below, or that is text of a longer value,
+    # reads as another value, or as nil when the loader cannot build it.
     def item(line, index)
       value = begin
         YAML.safe_load(line).first
-      rescue Psych::Exception
+      rescue StandardError, NotImplementedError
         nil
       end
       @items << Item.new(value:, start_line: index, start_column: line[/\A *- */].size)
