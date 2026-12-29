@@ -95,20 +95,24 @@ module WtPoints
 
     private
 
-    # The point sync.compare_again comes before the first reading of the second round, see Manifest.
+    # The point sync.compare_reading comes before every reading of a replica, sync.compare_again before the
+    # first one of the second round, see Manifest.
     def compare(worktrees)
       COUNTS["readings"] = worktrees.size + 2
       super
     ensure
-      COUNTS["readings"] = 0
+      COUNTS.delete("readings")
     end
   end
   Wt::Sync.prepend(Sync)
 
   module Manifest
     def of(root, paths)
-      COUNTS["readings"] -= 1
-      WtPoints.reach("sync.compare_again") if COUNTS["readings"].zero?
+      if COUNTS.key?("readings")
+        COUNTS["readings"] -= 1
+        WtPoints.reach("sync.compare_reading")
+        WtPoints.reach("sync.compare_again") if COUNTS["readings"].zero?
+      end
       super
     end
 

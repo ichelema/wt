@@ -387,12 +387,12 @@ class SyncAllTest < Minitest::Test
     write_file(@main, "memory/b.md", "b\n")
     late = {at: "sync.compare_again", write: [File.join(second, "memory/late.md"), "late\n"]}
 
-    code, out, err = wt_at(late, "sync", "--all", dir: @main)
+    code, out, err = wt_at([late, {at: "sync.compare_reading"}], "sync", "--all", dir: @main)
 
     assert_equal [11, "wt: a replica changed while wt compared the replicas: not converged: memory/late.md\n"],
       [code, err]
     refute_includes out, "All replicas"
-    assert_equal 1, fired.size, "one pass, compared once"
+    assert_equal 6, fired.count(1), "one pass, two readings of three replicas"
     assert_equal ["b\n", "b\n"], [first, second].map { File.read(File.join(it, "memory/b.md")) }
     assert_equal [false, false, true], [@main, first, second].map { File.exist?(File.join(it, "memory/late.md")) }
 
