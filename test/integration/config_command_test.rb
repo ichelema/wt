@@ -39,7 +39,14 @@ class ConfigCommandTest < Minitest::Test
   def block = File.read(@exclude)[/^# BEGIN wt-sync.*?\n(.*)^# END wt-sync/m, 1]
 
   def assert_the_editor_handles_ctrl_c(env = {})
-    editor = write_file(sandbox, "editor.sh", "#!/bin/sh\ntrap 'echo \"# caught\" >> \"$1\"; exit 0' INT\ntouch '#{sandbox}/open'\nwhile :; do sleep 0.05; done\n")
+    assert_equal [0, ""], ctrl_c_in("trap 'echo \"# caught\" >> \"$1\"; exit 0' INT", env)
+    assert_equal "#{DEFAULT}# caught\n", File.read(@config)
+  end
+
+  # Presses Ctrl-C while `wt config edit` waits for an editor that first runs the shell code +script+.
+  # Returns [exit status, stderr] of wt.
+  def ctrl_c_in(script, env = {})
+    editor = write_file(sandbox, "editor.sh", "#!/bin/sh\n#{script}\ntouch '#{sandbox}/open'\nwhile :; do sleep 0.05; done\n")
     File.chmod(0o755, editor)
     err = File.join(sandbox, "err")
     pid = Process.spawn(clean_env.merge("GIT_EDITOR" => editor, **env), *wt_command("config", "edit"), chdir: @main,
@@ -47,9 +54,7 @@ class ConfigCommandTest < Minitest::Test
     sleep 0.01 until File.exist?(File.join(sandbox, "open"))
     Process.kill(:INT, -pid)
     _, status = Process.wait2(pid)
-
-    assert_equal [0, ""], [status.exitstatus, File.read(err)]
-    assert_equal "#{DEFAULT}# caught\n", File.read(@config)
+    [status.exitstatus, File.read(err)]
   end
 
   def test_show_prints_the_values_in_use_and_marks_the_defaults
@@ -368,6 +373,14 @@ class ConfigCommandTest < Minitest::Test
       exit $status
     SH
     assert_the_editor_handles_ctrl_c("PATH" => path_with_fake("sh", shell))
+  end
+
+  def test_ctrl_c_that_ends_the_editor_changes_nothing
+    code, err = ctrl_c_in("")
+
+    assert_equal 20, code
+    assert_includes err, "editor.sh' exited with 130: #{@config} did not change"
+    assert_equal [DEFAULT, []], [File.read(@config), drafts]
   end
 
   def test_usage_errors_and_help

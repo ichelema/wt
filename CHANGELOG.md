@@ -21,8 +21,9 @@ All notable changes to wt are listed here. The format follows
 
 - A value of `config.yml` that YAML cannot build, such as `max_passes: !!float x`, is an error with exit code
   20 and no longer a Ruby backtrace (ICH-842).
-- `wt config edit` keeps the text that you save after a Ctrl-C in the editor also where `sh` is dash, as on Debian
-  and Ubuntu: the change was lost, with exit code 20 (ICH-845).
+- `wt config edit` keeps the text that you save after a Ctrl-C that stopped a command of the editor, such as
+  `:!make` in vim, also where `sh` is dash, as on Debian and Ubuntu: the text was lost, with exit code 20. When
+  Ctrl-C ends the editor, the message is now `exited with 130` and no longer `was stopped` (ICH-845).
 
 ## [0.3.1] - 2026-12-24
 
