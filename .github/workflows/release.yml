@@ -3,7 +3,7 @@
 #   attach  adds the binary and its checksum to the release of GitHub, which must exist
 #   push    publishes the gem on RubyGems.org, the one step that nobody can undo
 # Started by hand without a tag it is a rehearsal of a branch: only the job binary runs, and nothing is published.
-# A tag v<version>-<text> is a test tag: its release gets the binary, and the gem is not published.
+# A tag v<version>-<text> is a test tag: its release gets the binary, and the job push is skipped.
 #
 # The trusted publisher of RubyGems.org gives the credentials to this repository and workflow.
 # RubyGems signs the gem when it finds the key and the certificate in ~/.gem: they come from the
@@ -127,6 +127,7 @@ jobs:
 
   push:
     needs: [binary, attach]
+    if: needs.attach.result == 'success' && !contains(inputs.tag || github.ref_name, '-')
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
