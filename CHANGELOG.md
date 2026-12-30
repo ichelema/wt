@@ -6,6 +6,11 @@ All notable changes to wt are listed here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- Each release on GitHub has `wt` compiled for Linux x86-64: `wt-linux-x86_64.tar.gz`, with its SHA-256
+  checksum. This `wt` does not need Ruby; it needs Git, Unison and glibc 2.38 or later (ICH-845).
+
 ### Changed
 
 - `config.yml` has one form: each `key: value` on a line of its own. These files are now an error with exit
