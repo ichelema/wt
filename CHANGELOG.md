@@ -9,7 +9,8 @@ All notable changes to wt are listed here. The format follows
 ### Added
 
 - Each release on GitHub has `wt` compiled for Linux x86-64: `wt-linux-x86_64.tar.gz`, with its SHA-256
-  checksum. This `wt` does not need Ruby; it needs Git, Unison and glibc 2.38 or later (ICH-845).
+  checksum. This `wt` does not need Ruby; it needs Git, Unison and glibc 2.38 or later (ICH-845). The README
+  says how to install it (ICH-846).
 - `wt prune` deletes the copies of shared files that no other command deletes: the closed conflicts, the files
   of removed worktrees and the leftovers of interrupted merges. An open conflict stays. `--dry-run` shows the
   list first, and `--json` prints it as JSON (ICH-883).
@@ -19,6 +20,9 @@ All notable changes to wt are listed here. The format follows
 - `config.yml` has one form: each `key: value` on a line of its own. These files are now an error with exit
   code 20: braces around the keys, such as `{version: 1, paths: [memory]}` or JSON; `? key`; a tag or an
   anchor on a key; a list in brackets whose lines below are not indented with spaces (ICH-842).
+- When `wt` is not in the `PATH`, `wt doctor` and the `post-checkout` hook give the address of the installation
+  instructions, for the gem and for the binary, and no longer `gem install wt-sync`. Run `wt init` again in
+  each repository to update the hook (ICH-846).
 
 ### Fixed
 

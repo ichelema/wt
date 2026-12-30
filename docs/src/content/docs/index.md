@@ -17,11 +17,33 @@ never overwrites a version.
 
 ## Install
 
-wt needs Ruby 4.0 or later, Git and Unison. It is tested on Linux.
+wt needs Git and Unison. It is tested on Linux. It comes as a gem and as a binary: install one of them.
+
+### Gem
+
+The gem needs Ruby 4.0 or later.
 
 ```sh
 gem install wt-sync
 ```
+
+### Binary
+
+The binary runs without Ruby. It needs Linux x86-64 with glibc 2.38 or later, such as Ubuntu 24.04,
+Debian 13 or Fedora. This command downloads it, checks it and puts it in `~/.local/bin`, which must be
+in your `PATH`:
+
+```sh
+curl --fail --location --remote-name-all \
+  https://github.com/ichelema/wt/releases/latest/download/wt-linux-x86_64.tar.gz \
+  https://github.com/ichelema/wt/releases/latest/download/wt-linux-x86_64.tar.gz.sha256 &&
+  sha256sum --check wt-linux-x86_64.tar.gz.sha256 &&
+  mkdir -p ~/.local/bin &&
+  tar -xzf wt-linux-x86_64.tar.gz -C ~/.local/bin wt &&
+  wt version
+```
+
+To update wt, run the same command again.
 
 ## Quick start
 

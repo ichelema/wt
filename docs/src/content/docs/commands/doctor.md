@@ -1,9 +1,9 @@
 ---
 title: wt doctor
-description: "Check Ruby, Git, Unison, the configuration, the hooks and the wt in the PATH."
+description: "Check Git, Unison, the configuration, the hooks and the wt in the PATH."
 ---
 
-Check Ruby, Git, Unison, the configuration, the hooks and the `wt` in the `PATH`.
+Check Git, Unison, the configuration, the hooks and the `wt` in the `PATH`. The gem also checks Ruby.
 
 <figure>
 
