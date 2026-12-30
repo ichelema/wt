@@ -27,16 +27,17 @@ export GIT_AUTHOR_NAME=wt GIT_AUTHOR_EMAIL=wt@example.com GIT_COMMITTER_NAME=wt 
 main="$work/caffè/repo"
 outer="$main/outer"
 
-# Runs wt in the main worktree. Its output is shown only when it fails.
-run_wt() {
-  (cd "$main" && wt "$@") > "$work/out" 2>&1 || fail "wt $* exited with $?: $(cat "$work/out")"
+# Runs a command in the main worktree. Its output is shown only when it fails.
+run() {
+  (cd "$main" && "$@") > "$work/out" 2>&1 || fail "$* exited with $?: $(cat "$work/out")"
 }
 
 # Prints the exit status of the hook for `git worktree remove outer`; its message goes to $work/hook.
 hook_status() {
   local status=0
-  printf '{"cwd":"%s","tool_name":"Bash","tool_input":{"command":"git worktree remove outer"}}' "$main" > "$work/input"
-  (cd "$main" && wt hook pre-tool-use) < "$work/input" > "$work/hook" 2>&1 || status=$?
+  (cd "$main" && wt hook pre-tool-use) > "$work/hook" 2>&1 <<EOF || status=$?
+{"cwd":"$main","tool_name":"Bash","tool_input":{"command":"git worktree remove outer"}}
+EOF
   echo "$status"
 }
 
@@ -47,23 +48,23 @@ git -C "$main" commit -q -m start
 mkdir "$main/memory"
 printf '%s\n' first 2 3 4 5 6 last > "$main/memory/note.md"
 
-run_wt version
+run wt version
 echo "$(cat "$work/out"), $(git --version), $(unison -version)"
-run_wt init
-git -C "$main" worktree add -q --detach "$outer" > "$work/out" 2>&1 || fail "git worktree add: $(cat "$work/out")"
+run wt init
+run git worktree add --detach "$outer"
 cmp "$main/memory/note.md" "$outer/memory/note.md" || fail "the new worktree has no copy of memory/note.md"
 
 sed -i 's/first/FIRST/' "$main/memory/note.md"
 sed -i 's/last/LAST/' "$outer/memory/note.md"
 printf '%s\n' FIRST 2 3 4 5 6 LAST > "$work/merged"
-run_wt sync --all
+run wt sync --all
 for file in "$main/memory/note.md" "$outer/memory/note.md"; do
   cmp "$work/merged" "$file" || fail "wt sync did not merge the two changes in $file"
 done
 
 status=$(hook_status)
 [ "$status" = 0 ] || fail "the hook stopped the removal of a worktree with nothing inside ($status): $(cat "$work/hook")"
-git -C "$outer" worktree add -q --detach "$outer/inner" > "$work/out" 2>&1 || fail "git worktree add: $(cat "$work/out")"
+run git worktree add --detach "$outer/inner"
 status=$(hook_status)
 # Any error of the hook gives 2 as well: the message says that it found the inner worktree.
 if [ "$status" != 2 ] || ! grep -aqF "the worktree $outer/inner is inside the worktree $outer" "$work/hook"; then

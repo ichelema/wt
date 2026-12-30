@@ -53,6 +53,6 @@ class NativeCheckTest < Minitest::Test
   def check(script)
     wt = File.join(sandbox, "wt")
     File.write(wt, "#!/bin/sh\n#{script}\nexec #{Shellwords.join(wt_command)} \"$@\"\n", perm: 0o755)
-    run_clean("bash", SCRIPT, wt, dir: sandbox, env: {"PATH" => [clean_path, "/usr/bin", "/bin"].uniq.join(":")})
+    run_clean("bash", SCRIPT, wt, dir: sandbox, env: {"PATH" => "#{clean_path}:/usr/bin:/bin"})
   end
 end
