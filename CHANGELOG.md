@@ -24,6 +24,8 @@ All notable changes to wt are listed here. The format follows
 - `wt config edit` keeps the text that you save after a Ctrl-C that stopped a command of the editor, such as
   `:!make` in vim, also where `sh` is dash, as on Debian and Ubuntu: the text was lost, with exit code 20. When
   Ctrl-C ends the editor, the message is now `exited with 130` and no longer `was stopped` (ICH-845).
+- `wt sync` no longer stops with a Ruby backtrace in a repository whose path is not ASCII, when Unison left
+  behind an unfinished directory that holds a name that is not ASCII (ICH-883).
 
 ## [0.3.1] - 2026-12-24
 

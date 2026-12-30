@@ -261,6 +261,35 @@ class HostilePathsTest < Minitest::Test
     end
   end
 
+  LOCALES = %w[C en_US.UTF-8].freeze
+  HOSTILE_FILES = ["città/file.md".b, "caf\xE9/file.md".b].freeze
+
+  # The temporary copy of a directory that Unison did not finish (section 14, E67), with names that are not
+  # ASCII inside, in a repository whose path is not ASCII either: it moves out of the replica in every
+  # locale, also with a directory that is read-only.
+  %i[non_ascii not_utf8].each do |name|
+    define_method(:"test_the_temporary_copy_of_a_directory_moves_in_the_#{name}_case") do
+      hostile = hostile_case(name)
+      main = hostile.main
+      assert_equal 0, wt("init", dir: main).first
+      write_file(main, "memory/a.md", "a\n")
+      assert_equal 0, wt("sync", "--all", dir: main).first
+      archive = Dir.glob("*/ar*", base: File.join(main, ".git", "unison", "pairs")).first
+      leftover = "memory/.unison.new.#{File.basename(archive).delete_prefix("ar")}.unison.tmp"
+
+      LOCALES.each do |locale|
+        HOSTILE_FILES.each { write_file(File.join(main.b, leftover), it, "half\n") }
+        File.chmod(0o500, File.join(main.b, leftover, "città".b))
+
+        code, out, err = wt("sync", "--all", dir: main, env: {"LC_ALL" => locale})
+
+        assert_equal [0, ""], [code, err], locale
+        assert_includes out.b, "[LEFTOVER] #{main}: #{leftover} moved to ".b
+        refute_path_exists File.join(main, leftover)
+      end
+    end
+  end
+
   # Git variables that a hook inherits do not reach the check of the siblings: the sibling that the
   # hub tracks stays, the one that the worktree does not track leaves.
   def test_leftovers_with_inherited_git_variables

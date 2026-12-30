@@ -159,10 +159,11 @@ module Wt
     end
 
     # The temporary copy of a directory has its permissions: without the write bit it cannot move, and
-    # what it holds cannot be removed (E67).
+    # what it holds cannot be removed (E67). The names are joined as bytes: +dir+ is a path as bytes, and a
+    # name as UTF-8 text would not join it when neither is ASCII.
     def self.unlock(dir)
       File.chmod(0o700, dir)
-      Dir.children(dir).map { File.join(dir, it) }.each { unlock(it) if lstat(it)&.directory? }
+      Dir.children(dir).map { File.join(dir.b, it.b) }.each { unlock(it) if lstat(it)&.directory? }
     end
 
     def self.copy_directory(source, target)
