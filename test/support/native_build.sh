@@ -2,8 +2,10 @@
 # Compiles wt with Spinel, twice: <directory>/wt, as it is distributed, and <directory>/wt-points, the same
 # code with the points of wt_points.rb, for the integration tests (native.rb). Then it checks wt alone
 # (native_check.sh) and packs it: <directory>/wt-linux-x86_64.tar.gz, with its checksum in a .sha256 file.
-# Usage: test/support/native_build.sh [--spinel <spinel>] <new directory> [options of spinel]
-#   Without --spinel it downloads Spinel into <directory>/spinel and compiles it first.
+# Usage: test/support/native_build.sh [--spinel <folder>] [--parallel] <new directory> [options of spinel]
+#   --spinel    the source of Spinel, compiled. A missing folder is downloaded and compiled first, and the
+#               next build can use it again. The default is <directory>/spinel.
+#   --parallel  compiles the two binaries at the same time, with 4 GB of memory instead of 2.
 # Then: WT_NATIVE=<directory>/wt WT_NATIVE_POINTS=<directory>/wt-points mise exec -- bin/ptest
 set -euo pipefail
 
@@ -16,13 +18,17 @@ fail() {
   exit 1
 }
 
-spinel=
-if [ "${1:-}" = --spinel ] && [ $# -ge 2 ]; then
-  spinel=$(realpath "$2")
-  shift 2
-fi
+source=
+parallel=
+while [ $# -ge 2 ]; do
+  case $1 in
+    --spinel) source=$(realpath -m "$2"); shift 2 ;;
+    --parallel) parallel=1; shift ;;
+    *) break ;;
+  esac
+done
 if [ $# -lt 1 ] || [[ $1 == -* ]]; then
-  echo "Usage: $0 [--spinel <spinel>] <new directory> [options of spinel]" >&2
+  echo "Usage: $0 [--spinel <folder>] [--parallel] <new directory> [options of spinel]" >&2
   exit 2
 fi
 # Without the variables that an alias of Git or `git rebase -x` passes on: they name another repository.
@@ -49,13 +55,15 @@ logged() {
   }
 }
 
-if [ -z "$spinel" ]; then
-  logged spinel-clone git clone --filter=blob:none --no-checkout https://github.com/matz/spinel "$out/spinel"
-  logged spinel-checkout git -C "$out/spinel" checkout --detach "$SPINEL_COMMIT"
-  logged spinel-deps make -C "$out/spinel" deps
-  logged spinel-make make -C "$out/spinel" -j"$(nproc)"
-  spinel="$out/spinel/bin/spinel"
+source=${source:-$out/spinel}
+spinel="$source/bin/spinel"
+if [ ! -e "$source" ]; then
+  logged spinel-clone git clone --filter=blob:none --no-checkout https://github.com/matz/spinel "$source"
+  logged spinel-checkout git -C "$source" checkout --detach "$SPINEL_COMMIT"
+  logged spinel-deps make -C "$source" deps
+  logged spinel-make make -C "$source" -j"$(nproc)"
 fi
+[ -x "$spinel" ] || fail "$source is not the source of Spinel, compiled"
 # `spinel --version` names its commit in short: spinel 2026.12.22+7665 (9f834233c) [gcc 13.3.0 (cc)]
 version=$("$spinel" --version)
 commit=$(sed -nE 's/^[^(]*\(([0-9a-f]{7,40})\).*/\1/p' <<< "$version")
@@ -63,16 +71,26 @@ if [ -z "$commit" ] || [[ $SPINEL_COMMIT != "$commit"* ]]; then
   fail "wt is compiled with Spinel $SPINEL_COMMIT, not with $version"
 fi
 echo "$version"
-# The licenses are in the source of Spinel.
-source=${spinel%/bin/spinel}
-[ -f "$source/packages/optparse/BSDL" ] || fail "$spinel is not in the source of Spinel"
+[ -f "$source/packages/optparse/BSDL" ] || fail "$source has no licenses"
 
 build() {
   logged "$2" env -C "$out/src" "$spinel" "$1" -I lib -o "$out/$2" "${@:3}"
   touch -r "$out/started" "$out/$2"
 }
-build exe/wt wt "$@"
-build wt_with_points.rb wt-points "$@"
+if [ -n "$parallel" ]; then
+  build exe/wt wt "$@" &
+  wt=$!
+  build wt_with_points.rb wt-points "$@" &
+  points=$!
+  # Both end before the script stops, and each one has said why it failed.
+  failed=
+  wait "$wt" || failed=1
+  wait "$points" || failed=1
+  [ -z "$failed" ] || exit 1
+else
+  build exe/wt wt "$@"
+  build wt_with_points.rb wt-points "$@"
+fi
 
 if grep -aq WT_TEST_POINTS "$out/wt"; then
   fail "$out/wt has the points of the tests"
