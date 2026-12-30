@@ -38,6 +38,20 @@ class ConfigCommandTest < Minitest::Test
 
   def block = File.read(@exclude)[/^# BEGIN wt-sync.*?\n(.*)^# END wt-sync/m, 1]
 
+  def assert_the_editor_handles_ctrl_c(env = {})
+    editor = write_file(sandbox, "editor.sh", "#!/bin/sh\ntrap 'echo \"# caught\" >> \"$1\"; exit 0' INT\ntouch '#{sandbox}/open'\nwhile :; do sleep 0.05; done\n")
+    File.chmod(0o755, editor)
+    err = File.join(sandbox, "err")
+    pid = Process.spawn(clean_env.merge("GIT_EDITOR" => editor, **env), *wt_command("config", "edit"), chdir: @main,
+      unsetenv_others: true, pgroup: true, out: File::NULL, err:)
+    sleep 0.01 until File.exist?(File.join(sandbox, "open"))
+    Process.kill(:INT, -pid)
+    _, status = Process.wait2(pid)
+
+    assert_equal [0, ""], [status.exitstatus, File.read(err)]
+    assert_equal "#{DEFAULT}# caught\n", File.read(@config)
+  end
+
   def test_show_prints_the_values_in_use_and_marks_the_defaults
     configure("# mine\nversion: 1\npaths: [./memory/, memory/sub, 'a: b', docs è]\nmax_passes: 3\n")
     expected = "# #{@config}\nversion: 1\npaths:\n- memory\n- 'a: b'\n- docs è\nmax_passes: 3\nlock_timeout_seconds: 30 # default\nauto_merge_text: true # default\n"
@@ -339,18 +353,21 @@ class ConfigCommandTest < Minitest::Test
   end
 
   # Ctrl-C reaches the whole group of the terminal: the editor decides what it means.
-  def test_ctrl_c_belongs_to_the_editor
-    editor = write_file(sandbox, "editor.sh", "#!/bin/sh\ntrap 'echo \"# caught\" >> \"$1\"; exit 0' INT\ntouch '#{sandbox}/open'\nwhile :; do sleep 0.05; done\n")
-    File.chmod(0o755, editor)
-    err = File.join(sandbox, "err")
-    pid = Process.spawn(clean_env.merge("GIT_EDITOR" => editor), *wt_command("config", "edit"), chdir: @main, unsetenv_others: true,
-      pgroup: true, out: File::NULL, err:)
-    sleep 0.01 until File.exist?(File.join(sandbox, "open"))
-    Process.kill(:INT, -pid)
-    _, status = Process.wait2(pid)
+  def test_ctrl_c_belongs_to_the_editor = assert_the_editor_handles_ctrl_c
 
-    assert_equal [0, ""], [status.exitstatus, File.read(err)]
-    assert_equal "#{DEFAULT}# caught\n", File.read(@config)
+  # dash, the sh of Debian and Ubuntu, waits for the editor and then ends on the Ctrl-C that reached it too: the
+  # text that the editor saved was lost. bash becomes the editor (ICH-845).
+  def test_ctrl_c_belongs_to_the_editor_with_a_shell_that_waits_for_it
+    shell = <<~SH
+      command=$2
+      shift 3
+      trap caught=1 INT
+      eval "$command"
+      status=$?
+      [ -z "$caught" ] || { trap - INT; kill -INT $$; }
+      exit $status
+    SH
+    assert_the_editor_handles_ctrl_c("PATH" => path_with_fake("sh", shell))
   end
 
   def test_usage_errors_and_help

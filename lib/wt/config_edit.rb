@@ -70,11 +70,12 @@ module Wt
     def stamp = File.stat(@draft).then { [it.ino, it.mtime] }
 
     # Runs the editor with the terminal of wt. An editor that fails leaves the draft as it was before.
-    # Ctrl-C belongs to the editor: a handler, and not IGNORE, which the editor would inherit.
+    # Ctrl-C belongs to the editor: a handler, and not IGNORE, which the editor would inherit. The shell needs
+    # one too: dash waits for the editor, then would end on the same Ctrl-C, and wt would drop the draft.
     def edit(editor, earlier)
       previous = trap("INT") {}
       begin
-        done = system("sh", "-c", "#{editor} \"$@\"", editor, @draft)
+        done = system("sh", "-c", "trap : INT\n#{editor} \"$@\"", editor, @draft)
         status = Process.last_status
       ensure
         trap("INT", previous)
