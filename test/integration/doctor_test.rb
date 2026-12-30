@@ -11,8 +11,10 @@ class DoctorTest < Minitest::Test
   include WtCommand
 
   MISSING_HOOKS = "missing SessionStart, PreToolUse, Stop: run 'wt hooks install'"
-  NO_WT = "wt is not in the PATH: the hooks of Claude Code cannot run it; install it with " \
-          "'gem install wt-sync'"
+  NO_WT = "wt is not in the PATH: the hooks of Claude Code cannot run it; to install wt, see " \
+          "https://ichelema.github.io/wt/#install"
+  # The check of Ruby, which a binary does not have: it runs without Ruby.
+  RUBY = Native::BINARY ? [] : ["ruby"]
 
   def setup
     @main = create_repo
@@ -28,13 +30,6 @@ class DoctorTest < Minitest::Test
     @env = {"PATH" => path_with(unison: Wt::Dependencies::TESTED_UNISON)}
   end
 
-  # The Ruby that wt runs on: a binary prints the version that Spinel declares.
-  def ruby_version
-    return RUBY_VERSION unless Native::BINARY
-
-    wt("doctor", "--json", dir: sandbox)[1][/"ruby","status":"ok","message":"(\d+\.\d+\.\d+)"/, 1] || flunk("no version of Ruby")
-  end
-
   def test_all_checks_pass_after_init_from_the_main_and_a_linked_worktree
     linked = add_worktree(@main, File.join(sandbox, "linked"), "--detach")
     wt("init", dir: @main, env: @env)
@@ -42,8 +37,7 @@ class DoctorTest < Minitest::Test
     env = {"PATH" => path_with(unison: Wt::Dependencies::TESTED_UNISON, wt: true)}
 
     [@main, linked].each do |dir|
-      assert_equal [0, <<~TEXT, ""], wt("doctor", dir:, env:)
-        ok       ruby: #{ruby_version}
+      assert_equal [0, ruby_line + <<~TEXT, ""], wt("doctor", dir:, env:)
         ok       git: #{@git_version}
         ok       unison: 2.54.0
         ok       repository: main worktree #{@main}, Git directory #{@git_dir}
@@ -64,7 +58,7 @@ class DoctorTest < Minitest::Test
 
     assert_equal [0, ""], [code, err]
     assert_equal({"ok" => true, "checks" => [
-      {"name" => "ruby", "status" => "ok", "message" => ruby_version},
+      *RUBY.map { {"name" => it, "status" => "ok", "message" => RUBY_VERSION} },
       {"name" => "git", "status" => "ok", "message" => @git_version},
       {"name" => "unison", "status" => "ok", "message" => "2.54.0"},
       {"name" => "repository", "status" => "ok",
@@ -137,7 +131,7 @@ class DoctorTest < Minitest::Test
 
     assert_equal [20, ""], [code, err]
     assert_includes out, "failed   state: #{@state} does not exist: run 'wt init'\n"
-    assert_equal ["ruby", "git", "unison", "repository", "state", "claude hooks", "wt"], check_names(out)
+    assert_equal [*RUBY, "git", "unison", "repository", "state", "claude hooks", "wt"], check_names(out)
     refute_path_exists @state
   end
 
@@ -166,7 +160,7 @@ class DoctorTest < Minitest::Test
       assert_equal 20, code, yaml
       assert_includes out, "failed   config: #{message}"
       # The hook does not depend on the configuration: its check still runs.
-      assert_equal ["ruby", "git", "unison", "repository", "state", "config", "hook", "claude hooks", "wt"], check_names(out), yaml
+      assert_equal [*RUBY, "git", "unison", "repository", "state", "config", "hook", "claude hooks", "wt"], check_names(out), yaml
       assert_includes out, "ok       hook: #{@hook}\n", yaml
     end
   end
@@ -252,9 +246,8 @@ class DoctorTest < Minitest::Test
 
     assert_equal [20, ""], [code, err]
     # Without a repository the hooks of Claude Code are looked for in the global file.
-    assert_equal ["ok       ruby: #{ruby_version}\n", "failed   git: git: command not found\n",
-      "failed   unison: unison: command not found\n", "warning  claude hooks: #{MISSING_HOOKS}\n",
-      "warning  wt: #{NO_WT}\n"], out.lines
+    assert_equal "#{ruby_line}failed   git: git: command not found\nfailed   unison: unison: command not found\n" \
+                 "warning  claude hooks: #{MISSING_HOOKS}\nwarning  wt: #{NO_WT}\n", out
   end
 
   def test_untested_unison_version_is_a_warning_and_exits_with_0
@@ -268,7 +261,7 @@ class DoctorTest < Minitest::Test
     report = JSON.parse(wt("doctor", "--json", dir: @main, env: {"PATH" => path_with(unison: "2.99.1")})[1])
 
     assert report["ok"]
-    assert_equal "warning", report["checks"][2]["status"]
+    assert_equal "warning", report["checks"].find { it["name"] == "unison" }["status"]
   end
 
   def test_bare_repository_and_directory_outside_a_repository_fail
@@ -280,8 +273,8 @@ class DoctorTest < Minitest::Test
       code, out, = wt("doctor", dir:, env: @env)
 
       assert_equal 20, code
-      assert_operator out.lines[3], :start_with?, "failed   repository: #{message}"
-      assert_equal ["ruby", "git", "unison", "repository", "claude hooks", "wt"], check_names(out)
+      assert_includes out, "\nfailed   repository: #{message}"
+      assert_equal [*RUBY, "git", "unison", "repository", "claude hooks", "wt"], check_names(out)
     end
   end
 
@@ -431,6 +424,8 @@ class DoctorTest < Minitest::Test
   end
 
   private
+
+  def ruby_line = RUBY.map { "ok       #{it}: #{RUBY_VERSION}\n" }.join
 
   def check_names(out)
     out.lines.map { it[/\A\S+ +([^:]+):/, 1] }

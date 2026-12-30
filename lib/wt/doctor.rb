@@ -15,7 +15,8 @@ module Wt
     def run
       @checks = []
       @runner = Runner.new
-      add("ruby", "ok", RUBY_VERSION)
+      # A binary made by Spinel runs without Ruby: RUBY_VERSION is a constant inside it.
+      add("ruby", "ok", RUBY_VERSION) unless RUBY_ENGINE == "spinel"
       git = guard("git") { add("git", "ok", Dependencies.git_version(@runner)) }
       guard("unison") { check_unison }
       repository = guard("repository") { check_repository } if git
@@ -122,8 +123,7 @@ module Wt
       path = ENV.fetch("PATH", "").split(File::PATH_SEPARATOR, -1).map { File.join(it.empty? ? "." : it, "wt") }
         .find { File.file?(it) && File.executable?(it) }
       unless path
-        return add("wt", "warning", "wt is not in the PATH: the hooks of Claude Code cannot run it; install it " \
-                                    "with 'gem install wt-sync'")
+        return add("wt", "warning", "wt is not in the PATH: the hooks of Claude Code cannot run it; #{Hook::INSTALL}")
       end
 
       result = @runner.run(path, "version", "--json")

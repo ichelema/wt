@@ -11,6 +11,11 @@ module Wt
   module Hook
     NAME = "post-checkout"
 
+    # How to get wt, as a gem or as a binary. The same text for both: a repository used with the two would
+    # get another adapter at each `wt init` (decision of the user of 2026-12-30). The address is the last
+    # word of a message, because a terminal takes a ";" after it as part of it.
+    INSTALL = "to install wt, see https://ichelema.github.io/wt/#install"
+
     # Runs the adapter when it exists, with the arguments of the hook. An if ends with status 0 when
     # the adapter is missing, also as the last line of a hook and under `sh -e` (husky).
     LINE = 'if wt_adapter="$(git rev-parse --git-common-dir 2>/dev/null)/unison/post-checkout" && ' \
@@ -41,7 +46,7 @@ module Wt
       [ ! -e "$git_dir/wt-pair-id" ] || exit 0
       [ -f "$common_dir/unison/config.yml" ] || exit 0
       if ! command -v wt >/dev/null 2>&1; then
-        echo "wt: post-checkout: wt is not in the PATH: install it with 'gem install wt-sync'; the new worktree gets the shared files at the next 'wt sync --all'" >&2
+        echo "wt: post-checkout: wt is not in the PATH: the new worktree gets the shared files at the next 'wt sync --all'; #{INSTALL}" >&2
         exit 0
       fi
       wt attach </dev/null >&2
