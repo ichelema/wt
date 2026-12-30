@@ -2,7 +2,7 @@
 # Verify of the phase 8 batches on the installed gem. ICH-808: a file that changes while wt sync merges
 # or copies it (groups A to I). ICH-842 and ICH-843: the one form of config.yml, signals to wt alone, private
 # directories and YAML that a loader cannot build (groups J to M), also with the binary of Spinel as $V/bin/wt.
-# ICH-845: wt config edit where sh is dash (group N).
+# ICH-845: wt config edit where sh is dash (group N). ICH-883: wt prune (group O).
 # Usage: fase8.sh <temporary dir with bin/ and gh/> <dir of the ruby binary>
 # One line per proof; the full capture only on a mismatch. See section 11 of .claude/skills/verify/SKILL.md.
 V=$1
@@ -301,6 +301,45 @@ if command -v tmux >/dev/null; then
   expect "configurazione invariata" cmp "$C" "$F/n.before"; expect "nessuna bozza" no_draft
   : > "$V/out"; : > "$V/err"
 fi
+
+section "O. wt prune (ICH-883)"
+O="$F/o/sbè"; OW="$F/o/w1"; S="$O/.git/unison"; mkdir -p "$F/o"
+git init -q -b master "$O"; git -C "$O" -c user.name=v -c user.email=v@e commit -q --allow-empty -m init
+mkdir -p "$O/memory"; echo a > "$O/memory/a.md"; echo b > "$O/memory/b.md"; echo x > "$O/memory/città.md"
+check "init" 0 "Initialized wt" "$O" init
+nohook "$O" --detach "$OW"; nohook "$O" --detach "$F/o/w2"; check "sync --all" 0 "[REGISTERED]" "$O" sync --all
+check "niente da cancellare" 0 "Nothing to delete" "$O" prune
+ids() { ( cd "$O" && wtenv wt conflicts --all --json ) | sed -n 's/.*"conflicts":\[{"id":"\([^"]*\)".*/\1/p'; }
+echo hub > "$O/memory/a.md"; echo tree > "$OW/memory/a.md"; check "un conflitto" 10 "[CONFLICT]" "$O" sync --all; CLOSED=$(ids)
+check "--manual" 0 "" "$OW" resolve memory/a.md --manual; echo segreto > "$S/conflicts/$CLOSED/manual/merged.md"
+check "conflitto aperto: resta" 0 "[SKIPPED] .git/unison/conflicts/$CLOSED: memory/a.md of $REAL/f8/o/w1: the conflict is open" "$O" prune
+expect "con la copia dell'agente" test -f "$S/conflicts/$CLOSED/manual/merged.md"
+check "--root lo chiude" 0 "[RESOLVED]" "$OW" resolve memory/a.md --root
+rm "$F/o/w2/memory/città.md"; check "una cancellazione arriva all'hub" 0 "" "$O" sync --all
+git -C "$O" worktree remove --force "$F/o/w2"; check "la copia si tiene" 0 "[KEPT]" "$O" sync --all
+echo meta > "$O/memory/.unison.merge1-a.md"; check "un residuo si sposta" 0 "[LEFTOVER]" "$O" sync --all
+echo hub > "$O/memory/b.md"; echo tree > "$OW/memory/b.md"; check "un altro conflitto" 10 "[CONFLICT]" "$O" sync --all; OPEN=$(ids)
+STATUS=$( cd "$O" && wtenv wt status )
+listing() { ( cd "$S" && find . -path ./sync.lock -prune -o -type f -print0 | sort -z | xargs -0 sha256sum ); }
+listing > "$F/o/before"
+check "--dry-run: il conflitto chiuso" 0 "[PENDING] .git/unison/conflicts/$CLOSED: memory/a.md of" "$O" prune --dry-run
+expect "--dry-run: la copia con il suo nome" has "kept copies of memory/città.md"; expect "--dry-run: il residuo" has "leftover memory/.unison.merge1-a.md of"
+expect "--dry-run: quello aperto" has "[SKIPPED] .git/unison/conflicts/$OPEN:"; sed 's/PENDING/DELETED/' "$V/out" > "$F/o/list"
+listing > "$F/o/after"; expect "--dry-run non cambia niente" same "$F/o/before" "$F/o/after"
+check "--json" 0 '"dry_run":true' "$O" prune --dry-run --json
+exec 9<> "$S/sync.lock"; flock 9; sed -i.bak 's/lock_timeout_seconds: 30/lock_timeout_seconds: 0/' "$S/config.yml"
+check "lock occupato: 11" 11 "another wt process holds the lock" "$O" prune; exec 9>&-; mv "$S/config.yml.bak" "$S/config.yml"
+mkdir -p "$F/o/fuori"; echo fuori > "$F/o/fuori/f"; chmod 555 "$F/o/fuori"; ln -s "$F/o/fuori" "$S/conflicts/$CLOSED/manual/link"
+chmod 500 "$S/conflicts"; check "registro non scrivibile: 20" 20 "(conflict $CLOSED): Permission denied" "$OW" prune
+chmod 700 "$S/conflicts"; expect "le altre copie cancellate lo stesso" test -z "$(ls -A "$S/state/kept" "$S/state/merge-leftovers" | grep -v ':$')"
+check "secondo prune: il resto" 0 "[DELETED] .git/unison/conflicts/$CLOSED:" "$OW" prune
+expect "il bersaglio del link resta" grep -q fuori "$F/o/fuori/f"; expect "con i suoi permessi" test "$(stat -c %a "$F/o/fuori")" = 555
+expect "il segreto non c'è più" sh -c "! grep -rq segreto '$S'"; expect "il conflitto aperto resta" test -d "$S/conflicts/$OPEN"
+expect "wt status dice lo stesso" test "$STATUS" = "$( cd "$O" && wtenv wt status )"
+check "e si risolve ancora" 0 "" "$OW" resolve memory/b.md --manual; check "con --local" 0 "[RESOLVED]" "$OW" resolve memory/b.md --local
+WTX=(LC_ALL=C); check "senza locale" 0 "[DELETED] .git/unison/conflicts/$OPEN:" "$O" prune; WTX=()
+run "directory corrente cancellata: 20" 20 "wt: " "$V/cwd" sh -c 'mkdir gone8 && cd gone8 && rmdir ../gone8 && exec wt prune'
+check "opzione sconosciuta: 64" 64 "Usage: wt prune [--dry-run] [--json]" "$O" prune --all; chmod 755 "$F/o/fuori"
 
 section "Z. HOME e ~/.unison"
 expect "la HOME di prova resta vuota" test -z "$(ls -A "$F/home")"

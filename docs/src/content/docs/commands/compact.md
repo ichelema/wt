@@ -24,4 +24,4 @@ wt compact --clear   # Delete every saved version
 </div>
 
 wt never compacts by itself. `--clear` does not delete the copies in the backups and in the conflicts,
-below `.git/unison/`.
+below `.git/unison/`. [`wt prune`](../prune/) deletes the ones of the closed conflicts.

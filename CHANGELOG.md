@@ -10,6 +10,9 @@ All notable changes to wt are listed here. The format follows
 
 - Each release on GitHub has `wt` compiled for Linux x86-64: `wt-linux-x86_64.tar.gz`, with its SHA-256
   checksum. This `wt` does not need Ruby; it needs Git, Unison and glibc 2.38 or later (ICH-845).
+- `wt prune` deletes the copies of shared files that no other command deletes: the closed conflicts, the files
+  of removed worktrees and the leftovers of interrupted merges. An open conflict stays. `--dry-run` shows the
+  list first, and `--json` prints it as JSON (ICH-883).
 
 ### Changed
 

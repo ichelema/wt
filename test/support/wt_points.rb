@@ -79,6 +79,11 @@ module WtPoints
       WtPoints.reach("registry.remove_journal")
       super
     end
+
+    def withdraw(id)
+      WtPoints.reach("registry.withdraw")
+      super
+    end
   end
   Wt::ConflictRegistry.prepend(ConflictRegistry)
 
@@ -175,10 +180,12 @@ module WtPoints
   end
   Wt::AtomicFile.singleton_class.prepend(AtomicFile)
 
-  # Versions#clear deletes a directory that already left its place, tmp/history-<random>.
+  # Versions#clear deletes a directory that already left its place, tmp/history-<random>, and Prune a conflict
+  # that already left the registry, conflicts/.new-<random>.
   module Removal
     def rm_r(list, **)
       WtPoints.reach("file_utils.rm_r", "history") if Dir.glob("history-*", base: list.to_s).any?
+      WtPoints.reach("file_utils.rm_r", "conflict") if File.basename(list.to_s).start_with?(".new-")
       super
     end
   end

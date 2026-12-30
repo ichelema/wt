@@ -25,6 +25,7 @@ module Wt
       Command.new("list", "", "List the worktrees, whether they are registered and their last results"),
       Command.new("log", "[<file>]", "Show the history of the synchronizations, or the saved versions of a shared file"),
       Command.new("compact", "[--clear]", "Reduce the space of the saved versions of the shared files"),
+      Command.new("prune", "[--dry-run] [--json]", "Delete the closed conflicts and the copies that wt set aside"),
       Command.new("conflicts", "[--all] [--worktree <path>] [--json]", "List the open conflicts with their id, worktree and file"),
       Command.new("diff", "<file> [--worktree <path>]", "Show what the main worktree and a linked worktree changed in a conflict"),
       Command.new("resolve", "<file> [--worktree <path>] [--manual | --apply <merged-file> | --root | --local] [--json]",
@@ -35,7 +36,7 @@ module Wt
     ].to_h { [it.name, it] }.freeze
 
     JSON_HELP = {"doctor" => "Print the checks as JSON", "sync" => "Print the result as JSON",
-                 "status" => "Print the status as JSON", "remove" => "Print the result as JSON", "conflicts" => "Print the conflicts as JSON", "resolve" => "Print the result as JSON",
+                 "status" => "Print the status as JSON", "remove" => "Print the result as JSON", "prune" => "Print the result as JSON", "conflicts" => "Print the conflicts as JSON", "resolve" => "Print the result as JSON",
                  "version" => "Print the version as JSON"}.freeze
 
     # The simulation compares every linked worktree with the main worktree, one pair at a time
@@ -94,7 +95,30 @@ module Wt
       "--clear deletes every saved version, for example to forget a text that must not stay there, or to start",
       "again from a damaged history.git; the next synchronization saves the files as they are. The entries of",
       "'wt log' stay. Copies of the text may also be in the backups of Unison (.git/unison/pairs), in the",
-      "conflicts (.git/unison/conflicts) and in .git/unison/state: --clear does not delete them."].freeze
+      "conflicts (.git/unison/conflicts) and in .git/unison/state: --clear does not delete them, and 'wt prune'",
+      "deletes the ones of the closed conflicts and of .git/unison/state."].freeze
+
+    # `wt prune` (WT_PLAN.md, section 3; ICH-883; decisions of the user of 2026-12-30).
+    PRUNE_NOTE = ["wt prune deletes the copies of shared files that wt keeps in .git/unison and that no other command",
+      "deletes: the closed conflicts, with the working copies of 'wt resolve --manual'; the files of removed",
+      "worktrees and the leftovers of interrupted merges (state/kept and state/merge-leftovers); what an",
+      "interrupted command left in conflicts. It works on the whole repository, from every worktree. wt never",
+      "prunes by itself.",
+      "",
+      "A deleted copy may be the only one left: run 'wt prune --dry-run' first. It prints the same list and",
+      "deletes nothing of it.",
+      "",
+      "An open conflict stays, also when its worktree is gone, and so does an entry that wt cannot read or that",
+      "holds an interrupted 'wt resolve': they are [SKIPPED], and the exit code is still 0. wt prune exits with",
+      "20 when it cannot delete something, after it tried the rest, and with 11 when another wt holds the lock.",
+      "",
+      "To forget a text, run 'wt sync --all' first, which may move copies of a removed worktree to state/kept,",
+      "then 'wt prune' and 'wt compact --clear'. Copies of the text may still be in the backups of Unison",
+      "(.git/unison/pairs) and in the open conflicts.",
+      "",
+      "Known limits: a wt prune that was interrupted may have deleted something that it did not list; run it",
+      "again for the rest. A file written in the directory of a deleted conflict makes an entry that is not",
+      "valid: delete that directory by hand."].freeze
 
     # `wt config` (WT_PLAN.md, sections 3 and 4; decisions of the user of 2026-12-22).
     CONFIG_NOTE = ["The configuration is .git/unison/config.yml, one for every worktree of the repository.",
@@ -177,7 +201,7 @@ module Wt
     # What `wt help <command>` says after the options.
     NOTES = {
       "sync" => SIMULATION_NOTE, "status" => SIMULATION_NOTE, "attach" => ATTACH_NOTE, "remove" => REMOVE_NOTE, "list" => LIST_NOTE, "log" => LOG_NOTE,
-      "compact" => COMPACT_NOTE, "config" => CONFIG_NOTE, "tracked" => TRACKED_NOTE, "track" => TRACK_NOTE,
+      "compact" => COMPACT_NOTE, "prune" => PRUNE_NOTE, "config" => CONFIG_NOTE, "tracked" => TRACKED_NOTE, "track" => TRACK_NOTE,
       "untrack" => UNTRACK_NOTE, "conflicts" => CONFLICTS_NOTE, "diff" => DIFF_NOTE, "resolve" => RESOLVE_NOTE,
       "hooks" => HOOKS_NOTE
     }.freeze
@@ -360,6 +384,11 @@ module Wt
       print_report(CompactReport, options) { Compact.new(clear: options.fetch(:clear, false)).run }
     end
 
+    def run_prune(args, options)
+      no_arguments!(args)
+      print_report(PruneReport, options) { Prune.new(dry_run: options.fetch(:dry_run, false)).run }
+    end
+
     def run_hooks(args, options)
       raise UsageError, "missing subcommand 'install'" if args.empty?
       raise UsageError, "unknown subcommand '#{args.first}'" unless args.first == "install"
@@ -446,6 +475,7 @@ module Wt
         if %w[sync status remove].include?(command&.name)
           p.on("--quiet", "Show only conflicts and errors") { options[:quiet] = true }
         end
+        p.on("--dry-run", "Show what wt prune would delete, and delete nothing") { options[:dry_run] = true } if command&.name == "prune"
         p.on("--clear", "Delete every saved version") { options[:clear] = true } if command&.name == "compact"
         p.on("--local", "Write .claude/settings.local.json of the main worktree") { options[:local] = true } if command&.name == "hooks"
         p.on("--json", JSON_HELP[command.name]) { options[:json] = true } if JSON_HELP.key?(command&.name)

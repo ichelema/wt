@@ -19,6 +19,7 @@
 38.61	test/integration/leftovers_test.rb
 29.62	test/integration/post_checkout_test.rb
 28.90	test/integration/list_test.rb
+27.72	test/integration/prune_test.rb
 25.04	test/integration/hooks_install_test.rb
 22.99	test/integration/returning_paths_test.rb
 22.59	test/integration/pairs_test.rb
