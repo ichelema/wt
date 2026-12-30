@@ -52,7 +52,7 @@ if [ -z "$spinel" ]; then
   logged spinel-checkout git -C "$out/spinel" checkout --detach "$SPINEL_COMMIT"
   logged spinel-deps make -C "$out/spinel" deps
   logged spinel-make make -C "$out/spinel" -j"$(nproc)"
-  spinel="$out/spinel/spinel"
+  spinel="$out/spinel/bin/spinel"
 fi
 # `spinel --version` names its commit in short: spinel 2026.12.22+7665 (9f834233c) [gcc 13.3.0 (cc)]
 version=$("$spinel" --version)
@@ -61,10 +61,9 @@ if [ -z "$commit" ] || [[ $SPINEL_COMMIT != "$commit"* ]]; then
   fail "wt is compiled with Spinel $SPINEL_COMMIT, not with $version"
 fi
 echo "$version"
-# The command is bin/spinel in the source of Spinel, which has the licenses.
-source=$(dirname "$(dirname "$(realpath "$spinel")")")
-notices=("$source/LICENSE" "$source/packages/optparse/BSDL")
-[ -f "${notices[0]}" ] && [ -f "${notices[1]}" ] || fail "$spinel is not in the source of Spinel"
+# The licenses are in the source of Spinel.
+source=${spinel%/bin/spinel}
+[ -f "$source/packages/optparse/BSDL" ] || fail "$spinel is not in the source of Spinel"
 
 build() {
   logged "$2" env -C "$out/src" "$spinel" "$1" -I lib -o "$out/$2" "${@:3}"
@@ -87,11 +86,11 @@ mkdir "$out/package"
 cp -p "$out/wt" "$root/LICENSE" "$out/package/"
 {
   printf 'The binary wt contains the runtime of Spinel (https://github.com/matz/spinel):\n\n'
-  cat "${notices[0]}"
+  cat "$source/LICENSE"
   printf '\nThat runtime contains code of mruby (https://github.com/mruby/mruby), under the same terms:\n\n'
   printf 'Copyright (c) 2010- mruby developers\n'
   printf '\nIt also contains libraries of Ruby (https://github.com/ruby/ruby), such as optparse:\n\n'
-  cat "${notices[1]}"
+  cat "$source/packages/optparse/BSDL"
 } > "$out/package/LICENSE.third-party"
 tar -C "$out/package" --owner=0 --group=0 --numeric-owner -czf "$out/$ARCHIVE" wt LICENSE LICENSE.third-party
 (cd "$out" && sha256sum "$ARCHIVE" > "$ARCHIVE.sha256")
