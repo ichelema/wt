@@ -42,6 +42,7 @@ export default defineConfig({
             { label: 'wt resolve', slug: 'commands/resolve' },
             { label: 'wt log', slug: 'commands/log' },
             { label: 'wt compact', slug: 'commands/compact' },
+            { label: 'wt prune', slug: 'commands/prune' },
           ],
         },
         { label: 'Configuration', slug: 'configuration' },

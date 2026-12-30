@@ -261,6 +261,102 @@ class HostilePathsTest < Minitest::Test
     end
   end
 
+  LOCALES = %w[C en_US.UTF-8].freeze
+  HOSTILE_FILES = ["città/file.md".b, "caf\xE9/file.md".b].freeze
+
+  # The temporary copy of a directory that Unison did not finish (section 14, E67), with names that are not
+  # ASCII inside, in a repository whose path is not ASCII either: it moves out of the replica in every
+  # locale, also with a directory that is read-only.
+  %i[non_ascii not_utf8].each do |name|
+    define_method(:"test_the_temporary_copy_of_a_directory_moves_in_the_#{name}_case") do
+      hostile = hostile_case(name)
+      main = hostile.main
+      assert_equal 0, wt("init", dir: main).first
+      write_file(main, "memory/a.md", "a\n")
+      assert_equal 0, wt("sync", "--all", dir: main).first
+      archive = Dir.glob("*/ar*", base: File.join(main, ".git", "unison", "pairs")).first
+      leftover = "memory/.unison.new.#{File.basename(archive).delete_prefix("ar")}.unison.tmp"
+
+      LOCALES.each do |locale|
+        HOSTILE_FILES.each { write_file(File.join(main.b, leftover), it, "half\n") }
+        File.chmod(0o500, File.join(main.b, leftover, "città".b))
+
+        code, out, err = wt("sync", "--all", dir: main, env: {"LC_ALL" => locale})
+
+        assert_equal [0, ""], [code, err], locale
+        assert_includes out.b, "[LEFTOVER] #{main}: #{leftover} moved to ".b
+        refute_path_exists File.join(main, leftover)
+      end
+    end
+  end
+
+  PRUNED = %w[conflicts state/kept state/merge-leftovers].freeze
+
+  # What `wt prune` deletes in .git/unison of +main+, written by hand: also where Unison does not run, and
+  # with names that are not ASCII inside every directory. Returns the lines of its report, as bytes.
+  def prunable(main, worktree)
+    state = File.join(main.b, ".git", "unison")
+    closed = "2026-12-30T10:11:12Z"
+    side = {"type" => "missing"}
+    entry = {"version" => 1, "id" => "c-0123abcd", "pair" => "0123456789abcdef", "worktree" => [worktree.b].pack("m0"),
+             "path" => ["memory/caf\xE9.md".b].pack("m0"), "kind" => "merge conflict", "opened" => closed, "status" => "resolved",
+             "resolved" => closed, "base" => {"available" => false},
+             "snapshots" => [{"time" => closed, "reason" => "merge conflict", "hub" => side, "worktree" => side}]}
+    leftover = {"version" => 1, "root" => [main.b].pack("m0"), "path" => ["memory/città".b].pack("m0"), "time" => closed}
+    folders = ["conflicts/c-0123abcd/manual", "conflicts/.new-0123456789abcdef", "state/kept/fedcba9876543210/memory",
+      "state/merge-leftovers/20261230T101112Z-0123abcd/file"]
+    folders.product(HOSTILE_FILES) { |folder, file| write_file(File.join(state, folder), file, "copy\n") }
+    folders.each { File.chmod(0o500, File.join(state, it, "città".b)) }
+    File.write(File.join(state, "conflicts/c-0123abcd/metadata.json"), JSON.generate(entry))
+    File.write(File.join(state, "state/merge-leftovers/20261230T101112Z-0123abcd/metadata.json"), JSON.generate(leftover))
+    # Below the hub, wt shortens the path of a worktree: no case here has it there.
+    [".git/unison/conflicts/c-0123abcd: memory/caf\xE9.md of ".b + worktree.b + ", closed #{closed}\n".b,
+      ".git/unison/conflicts/.new-0123456789abcdef: what an interrupted command left\n".b,
+      ".git/unison/state/kept/fedcba9876543210: kept copies of memory/caf\xE9/file.md, memory/città/file.md\n".b,
+      ".git/unison/state/merge-leftovers/20261230T101112Z-0123abcd: leftover memory/città of ".b + main.b + "\n".b]
+  end
+
+  # ICH-883: the copies go whatever bytes the paths hold, in every locale, also from read-only directories.
+  HostilePaths::NAMES.each do |name|
+    define_method(:"test_prune_in_the_#{name}_case") do
+      hostile = hostile_case(name)
+      main = hostile.main
+      state = File.join(main.b, ".git", "unison")
+      assert_equal 0, wt("init", dir: main).first
+      if hostile.refusal
+        prunable(main, main)
+        code, out, err = wt_in(hostile, "prune")
+
+        refute_match BACKTRACE, err
+        assert_equal [20, ""], [code, out]
+        assert_match(/\Awt: .*#{Regexp.escape(hostile.refusal)}.*\n\z/, err)
+        assert_path_exists File.join(state, "conflicts/c-0123abcd/manual")
+        next
+      end
+
+      LOCALES.each do |locale|
+        lines = prunable(main, hostile.dir)
+
+        code, out, err = wt("prune", "--dry-run", dir: hostile.dir, env: {"LC_ALL" => locale})
+
+        assert_equal [0, ""], [code, err], locale
+        assert_equal lines.map { "[PENDING] ".b + it }.join, out.b
+        code, out, err = wt("prune", dir: hostile.dir, env: {"LC_ALL" => locale})
+
+        assert_equal [0, ""], [code, err], locale
+        assert_equal lines.map { "[DELETED] ".b + it }.join, out.b
+        assert_empty PRUNED.flat_map { Dir.children(File.join(state, it)) }
+      end
+      prunable(main, hostile.dir)
+      code, out, err = wt("prune", "--json", dir: hostile.dir)
+      report = JSON.parse(out.dup.force_encoding(Encoding::UTF_8))
+
+      assert_equal [0, ""], [code, err]
+      assert_equal %w[conflict hidden kept leftover], report["deleted"].map { it["kind"] }
+      assert_equal [hostile.dir.scrub, ["memory/caf\uFFFD.md"]], report["deleted"].first.values_at("worktree", "paths")
+    end
+  end
+
   # Git variables that a hook inherits do not reach the check of the siblings: the sibling that the
   # hub tracks stays, the one that the worktree does not track leaves.
   def test_leftovers_with_inherited_git_variables

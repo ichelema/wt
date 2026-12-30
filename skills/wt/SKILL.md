@@ -38,6 +38,8 @@ unless the user asks for it.
   entries) by hand; only the working copies of `--manual` are yours to read and
   edit. Leave `config.yml` to the user: run `wt track`, `wt untrack` or
   `wt config edit` only when the user asks for it.
+- Run `wt prune` only when the user asks for it: it deletes the versions of the
+  closed conflicts and other copies that may be the only ones left.
 - A synchronization updates files on disk, not context already loaded into an AI
   session. Re-read shared instructions and memory when needed.
 

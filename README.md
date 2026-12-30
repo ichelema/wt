@@ -112,6 +112,7 @@ Claude Code loads the skill when a task needs it. You can also call it with `/wt
 | [tracked](https://ichelema.github.io/wt/commands/tracked/), [track](https://ichelema.github.io/wt/commands/track/), [untrack](https://ichelema.github.io/wt/commands/untrack/), [config](https://ichelema.github.io/wt/commands/config/) | show and change the shared paths and the configuration |
 | [conflicts](https://ichelema.github.io/wt/commands/conflicts/), [diff](https://ichelema.github.io/wt/commands/diff/), [resolve](https://ichelema.github.io/wt/commands/resolve/) | list, compare, and resolve the conflicts |
 | [log](https://ichelema.github.io/wt/commands/log/), [compact](https://ichelema.github.io/wt/commands/compact/) | show the history and the saved versions, and reduce their space |
+| [prune](https://ichelema.github.io/wt/commands/prune/) | delete the closed conflicts and the copies that wt set aside |
 | [hooks](https://ichelema.github.io/wt/commands/hooks/) | install the Claude Code hooks |
 
 ## Development

@@ -46,6 +46,23 @@ class ConflictRegistryTest < Minitest::Test
     end
   end
 
+  # `wt conflicts` reads without the lock: an entry that `wt prune` deletes after the list of the names is
+  # not there; one that only lost its metadata.json is not valid (ICH-883).
+  def test_an_entry_deleted_while_the_registry_is_read_is_not_an_error
+    folder = File.join(@dir, "state", "conflicts")
+    registry = Wt::ConflictRegistry.new(Repository.new(state_dir: File.join(@dir, "state"), main_worktree: @dir))
+    %w[c-00000001 c-00000002].each { FileUtils.mkdir_p(File.join(folder, it)) }
+    registry.define_singleton_method(:read_entry) do |name|
+      FileUtils.rm_rf(File.join(folder, name)) if name == "c-00000001"
+      super(name)
+    end
+
+    valid, invalid = registry.entries
+
+    assert_empty valid
+    assert_equal ["c-00000002"], invalid.map { File.basename(it.dir) }
+  end
+
   MERGE = "merge conflict"
   COPIES = %w[base candidate].freeze
   PATH = "memory/a.md"

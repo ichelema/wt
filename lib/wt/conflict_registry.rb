@@ -15,7 +15,8 @@ module Wt
   #
   # #update writes, under the lock of the repository. #entries and #open_ids only read, without
   # it: a new entry appears with the rename of a whole directory, and metadata.json is replaced with
-  # a rename, so a reader sees an entry whole, the old or the new one, or not at all.
+  # a rename, so a reader sees an entry whole, the old or the new one, or not at all. An entry that
+  # `wt prune` deletes leaves with a rename too (#withdraw).
   class ConflictRegistry
     # +pair+ is the id of the pair; +worktree+ and +path+ are decoded; +snapshots+ as in metadata.json.
     # +analyzed+ is the index of the snapshot that `wt resolve --manual` showed last, or nil.
@@ -26,6 +27,8 @@ module Wt
     Invalid = Data.define(:dir, :message)
 
     ID = /\Ac-\h{8}\z/
+    # A directory that no reader lists: an entry before it gets its id, or after it lost it.
+    HIDDEN = ".new-"
     TYPES = %w[file missing directory symlink other].freeze
     METADATA = "metadata.json"
     # The journal of a `wt resolve` that writes the replicas, and its working copies (Resolve).
@@ -59,11 +62,29 @@ module Wt
         next unless name.match?(ID)
 
         entry = read_entry(name)
+        next if entry.is_a?(Invalid) && gone?(name)
+
         (entry.is_a?(Invalid) ? invalid : valid) << entry
       end
       [valid.sort_by { [it.opened, it.id] }, invalid]
     rescue SystemCallError => e
       raise Error, "cannot read #{dir}: #{e.message}"
+    end
+
+    # The hidden directories, which a write or a `wt prune` that was interrupted left: their names.
+    def hidden
+      Dir.children(dir).map(&:b).select { it.start_with?(HIDDEN) }.sort
+    rescue SystemCallError => e
+      raise Error, "cannot read #{dir}: #{e.message}"
+    end
+
+    # Takes the entry +id+ out of the registry in one step, before its files are deleted: an interruption
+    # leaves the whole entry or a hidden directory, never an entry without its metadata.json. Returns
+    # the hidden directory.
+    def withdraw(id)
+      target = File.join(dir, "#{HIDDEN}#{SecureRandom.hex(8)}")
+      File.rename(File.join(dir, id), target)
+      target
     end
 
     # The id of the open entry of every [path, reason] of +conflicts+ of pair +pair_id+, or nil. For a
@@ -192,14 +213,27 @@ module Wt
 
     def remove_journal(id) = File.unlink(File.join(dir, id, JOURNAL))
 
+    def journal?(id) = File.exist?(File.join(dir, id, JOURNAL))
+
     # The open entries whose `wt resolve` stopped with a journal. A registry that was never made has none.
     def interrupted
       return [] unless File.exist?(dir)
 
-      entries.first.select { it.status == "open" && File.exist?(File.join(dir, it.id, JOURNAL)) }
+      entries.first.select { it.status == "open" && journal?(it.id) }
     end
 
     private
+
+    # Whether the entry +name+ left after the list of the names: `wt prune` deleted it. A directory that is
+    # there without its metadata.json is not: that entry is not valid.
+    def gone?(name)
+      File.lstat(File.join(dir, name))
+      false
+    rescue Errno::ENOENT
+      true
+    rescue SystemCallError
+      false
+    end
 
     # The name of the copy of +version+: with the extension of the file when it fits NAME_MAX.
     def manual_name(version, extension)
@@ -242,7 +276,7 @@ module Wt
 
     # A new entry is built in a directory that no reader lists, then renamed to its id.
     def create(pair, path, reason, merge)
-      building = File.join(dir, ".new-#{SecureRandom.hex(8)}")
+      building = File.join(dir, "#{HIDDEN}#{SecureRandom.hex(8)}")
       Dir.mkdir(building, 0o700)
       begin
         Dir.mkdir(File.join(building, "files"), 0o700)
@@ -416,7 +450,7 @@ module Wt
     def clean_leftovers(ids)
       return if @cleaned
 
-      Dir.children(dir).each { FileUtils.rm_rf(File.join(dir, it)) if it.b.start_with?(".new-") }
+      hidden.each { FileUtils.rm_rf(File.join(dir.b, it)) }
       ids.each do |id|
         folder = File.join(dir, id)
         FileUtils.rm_f([File.join(folder, "#{METADATA}.tmp"), File.join(folder, "#{JOURNAL}.tmp")])

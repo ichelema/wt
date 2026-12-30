@@ -51,4 +51,4 @@ After `--manual`, you can take one version as it is:
 | `--local` | The one of the linked worktree. |
 
 When that side deleted the file, the option deletes it on the other side too. The replaced version
-stays in `.git/unison/conflicts/`.
+stays in `.git/unison/conflicts/` until you run [`wt prune`](../commands/prune/).

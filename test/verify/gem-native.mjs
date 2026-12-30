@@ -65,7 +65,7 @@ function plan(seed) {
     else if (r < 0.43) steps.push(["chmod", side, name, pick([0o600, 0o644, 0o755])]);
     else if (r < 0.45) steps.push(["symlink", side, name, "target"]);
     else if (r < 0.62) steps.push(["wt", side, pick([["sync", "--all"], ["sync"], ["sync", "--all", "--dry-run"], ["sync", "--all", "--json"]])]);
-    else if (r < 0.80) steps.push(["wt", side, pick([["status"], ["status", "--json"], ["conflicts", "--all"], ["conflicts", "--json"], ["list"], ["list", "--json"], ["log"], ["log", name], ["doctor"], ["config", "show"], ["compact"]])]);
+    else if (r < 0.80) steps.push(["wt", side, pick([["status"], ["status", "--json"], ["conflicts", "--all"], ["conflicts", "--json"], ["list"], ["list", "--json"], ["log"], ["log", name], ["doctor"], ["config", "show"], ["compact"], ["prune", "--dry-run"], ["prune"], ["prune", "--json"]])]);
     else if (r < 0.84) steps.push(["open", "main", "diff", rnd()]);
     else if (r < 0.92) steps.push(["open", "main", pick(["--root", "--local", "--apply", "--manual"]), rnd()]);
     else if (r < 0.95) steps.push(["wt", side, pick([["track", "notes/\u00e0"], ["untrack", "handoff.md"], ["track", "memory/sub"], ["untrack", "nothing"]])]);
@@ -120,6 +120,7 @@ function normal(buffer, root) {
   const text = buffer.toString("latin1")
     .replaceAll(Buffer.from(root).toString("latin1"), "ROOT")
     .replace(/\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ|\d{8}T\d{6}Z/g, "<time>")
+    .replace(/<time>-[0-9a-f]{8}\b/g, "<time>-<id>")
     .replace(/\bc-[0-9a-f]{8}\b/g, "<conflict>")
     .replace(/\b[0-9a-f]{16}\b/g, "<pair>")
     .replace(/\d+ KB/g, "<size>")
