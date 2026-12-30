@@ -324,7 +324,7 @@ listing() { ( cd "$S" && find . -path ./sync.lock -prune -o -type f -print0 | so
 listing > "$F/o/before"
 check "--dry-run: il conflitto chiuso" 0 "[PENDING] .git/unison/conflicts/$CLOSED: memory/a.md of" "$O" prune --dry-run
 expect "--dry-run: la copia con il suo nome" has "kept copies of memory/città.md"; expect "--dry-run: il residuo" has "leftover memory/.unison.merge1-a.md of"
-expect "--dry-run: quello aperto" has "[SKIPPED] .git/unison/conflicts/$OPEN:"; sed 's/PENDING/DELETED/' "$V/out" > "$F/o/list"
+expect "--dry-run: quello aperto" has "[SKIPPED] .git/unison/conflicts/$OPEN:"
 listing > "$F/o/after"; expect "--dry-run non cambia niente" same "$F/o/before" "$F/o/after"
 check "--json" 0 '"dry_run":true' "$O" prune --dry-run --json
 exec 9<> "$S/sync.lock"; flock 9; sed -i.bak 's/lock_timeout_seconds: 30/lock_timeout_seconds: 0/' "$S/config.yml"

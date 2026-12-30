@@ -16,6 +16,7 @@ class PruneTest < Minitest::Test
 
   USAGE = "Usage: wt prune [--dry-run] [--json]"
   NOTHING = "Nothing to delete\n"
+  LEFTOVER = "memory/.unison.merge1-a.md"
   BACKTRACE = /\.rb:\d+:in /
 
   def setup
@@ -92,9 +93,9 @@ class PruneTest < Minitest::Test
   end
 
   # A leftover of a merge in the hub, which `wt sync` moves away. Returns the name of its folder.
-  def leftover(path = "memory/.unison.merge1-a.md")
+  def leftover
     before = children(leftovers_dir)
-    write_file(@main, path, "half\n")
+    write_file(@main, LEFTOVER, "half\n")
     sync
     folders = children(leftovers_dir) - before
 
@@ -112,15 +113,20 @@ class PruneTest < Minitest::Test
     end.join
   end
 
-  def kept_line(id, *paths, label: "DELETED") = "[#{label}] .git/unison/state/kept/#{id}: kept copies of #{paths.join(", ")}\n"
+  def kept_line(id, *paths) = "[DELETED] .git/unison/state/kept/#{id}: kept copies of #{paths.join(", ")}\n"
 
-  def leftover_line(folder, path = "memory/.unison.merge1-a.md", root: @main, label: "DELETED")
-    "[#{label}] .git/unison/state/merge-leftovers/#{folder}: leftover #{path} of #{root}\n"
+  def leftover_line(folder) = "[DELETED] .git/unison/state/merge-leftovers/#{folder}: leftover #{LEFTOVER} of #{@main}\n"
+
+  # The line of an open conflict on memory/a.md of @tree.
+  def skipped_line(id, reason) = "[SKIPPED] .git/unison/conflicts/#{id}: memory/a.md of #{@tree}: #{reason}\n"
+
+  # Both replicas, without the state of wt.
+  def replicas
+    [snapshot(@main).reject { |path, _| path.start_with?(".git/unison") || path == ".git" }, snapshot(@tree)]
   end
 
-  def skipped_line(id, reason, path = "memory/a.md", tree = @tree)
-    "[SKIPPED] .git/unison/conflicts/#{id}: #{path} of #{tree}: #{reason}\n"
-  end
+  # What is in the three directories that wt prune empties.
+  def prunable = [conflicts_dir, kept_dir, leftovers_dir].map { children(it) }
 
   OPEN = "the conflict is open"
   MISSING = "the conflict is open, and its pair has no usable worktree (removed, prunable, moved or created again)"
@@ -135,7 +141,7 @@ class PruneTest < Minitest::Test
     write_file(entry_dir(first), "manual/merged.md", "merged\n")
     lines = closed_lines(first, second) + kept_line(pair, "handoff.md", "memory/b.md") + leftover_line(folder)
     gone = ["conflicts/#{first}", "conflicts/#{second}", "state/kept/#{pair}", "state/merge-leftovers/#{folder}"]
-    before = [state(*gone), snapshot(@main).reject { |path, _| path.start_with?(".git/unison") || path == ".git" }, snapshot(@tree)]
+    before = [state(*gone), replicas]
     status = wt("status", dir: @main)
     log = wt("log", dir: @main)
     pending = prune("--dry-run")
@@ -144,9 +150,8 @@ class PruneTest < Minitest::Test
     assert_empty gone.reject { File.exist?(File.join(@state, it)) }
 
     assert_equal [0, lines, ""], prune
-    assert_equal before,
-      [state, snapshot(@main).reject { |path, _| path.start_with?(".git/unison") || path == ".git" }, snapshot(@tree)]
-    assert_equal [[], [], []], [conflicts_dir, kept_dir, leftovers_dir].map { children(it) }
+    assert_equal before, [state, replicas]
+    assert_equal [[], [], []], prunable
     assert_equal status, wt("status", dir: @main)
     assert_equal log, wt("log", dir: @main)
     assert_equal [0, "No open conflicts\n", ""], wt("conflicts", "--all", dir: @main)
@@ -186,7 +191,7 @@ class PruneTest < Minitest::Test
        "closed" => entry["resolved"]},
       {"location" => File.join(kept_dir, pair), "kind" => "kept", "id" => pair, "worktree" => nil, "paths" => ["handoff.md"], "closed" => nil},
       {"location" => File.join(leftovers_dir, folder), "kind" => "leftover", "id" => nil, "worktree" => @main,
-       "paths" => ["memory/.unison.merge1-a.md"], "closed" => nil}
+       "paths" => [LEFTOVER], "closed" => nil}
     ]
     code, out, err = prune("--dry-run", "--json")
     document = JSON.parse(out)
@@ -330,7 +335,7 @@ class PruneTest < Minitest::Test
     assert out.start_with?(lines), out
     assert_match(/\A\[ERROR\] cannot delete #{Regexp.escape(stuck)}: Permission denied/, out.delete_prefix(lines))
     assert_match(/\Awt: cannot delete #{Regexp.escape(stuck)}: Permission denied/, err)
-    assert_equal [[], [pair], []], [conflicts_dir, kept_dir, leftovers_dir].map { children(it) }
+    assert_equal [[], [pair], []], prunable
 
     code, out, = prune("--json")
     document = JSON.parse(out)
@@ -425,7 +430,7 @@ class PruneTest < Minitest::Test
     assert_includes out, "[DELETED] .git/unison/state/merge-leftovers/linked: a symbolic link; its target stays\n"
     assert_includes out, kept_line(pair, "handoff.md", "link.md")
     assert_equal before, [snapshot(outside), snapshot(copy)]
-    assert_equal [[], [], []], [conflicts_dir, kept_dir, leftovers_dir].map { children(it) }
+    assert_equal [[], [], []], prunable
   end
 
   def test_a_link_in_the_place_of_a_directory_of_the_state_stops_the_command
