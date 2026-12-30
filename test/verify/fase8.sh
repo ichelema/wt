@@ -284,6 +284,8 @@ edit_in_tmux() {
 }
 ends() { test "$(cat "$F/n.code" 2>/dev/null)" = "$1"; }
 no_draft() { [ -z "$(find "$R/.git/unison" -maxdepth 1 -name 'config.draft-*')" ]; }
+cp "$C" "$F/n.before"
+expect "tmux e /usr/bin/vim ci sono, o le loro prove mancano" sh -c "command -v tmux && test -x /usr/bin/vim"
 if command -v tmux >/dev/null && [ -x /usr/bin/vim ]; then
   # vim reads Ctrl-C as a key: it is a signal, for the shell too, while a command of vim runs.
   edit_in_tmux "vim -u NONE" ':$put =\"# da vim\"' Enter ':!sleep 20' Enter C-c Enter ':wq' Enter
@@ -292,8 +294,10 @@ if command -v tmux >/dev/null && [ -x /usr/bin/vim ]; then
   expect "vim vero, Ctrl-C su un suo comando e poi :q!: 0" ends 0; expect "configurazione invariata" cmp "$C" "$F/n.before"
   edit_in_tmux "vim -u NONE" Escape ':cq' Enter
   expect "vim che esce con un errore: 20" ends 20; expect "lo dice" has "exited with 1"; expect "nessuna bozza" no_draft
+fi
+if command -v tmux >/dev/null; then
   printf '#!/bin/sh\nexec sleep 30\n' > "$F/n.editor"; chmod +x "$F/n.editor"; edit_in_tmux "$F/n.editor" C-c
-  expect "Ctrl-C che chiude l'editor: 20" ends 20; expect "lo dice" has "did not change"
+  expect "Ctrl-C che chiude l'editor: 20" ends 20; expect "lo dice" has "exited with 130"
   expect "configurazione invariata" cmp "$C" "$F/n.before"; expect "nessuna bozza" no_draft
   : > "$V/out"; : > "$V/err"
 fi
