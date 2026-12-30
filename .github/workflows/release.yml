@@ -1,4 +1,10 @@
-# Publishes the gem on RubyGems.org for each tag vX.Y.Z.
+# Publishes wt for each tag vX.Y.Z, with one job after the other: a job that fails stops the next ones.
+#   binary  compiles wt for Linux x86-64 and runs the tests on the binary
+#   attach  adds the binary and its checksum to the release of GitHub, which must exist
+#   push    publishes the gem on RubyGems.org, the one step that nobody can undo
+# Started by hand without a tag it is a rehearsal of a branch: only the job binary runs, and nothing is published.
+# A tag v<version>-<text> is a test tag: its release gets the binary, and the job push is skipped.
+#
 # The trusted publisher of RubyGems.org gives the credentials to this repository and workflow.
 # RubyGems signs the gem when it finds the key and the certificate in ~/.gem: they come from the
 # secrets GEM_SIGNING_KEY and GEM_PRIVATE_KEY_PASSPHRASE and from the variable GEM_PUBLIC_CERT.
@@ -11,19 +17,35 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: Tag to publish, for example v0.3.0
-        required: true
+        description: Tag to publish, for example v0.3.0. Leave it empty to compile and test the branch alone
+        required: false
 
 permissions:
   contents: read
-  id-token: write
+
+# Two runs of one tag never publish at the same time.
+concurrency:
+  group: release-${{ inputs.tag || github.ref_name }}
+
+env:
+  TAG: ${{ inputs.tag || github.ref_name }}
+
+# With the name of the shell GitHub adds pipefail.
+defaults:
+  run:
+    shell: bash
 
 jobs:
-  push:
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
+  # It runs the code of others (Spinel): it has no permission to publish.
+  binary:
+    # The glibc of this system is the oldest one where the binary starts.
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    outputs:
+      commit: ${{ steps.checkout.outputs.commit }}
     steps:
       - uses: actions/checkout@v7
+        id: checkout
         with:
           ref: ${{ inputs.tag || github.ref }}
           persist-credentials: false
@@ -32,9 +54,97 @@ jobs:
         with:
           ruby-version: "4.0.7"
 
-      - name: Check that the tag is the version of the gem
+      - name: Check that the tag names the version of wt
+        if: github.event_name == 'push' || inputs.tag
+        run: |
+          version=$(ruby -Ilib -e 'require "wt/version"; puts Wt::VERSION')
+          if [[ $TAG != "v$version" && $TAG != "v$version"-* ]]; then
+            echo "tag $TAG is not v$version" >&2
+            exit 1
+          fi
+
+      - run: bundle install
+
+      - name: Install Unison 2.54.0
+        working-directory: ${{ runner.temp }}
+        run: |
+          curl -fsSL -o unison.tar.gz https://github.com/bcpierce00/unison/releases/download/v2.54.0/unison-2.54.0-ubuntu-22.04-x86_64-static.tar.gz
+          echo "d279dff18682c909d3ddb0b280ab151229b4798b9399b1d227084da424337d24  unison.tar.gz" | sha256sum -c
+          mkdir unison
+          tar -xzf unison.tar.gz -C unison --strip-components=1
+          echo "$PWD/unison/bin" >> "$GITHUB_PATH"
+
+      - run: test/support/native_build.sh "$RUNNER_TEMP/native"
+
+      - name: Run the tests on the binary
+        run: WT_NATIVE="$RUNNER_TEMP/native/wt" WT_NATIVE_POINTS="$RUNNER_TEMP/native/wt-points" bin/ptest
+
+      - name: Check the archive on a system without Ruby
+        run: |
+          docker run --rm -v "$RUNNER_TEMP/native:/native:ro" -v "$RUNNER_TEMP/unison/bin:/unison:ro" \
+            -v "$PWD/test/support:/support:ro" ubuntu:24.04 bash -euo pipefail -c '
+          apt-get -qq update
+          apt-get -qq install -y --no-install-recommends git > /dev/null
+          if command -v ruby; then
+            echo "this system has Ruby" >&2
+            exit 1
+          fi
+          cd /native
+          sha256sum -c wt-linux-x86_64.tar.gz.sha256
+          mkdir /tmp/archive
+          tar -xzf wt-linux-x86_64.tar.gz -C /tmp/archive
+          cmp wt /tmp/archive/wt
+          PATH=/unison:$PATH /support/native_check.sh /tmp/archive/wt
+          '
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: binary
+          path: |
+            ${{ runner.temp }}/native/wt-linux-x86_64.tar.gz
+            ${{ runner.temp }}/native/wt-linux-x86_64.tar.gz.sha256
+          if-no-files-found: error
+
+  attach:
+    needs: binary
+    if: github.event_name == 'push' || inputs.tag
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: binary
+
+      # Without --clobber: a file that somebody may have downloaded is never replaced.
+      - name: Add the binary to the release
         env:
-          TAG: ${{ inputs.tag || github.ref_name }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          sha256sum -c wt-linux-x86_64.tar.gz.sha256
+          gh release upload "$TAG" wt-linux-x86_64.tar.gz wt-linux-x86_64.tar.gz.sha256 -R "$GITHUB_REPOSITORY"
+
+  push:
+    needs: [binary, attach]
+    if: needs.attach.result == 'success' && !contains(inputs.tag || github.ref_name, '-')
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          # The commit of the binary, also when somebody moved the tag in the meantime.
+          ref: ${{ needs.binary.outputs.commit }}
+          persist-credentials: false
+
+      - uses: ruby/setup-ruby@v1
+        with:
+          ruby-version: "4.0.7"
+
+      - name: Check that the tag is the version of the gem
         run: |
           ruby -e 'version = Gem::Specification.load("wt-sync.gemspec").version; abort "tag #{ENV.fetch("TAG")} != v#{version}" unless ENV.fetch("TAG") == "v#{version}"'
 

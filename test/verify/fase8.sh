@@ -2,6 +2,7 @@
 # Verify of the phase 8 batches on the installed gem. ICH-808: a file that changes while wt sync merges
 # or copies it (groups A to I). ICH-842 and ICH-843: the one form of config.yml, signals to wt alone, private
 # directories and YAML that a loader cannot build (groups J to M), also with the binary of Spinel as $V/bin/wt.
+# ICH-845: wt config edit where sh is dash (group N).
 # Usage: fase8.sh <temporary dir with bin/ and gh/> <dir of the ruby binary>
 # One line per proof; the full capture only on a mismatch. See section 11 of .claude/skills/verify/SKILL.md.
 V=$1
@@ -261,6 +262,45 @@ check "resolve --manual" 0 "" "$F/qw" resolve $f --manual
 check "resolve --apply rifiuta un YAML rotto" 20 "is not valid YAML" "$F/qw" resolve $f --apply "$F/bad.yml"
 check "resolve --apply accetta un !!set" 0 "[RESOLVED]" "$F/qw" resolve $f --apply "$F/good.yml"
 expect "la versione unita è nei due lati" sh -c "cmp '$F/good.yml' '$Q/$f' && cmp '$F/good.yml' '$F/qw/$f'"
+
+section "N. wt config edit con una shell che aspetta l'editor, come dash (ICH-845)"
+# A sh that does not become the last command of -c and ends on a Ctrl-C that came meanwhile. DASH=<file> is the real one.
+mkdir -p "$F/dash"
+printf '%s\n' '#!/bin/sh' 'command=$2; shift 3; trap caught=1 INT; eval "$command"; status=$?' \
+  '[ -z "$caught" ] || { trap - INT; kill -INT $$; }' 'exit $status' > "$F/dash/sh"
+[ -z "${DASH:-}" ] || cp "$DASH" "$F/dash/sh"
+chmod +x "$F/dash/sh"
+C="$R/.git/unison/config.yml"
+# edit_in_tmux <editor> <keys of tmux...>: wt config edit in a terminal; its exit status goes to $F/n.code, stderr to $V/err.
+edit_in_tmux() {
+  local editor=$1 key; shift
+  : > "$F/n.code"; : > "$V/out"
+  printf '#!/usr/bin/env bash\ncd "%s"\nenv -i HOME="%s" PATH="%s" GEM_HOME="%s" GEM_PATH="%s" TERM=xterm GIT_EDITOR="%s" wt config edit 2> "%s"\necho $? > "%s"\n' \
+    "$R" "$F/home" "$F/dash:$DEF" "$V/gh" "$V/gh" "$editor" "$V/err" "$F/n.code" > "$F/n.sh"
+  tmux -L wtverify8 new-session -d -x 120 -y 40 "bash '$F/n.sh'"; sleep 1.5
+  for key in "$@"; do tmux -L wtverify8 send-keys "$key"; sleep 0.3; done
+  for _ in $(seq 50); do [ -s "$F/n.code" ] && break; sleep 0.1; done
+  tmux -L wtverify8 kill-server 2>/dev/null
+}
+ends() { test "$(cat "$F/n.code" 2>/dev/null)" = "$1"; }
+no_draft() { [ -z "$(find "$R/.git/unison" -maxdepth 1 -name 'config.draft-*')" ]; }
+cp "$C" "$F/n.before"
+expect "tmux e /usr/bin/vim ci sono, o le loro prove mancano" sh -c "command -v tmux && test -x /usr/bin/vim"
+if command -v tmux >/dev/null && [ -x /usr/bin/vim ]; then
+  # vim reads Ctrl-C as a key: it is a signal, for the shell too, while a command of vim runs.
+  edit_in_tmux "vim -u NONE" ':$put =\"# da vim\"' Enter ':!sleep 20' Enter C-c Enter ':wq' Enter
+  expect "vim vero, Ctrl-C su un suo comando e poi :wq: 0" ends 0; expect "il testo salvato è nella configurazione" grep -q '^# da vim$' "$C"
+  cp "$C" "$F/n.before"; edit_in_tmux "vim -u NONE" ':$put =\"# no\"' Enter ':!sleep 20' Enter C-c Enter ':q!' Enter
+  expect "vim vero, Ctrl-C su un suo comando e poi :q!: 0" ends 0; expect "configurazione invariata" cmp "$C" "$F/n.before"
+  edit_in_tmux "vim -u NONE" Escape ':cq' Enter
+  expect "vim che esce con un errore: 20" ends 20; expect "lo dice" has "exited with 1"; expect "nessuna bozza" no_draft
+fi
+if command -v tmux >/dev/null; then
+  printf '#!/bin/sh\nexec sleep 30\n' > "$F/n.editor"; chmod +x "$F/n.editor"; edit_in_tmux "$F/n.editor" C-c
+  expect "Ctrl-C che chiude l'editor: 20" ends 20; expect "lo dice" has "exited with 130"
+  expect "configurazione invariata" cmp "$C" "$F/n.before"; expect "nessuna bozza" no_draft
+  : > "$V/out"; : > "$V/err"
+fi
 
 section "Z. HOME e ~/.unison"
 expect "la HOME di prova resta vuota" test -z "$(ls -A "$F/home")"
