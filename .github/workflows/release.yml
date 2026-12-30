@@ -52,7 +52,7 @@ jobs:
 
       - uses: ruby/setup-ruby@v1
         with:
-          ruby-version: "4.0.7"
+          ruby-version: "4.1.0"
 
       - name: Check that the tag names the version of wt
         if: github.event_name == 'push' || inputs.tag
@@ -142,7 +142,7 @@ jobs:
 
       - uses: ruby/setup-ruby@v1
         with:
-          ruby-version: "4.0.7"
+          ruby-version: "4.1.0"
 
       - name: Check that the tag is the version of the gem
         run: |
