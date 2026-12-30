@@ -49,7 +49,7 @@ module Wt
         code: @failures.empty? ? EXIT_OK : EXIT_ERROR, message: @failures.first&.message)
     end
 
-    # The closed entries, and the ones that stay. An open entry is missing by the rule of `wt conflicts`.
+    # The closed entries, and the ones that stay.
     def conflicts
       entries, invalid = @registry.entries
       pairs = Pairs.new(@repository)
@@ -58,16 +58,21 @@ module Wt
       left = invalid.map { Left.new(dir: it.dir, id: nil, worktree: nil, path: nil, reason: "invalid", message: it.message) }
       entries.each do |entry|
         dir = File.join(@registry.dir, entry.id)
-        reason = if @registry.journal?(entry.id) then "journal"
-        elsif entry.status == "open" then current.key?(entry.pair) ? "open" : "missing"
-        end
-        if reason
+        if (reason = why_left(entry, current))
           left << Left.new(dir:, id: entry.id, worktree: entry.worktree, path: entry.path, reason:, message: nil)
         else
           items << item(dir, "conflict", id: entry.id, worktree: entry.worktree, paths: [entry.path], closed: entry.resolved)
         end
       end
       [items, left]
+    end
+
+    # Why +entry+ stays, or nil. An open one is missing by the rule of `wt conflicts`.
+    def why_left(entry, current)
+      return "journal" if @registry.journal?(entry.id)
+      return unless entry.status == "open"
+
+      current.key?(entry.pair) ? "open" : "missing"
     end
 
     def hidden = @registry.hidden.map { item(File.join(@registry.dir.b, it), "hidden") }
@@ -104,8 +109,9 @@ module Wt
     # The files below +dir+ of state/kept, relative to it. A directory that wt cannot list is deleted too.
     def copies(dir)
       name = File.basename(dir)
-      entries = Manifest.names(File.dirname(dir), [name]).reject { |_, entry| entry == ["directory"] }
-      entries.keys.map { ConflictRegistry.text(it.delete_prefix("#{name}/")) }
+      Manifest.names(File.dirname(dir), [name]).filter_map do |path, entry|
+        ConflictRegistry.text(path.delete_prefix("#{name}/")) unless entry == ["directory"]
+      end
     rescue Error
       []
     end
@@ -115,7 +121,7 @@ module Wt
     def origin(dir)
       data = JSON.parse(File.read(File.join(dir, "metadata.json"))) if File.lstat(dir).directory?
       values = data.is_a?(Hash) ? data.values_at("root", "path") : []
-      values.map { Pairs.decode(it) } if values.any? && values.all? { it.is_a?(String) && Pairs.base64?(it) }
+      values.map { Pairs.decode(it) } if values.all? { it.is_a?(String) && Pairs.base64?(it) }
     rescue SystemCallError, JSON::ParserError, EncodingError
       nil
     end

@@ -43,7 +43,7 @@ module Wt
       case item.kind
       when "conflict" then "#{of(report, item.paths.first, item.worktree)}, closed #{item.closed}"
       when "hidden" then "what an interrupted command left"
-      when "kept" then ["kept copies", item.paths.join(", ")].reject(&:empty?).join(" of ")
+      when "kept" then item.paths.empty? ? "kept copies" : "kept copies of #{item.paths.join(", ")}"
       when "leftover" then item.worktree ? "leftover #{of(report, item.paths.first, item.worktree)}" : "a leftover without its origin"
       else "a symbolic link; its target stays"
       end
