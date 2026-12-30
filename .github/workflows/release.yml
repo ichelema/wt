@@ -81,8 +81,8 @@ jobs:
 
       - name: Check the archive on a system without Ruby
         run: |
-          docker run --rm -i -v "$RUNNER_TEMP/native:/native:ro" -v "$RUNNER_TEMP/unison/bin:/unison:ro" \
-            -v "$PWD/test/support:/support:ro" ubuntu:24.04 bash -euo pipefail <<'EOF'
+          docker run --rm -v "$RUNNER_TEMP/native:/native:ro" -v "$RUNNER_TEMP/unison/bin:/unison:ro" \
+            -v "$PWD/test/support:/support:ro" ubuntu:24.04 bash -euo pipefail -c '
           apt-get -qq update
           apt-get -qq install -y --no-install-recommends git > /dev/null
           if command -v ruby; then
@@ -95,7 +95,7 @@ jobs:
           tar -xzf wt-linux-x86_64.tar.gz -C /tmp/archive
           cmp wt /tmp/archive/wt
           PATH=/unison:$PATH /support/native_check.sh /tmp/archive/wt
-          EOF
+          '
 
       - uses: actions/upload-artifact@v7
         with:
