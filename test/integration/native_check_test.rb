@@ -20,6 +20,17 @@ class NativeCheckTest < Minitest::Test
     assert_includes out, "PASS: "
   end
 
+  # An alias of Git and `git rebase -x` run in a worktree pass GIT_DIR on: the check must not commit there.
+  def test_an_inherited_git_directory_is_left_alone
+    other = create_repo("other")
+    before = snapshot(other)
+    status, _, err = check("", "GIT_DIR" => File.join(other, ".git"), "GIT_WORK_TREE" => other,
+      "GIT_INDEX_FILE" => File.join(other, ".git", "index"))
+
+    assert_equal [0, ""], [status, err]
+    assert_equal before, snapshot(other)
+  end
+
   def test_a_hook_that_lets_every_removal_run_fails
     assert_fails "the hook did not find the worktree inside the other one (0)", '[ "$1" = hook ] && exit 0'
   end
@@ -50,9 +61,9 @@ class NativeCheckTest < Minitest::Test
 
   # Runs the check on a wt that runs the shell code +script+, then the wt of the suite. The PATH also has
   # the programs of the system, which the check needs.
-  def check(script)
+  def check(script, env = {})
     wt = File.join(sandbox, "wt")
     File.write(wt, "#!/bin/sh\n#{script}\nexec #{Shellwords.join(wt_command)} \"$@\"\n", perm: 0o755)
-    run_clean("bash", SCRIPT, wt, dir: sandbox, env: {"PATH" => "#{clean_path}:/usr/bin:/bin"})
+    run_clean("bash", SCRIPT, wt, dir: sandbox, env: {"PATH" => "#{clean_path}:/usr/bin:/bin", **env})
   end
 end

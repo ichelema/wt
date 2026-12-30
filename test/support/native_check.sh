@@ -15,6 +15,8 @@ if [ $# -ne 1 ]; then
   echo "Usage: $0 <wt>" >&2
   exit 2
 fi
+# Without the variables that an alias of Git or `git rebase -x` passes on: they name another repository.
+unset $(git rev-parse --local-env-vars)
 wt=$(realpath "$1")
 work=$(realpath "$(mktemp -d)")
 trap 'rm -rf "$work"' EXIT
@@ -49,7 +51,7 @@ mkdir "$main/memory"
 printf '%s\n' first 2 3 4 5 6 last > "$main/memory/note.md"
 
 run wt version
-echo "$(cat "$work/out"), $(git --version), $(unison -version)"
+echo "$(cat "$work/out"), $(git --version), $(UNISON="$work/unison" unison -version)"
 run wt init
 run git worktree add --detach "$outer"
 cmp "$main/memory/note.md" "$outer/memory/note.md" || fail "the new worktree has no copy of memory/note.md"

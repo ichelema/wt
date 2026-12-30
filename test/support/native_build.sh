@@ -25,6 +25,8 @@ if [ $# -lt 1 ] || [[ $1 == -* ]]; then
   echo "Usage: $0 [--spinel <spinel>] <new directory> [options of spinel]" >&2
   exit 2
 fi
+# Without the variables that an alias of Git or `git rebase -x` passes on: they name another repository.
+unset $(git rev-parse --local-env-vars)
 out=$1
 shift
 root=$(cd "$(dirname "$0")/../.." && pwd)
