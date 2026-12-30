@@ -450,7 +450,7 @@ module Wt
     def clean_leftovers(ids)
       return if @cleaned
 
-      Dir.children(dir).each { FileUtils.rm_rf(File.join(dir, it)) if it.b.start_with?(HIDDEN) }
+      hidden.each { FileUtils.rm_rf(File.join(dir.b, it)) }
       ids.each do |id|
         folder = File.join(dir, id)
         FileUtils.rm_f([File.join(folder, "#{METADATA}.tmp"), File.join(folder, "#{JOURNAL}.tmp")])
