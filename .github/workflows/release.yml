@@ -27,6 +27,9 @@ permissions:
 concurrency:
   group: release-${{ inputs.tag || github.ref_name }}
 
+env:
+  TAG: ${{ inputs.tag || github.ref_name }}
+
 # With the name of the shell GitHub adds pipefail.
 defaults:
   run:
@@ -53,8 +56,6 @@ jobs:
 
       - name: Check that the tag names the version of wt
         if: github.event_name == 'push' || inputs.tag
-        env:
-          TAG: ${{ inputs.tag || github.ref_name }}
         run: |
           version=$(ruby -Ilib -e 'require "wt/version"; puts Wt::VERSION')
           if [[ $TAG != "v$version" && $TAG != "v$version"-* ]]; then
@@ -120,7 +121,6 @@ jobs:
       - name: Add the binary to the release
         env:
           GH_TOKEN: ${{ github.token }}
-          TAG: ${{ inputs.tag || github.ref_name }}
         run: |
           sha256sum -c wt-linux-x86_64.tar.gz.sha256
           gh release upload "$TAG" wt-linux-x86_64.tar.gz wt-linux-x86_64.tar.gz.sha256 -R "$GITHUB_REPOSITORY"
@@ -144,8 +144,6 @@ jobs:
           ruby-version: "4.0.7"
 
       - name: Check that the tag is the version of the gem
-        env:
-          TAG: ${{ inputs.tag || github.ref_name }}
         run: |
           ruby -e 'version = Gem::Specification.load("wt-sync.gemspec").version; abort "tag #{ENV.fetch("TAG")} != v#{version}" unless ENV.fetch("TAG") == "v#{version}"'
 
