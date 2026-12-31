@@ -19,10 +19,14 @@ wt extends `git worktree`: it keeps the context files of AI agents that Git does
 
 ## Requirements
 
-- Ruby 4.0 or newer.
 - Git and Unison.
+- Ruby 4.0 or newer for the gem. The binary runs without Ruby.
 
 ## Setup
+
+wt comes as a gem and as a binary: install one of them.
+
+### Gem
 
 To install _with_ security, run:
 
@@ -37,6 +41,25 @@ To install _without_ security, run:
 ```sh
 gem install wt-sync
 ```
+
+### Binary
+
+The binary needs Linux x86-64 with glibc 2.38 or newer, such as Ubuntu 24.04, Debian 13, or Fedora. To download it with `curl`, check it, and put it in `~/.local/bin`, run:
+
+```sh
+curl --fail --location --remote-name-all \
+  https://github.com/ichelema/wt/releases/latest/download/wt-linux-x86_64.tar.gz \
+  https://github.com/ichelema/wt/releases/latest/download/wt-linux-x86_64.tar.gz.sha256 &&
+  sha256sum --check wt-linux-x86_64.tar.gz.sha256 &&
+  mkdir -p ~/.local/bin &&
+  tar -xzf wt-linux-x86_64.tar.gz -C ~/.local/bin wt &&
+  rm wt-linux-x86_64.tar.gz wt-linux-x86_64.tar.gz.sha256 &&
+  ~/.local/bin/wt version
+```
+
+`~/.local/bin` must be in your `PATH`. If your shell does not find `wt`, log in again: Ubuntu and Debian add the folder at login when it exists. If that is not enough, add it in the startup file of your shell.
+
+To update wt, run the same command again.
 
 ## Usage
 

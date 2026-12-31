@@ -221,7 +221,7 @@ class PostCheckoutTest < Minitest::Test
   end
 
   # A PATH with git and sh alone: the folder of Ruby may hold a wt installed by the user.
-  def test_without_wt_in_the_path_the_hook_names_the_gem_and_git_exits_with_0
+  def test_without_wt_in_the_path_the_hook_says_where_to_install_it_and_git_exits_with_0
     init
     write_file(@main, "memory/a.md", "a\n")
     tree = File.join(sandbox, "tree")
@@ -230,8 +230,8 @@ class PostCheckoutTest < Minitest::Test
     code, out, err = add(tree, "--detach", env: {"PATH" => path})
 
     assert_equal [0, ""], [code, out]
-    assert_equal "wt: post-checkout: wt is not in the PATH: install it with 'gem install wt-sync'; " \
-                 "the new worktree gets the shared files at the next 'wt sync --all'\n", err
+    assert_equal "wt: post-checkout: wt is not in the PATH: the new worktree gets the shared files at the next " \
+                 "'wt sync --all'; to install wt, see https://ichelema.github.io/wt/#install\n", err
     assert listed?(tree)
     refute_pair(tree)
     code, out, = wt("sync", "--all", dir: @main)

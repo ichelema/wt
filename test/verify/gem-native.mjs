@@ -126,7 +126,7 @@ function normal(buffer, root) {
     .replace(/\d+ KB/g, "<size>")
     .replace(/^.*\.rb:\d+:in [`\x27][^\x27]*\x27: /gm, "TRACE ")
     .replace(/^\tfrom .*\n?/gm, "")
-    .replace(/ruby: \d+\.\d+\.\d+|"message":"4\.0\.\d+"/g, "ruby")
+    .replace(/^ok +ruby: .*\n|\{"name":"ruby",[^}]*\},/gm, "")
     .replace(/ok +wt: .*|warning +wt: .*|failed +wt: .*/g, "wt line");
   const canonical = (value) => Array.isArray(value) ? value.map(canonical).sort((a, b) => (JSON.stringify(a) < JSON.stringify(b) ? -1 : 1))
     : value && typeof value === "object" ? Object.fromEntries(Object.entries(value).map(([k, v]) => [k, canonical(v)])) : value;
