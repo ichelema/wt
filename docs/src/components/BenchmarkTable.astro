@@ -1,0 +1,73 @@
+---
+import data, { count, time } from '../benchmarks.mjs';
+
+const sizes = [...new Set(data.results.map(({ files }) => files))];
+const operations = [...new Set(data.results.map(({ operation }) => operation))];
+const cell = (operation: string, files: number) =>
+  data.results.find((result) => result.operation === operation && result.files === files)!;
+---
+
+<div class="wt-benchmark-table">
+  <table>
+    <thead>
+      <tr>
+        <th scope="col">Operation</th>
+        <th scope="col">wt</th>
+        {sizes.map((files) => <th scope="col">{count(files)} files</th>)}
+      </tr>
+    </thead>
+    {
+      operations.map((operation) => (
+        <tbody>
+          {(['gem', 'binary'] as const).map((program, row) => (
+            <tr>
+              {row === 0 && (
+                <th scope="rowgroup" rowspan="2">
+                  {operation}
+                </th>
+              )}
+              <td>{program}</td>
+              {sizes.map((files) => (
+                <td>{time(cell(operation, files)[program])}</td>
+              ))}
+            </tr>
+          ))}
+        </tbody>
+      ))
+    }
+  </table>
+</div>
+
+<style>
+  .wt-benchmark-table {
+    overflow-x: auto;
+  }
+
+  td {
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+  }
+
+  /* A line between two operations, and none between the two times of one. */
+  .wt-benchmark-table tbody tr:first-child td {
+    border-block-end: 0;
+    padding-block-end: 0;
+  }
+
+  .wt-benchmark-table tbody:not(:last-child) tr:last-child td {
+    border-block-end: 1px solid var(--wt-line);
+  }
+
+  .wt-benchmark-table tbody:last-child th {
+    border-block-end: 0;
+  }
+
+  tbody th {
+    color: var(--wt-bright) !important;
+    font-family: inherit !important;
+    font-size: inherit !important;
+    font-weight: 500;
+    letter-spacing: 0 !important;
+    text-transform: none !important;
+  }
+</style>

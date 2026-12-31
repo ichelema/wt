@@ -1,0 +1,40 @@
+---
+title: Benchmarks
+description: How long wt takes, as a gem and as a binary.
+---
+
+import data, { count, median } from '../../benchmarks.mjs';
+import BenchmarkBars from '../../components/BenchmarkBars.astro';
+import BenchmarkTable from '../../components/BenchmarkTable.astro';
+
+With the [hooks](../hooks/) of Claude Code, wt runs before every Bash command and at the end of every
+turn. The binary answers the first in {median('Hook before a Bash command', 20, 'binary')} and the gem
+in {median('Hook before a Bash command', 20, 'gem')}. The binary is the faster one in every operation
+measured here.
+
+## With 20 shared files
+
+<BenchmarkBars files={20} />
+
+## As the files grow
+
+At the end of a turn wt compares the content of every shared file, in every worktree. The time grows
+with the number of files:
+
+<BenchmarkBars operation="Hook at the end of a turn" />
+
+## All the results
+
+<BenchmarkTable />
+
+## How they are measured
+
+- wt {data.wt}, the gem on Ruby {data.ruby} and the binary of the release, with Git {data.git} and
+  Unison {data.unison}, on {data.date}.
+- A virtual machine with {data.cores} cores ({data.cpu}) and Linux.
+- A repository with one linked worktree. Each shared file has 60 lines, about 2.4 KB.
+- The two run in turn on the same files. Each time is the median of {data.rounds['20']} runs, of
+  {data.rounds['5000']} with {count(5000)} files and of {data.rounds['15000']} with {count(15000)}.
+
+[`docs/benchmark/run.mjs`](https://github.com/ichelema/wt/blob/master/docs/benchmark/run.mjs) repeats
+the measure on your machine.

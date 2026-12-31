@@ -129,6 +129,21 @@ Claude Code loads the skill when a task needs it. You can also call it with `/wt
 | [prune](https://ichelema.github.io/wt/commands/prune/) | delete the closed conflicts and the copies that wt set aside |
 | [hooks](https://ichelema.github.io/wt/commands/hooks/) | install the Claude Code hooks |
 
+## Benchmarks
+
+The median times of wt 0.3.3, as a gem and as a binary, in a repository with one linked worktree:
+
+| Operation | Gem, 20 files | Binary, 20 files | Gem, 5,000 files | Binary, 5,000 files |
+| --- | --- | --- | --- | --- |
+| Hook before a Bash command | 49 ms | 3.3 ms | 48 ms | 2.7 ms |
+| Hook at the end of a turn | 179 ms | 102 ms | 1.53 s | 1.27 s |
+| `wt sync`, one changed file | 219 ms | 132 ms | 1.96 s | 1.77 s |
+| `wt sync`, one merge | 325 ms | 201 ms | 2.73 s | 2.47 s |
+| `wt sync`, ten merges | 1.21 s | 455 ms | 3.54 s | 2.60 s |
+| `wt status` | 149 ms | 75 ms | 662 ms | 512 ms |
+
+The [Benchmarks page](https://ichelema.github.io/wt/benchmarks/) has the charts, the results with 300 and 15,000 files, and the way to repeat the measure.
+
 ## Development
 
 To contribute, run:

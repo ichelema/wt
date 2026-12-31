@@ -1,0 +1,161 @@
+{
+  "date": "2026-12-31",
+  "wt": "0.3.3",
+  "ruby": "4.1.0",
+  "git": "2.56.1",
+  "unison": "2.54.0",
+  "cpu": "AMD EPYC-Genoa Processor",
+  "cores": 4,
+  "rounds": {
+    "20": 21,
+    "300": 21,
+    "5000": 11,
+    "15000": 7
+  },
+  "results": [
+    {
+      "operation": "Hook before a Bash command",
+      "files": 20,
+      "gem": 48.7,
+      "binary": 3.3
+    },
+    {
+      "operation": "Hook at the end of a turn",
+      "files": 20,
+      "gem": 179.3,
+      "binary": 102.1
+    },
+    {
+      "operation": "wt sync, one changed file",
+      "files": 20,
+      "gem": 219.4,
+      "binary": 132
+    },
+    {
+      "operation": "wt sync, one merge",
+      "files": 20,
+      "gem": 325.3,
+      "binary": 200.5
+    },
+    {
+      "operation": "wt sync, ten merges",
+      "files": 20,
+      "gem": 1205.7,
+      "binary": 454.7
+    },
+    {
+      "operation": "wt status",
+      "files": 20,
+      "gem": 148.7,
+      "binary": 74.5
+    },
+    {
+      "operation": "Hook before a Bash command",
+      "files": 300,
+      "gem": 47.6,
+      "binary": 2.8
+    },
+    {
+      "operation": "Hook at the end of a turn",
+      "files": 300,
+      "gem": 227.3,
+      "binary": 145.4
+    },
+    {
+      "operation": "wt sync, one changed file",
+      "files": 300,
+      "gem": 284.1,
+      "binary": 213.7
+    },
+    {
+      "operation": "wt sync, one merge",
+      "files": 300,
+      "gem": 467.1,
+      "binary": 317.6
+    },
+    {
+      "operation": "wt sync, ten merges",
+      "files": 300,
+      "gem": 1347,
+      "binary": 554.9
+    },
+    {
+      "operation": "wt status",
+      "files": 300,
+      "gem": 173.3,
+      "binary": 100.1
+    },
+    {
+      "operation": "Hook before a Bash command",
+      "files": 5000,
+      "gem": 47.7,
+      "binary": 2.7
+    },
+    {
+      "operation": "Hook at the end of a turn",
+      "files": 5000,
+      "gem": 1531.9,
+      "binary": 1270.1
+    },
+    {
+      "operation": "wt sync, one changed file",
+      "files": 5000,
+      "gem": 1960.2,
+      "binary": 1768.5
+    },
+    {
+      "operation": "wt sync, one merge",
+      "files": 5000,
+      "gem": 2729.6,
+      "binary": 2467.4
+    },
+    {
+      "operation": "wt sync, ten merges",
+      "files": 5000,
+      "gem": 3535.6,
+      "binary": 2602
+    },
+    {
+      "operation": "wt status",
+      "files": 5000,
+      "gem": 661.5,
+      "binary": 511.6
+    },
+    {
+      "operation": "Hook before a Bash command",
+      "files": 15000,
+      "gem": 47.6,
+      "binary": 3.1
+    },
+    {
+      "operation": "Hook at the end of a turn",
+      "files": 15000,
+      "gem": 4334.9,
+      "binary": 3743.7
+    },
+    {
+      "operation": "wt sync, one changed file",
+      "files": 15000,
+      "gem": 5635.7,
+      "binary": 5210.4
+    },
+    {
+      "operation": "wt sync, one merge",
+      "files": 15000,
+      "gem": 7465.2,
+      "binary": 6815.2
+    },
+    {
+      "operation": "wt sync, ten merges",
+      "files": 15000,
+      "gem": 8188.6,
+      "binary": 7016.9
+    },
+    {
+      "operation": "wt status",
+      "files": 15000,
+      "gem": 1557.3,
+      "binary": 1357.4
+    }
+  ]
+}

@@ -49,6 +49,7 @@ export default defineConfig({
         { label: 'Conflicts', slug: 'conflicts' },
         { label: 'Hooks', slug: 'hooks' },
         { label: 'Exit codes', slug: 'exit-codes' },
+        { label: 'Benchmarks', slug: 'benchmarks' },
       ],
       tableOfContents: false,
       pagination: false,

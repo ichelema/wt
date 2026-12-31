@@ -1,0 +1,85 @@
+---
+// The bars of every operation with one number of files, or of one operation with every number of files.
+import data, { count, time } from '../benchmarks.mjs';
+
+interface Props {
+  files?: number;
+  operation?: string;
+}
+const { files, operation } = Astro.props;
+const results = data.results.filter((result) => (files ? result.files === files : result.operation === operation));
+const longest = Math.max(...results.flatMap(({ gem, binary }) => [gem, binary]));
+---
+
+<dl class="wt-bars">
+  {
+    results.map((result) => (
+      <div>
+        <dt>{files ? result.operation : `${count(result.files)} files`}</dt>
+        {(['gem', 'binary'] as const).map((program) => (
+          <dd class={program}>
+            <span class="program">{program}</span>
+            <span class="track">
+              <span class="bar" style={`width: ${((100 * result[program]) / longest).toFixed(2)}%`} />
+              <span>{time(result[program])}</span>
+            </span>
+          </dd>
+        ))}
+      </div>
+    ))
+  }
+</dl>
+
+<style>
+  .wt-bars {
+    display: grid;
+    gap: 1.15rem;
+    margin-block: 1.6rem;
+  }
+
+  .wt-bars > div,
+  .wt-bars :is(dt, dd) {
+    margin: 0;
+  }
+
+  dt {
+    margin-block-end: 0.3rem !important;
+    color: var(--wt-bright);
+    font-weight: 500;
+  }
+
+  dd {
+    display: grid;
+    grid-template-columns: 3.6rem 1fr;
+    align-items: center;
+    padding: 0;
+    color: var(--wt-muted);
+    font-family: var(--sl-font-mono);
+    font-size: 0.78rem;
+    line-height: 1.75;
+  }
+
+  /* The room for the longest time stays free at the right of the longest bar. */
+  .track {
+    display: flex;
+    align-items: center;
+    gap: 0.6rem;
+    padding-inline-end: 4.6rem;
+    white-space: nowrap;
+  }
+
+  .bar {
+    flex-shrink: 0;
+    min-width: 2px;
+    height: 0.7rem;
+    background: var(--wt-steel);
+  }
+
+  .binary .bar {
+    background: var(--wt-accent);
+  }
+
+  .binary .track {
+    color: var(--wt-bright);
+  }
+</style>
