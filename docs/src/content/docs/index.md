@@ -30,7 +30,7 @@ gem install wt-sync
 ### Binary
 
 The binary runs without Ruby. It needs Linux x86-64 with glibc 2.38 or later, such as Ubuntu 24.04,
-Debian 13 or Fedora. This command downloads it, checks it and puts it in `~/.local/bin`:
+Debian 13 or Fedora. This command downloads it with `curl`, checks it and puts it in `~/.local/bin`:
 
 ```sh
 curl --fail --location --remote-name-all \

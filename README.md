@@ -44,7 +44,7 @@ gem install wt-sync
 
 ### Binary
 
-The binary needs Linux x86-64 with glibc 2.38 or newer, such as Ubuntu 24.04, Debian 13, or Fedora. To download it, check it, and put it in `~/.local/bin`, run:
+The binary needs Linux x86-64 with glibc 2.38 or newer, such as Ubuntu 24.04, Debian 13, or Fedora. To download it with `curl`, check it, and put it in `~/.local/bin`, run:
 
 ```sh
 curl --fail --location --remote-name-all \
