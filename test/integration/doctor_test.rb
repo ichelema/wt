@@ -15,6 +15,7 @@ class DoctorTest < Minitest::Test
           "https://ichelema.github.io/wt/#install"
   # The check of Ruby, which a binary does not have: it runs without Ruby.
   RUBY = Native::BINARY ? [] : ["ruby"]
+  RUBY_LINE = Native::BINARY ? "" : "ok       ruby: #{RUBY_VERSION}\n"
 
   def setup
     @main = create_repo
@@ -37,7 +38,7 @@ class DoctorTest < Minitest::Test
     env = {"PATH" => path_with(unison: Wt::Dependencies::TESTED_UNISON, wt: true)}
 
     [@main, linked].each do |dir|
-      assert_equal [0, ruby_line + <<~TEXT, ""], wt("doctor", dir:, env:)
+      assert_equal [0, RUBY_LINE + <<~TEXT, ""], wt("doctor", dir:, env:)
         ok       git: #{@git_version}
         ok       unison: 2.54.0
         ok       repository: main worktree #{@main}, Git directory #{@git_dir}
@@ -246,7 +247,7 @@ class DoctorTest < Minitest::Test
 
     assert_equal [20, ""], [code, err]
     # Without a repository the hooks of Claude Code are looked for in the global file.
-    assert_equal "#{ruby_line}failed   git: git: command not found\nfailed   unison: unison: command not found\n" \
+    assert_equal "#{RUBY_LINE}failed   git: git: command not found\nfailed   unison: unison: command not found\n" \
                  "warning  claude hooks: #{MISSING_HOOKS}\nwarning  wt: #{NO_WT}\n", out
   end
 
@@ -424,8 +425,6 @@ class DoctorTest < Minitest::Test
   end
 
   private
-
-  def ruby_line = RUBY.map { "ok       #{it}: #{RUBY_VERSION}\n" }.join
 
   def check_names(out)
     out.lines.map { it[/\A\S+ +([^:]+):/, 1] }

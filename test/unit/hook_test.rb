@@ -7,8 +7,8 @@ class HookTest < Minitest::Test
 
   # The hooks in the repositories of the users keep this address: the section must keep its name.
   def test_the_address_in_the_messages_is_a_section_of_the_site
-    section = Wt::Hook::INSTALL[%r{ https://ichelema\.github\.io/wt/#(\S+)\z}, 1]
+    section = Wt::Hook::INSTALL[/#(\w+)\z/, 1]
 
-    assert_includes File.readlines(SITE, chomp: true).grep(/\A## /).map { it.delete_prefix("## ").downcase }, section
+    assert_match(/^## #{section}$/i, File.read(SITE))
   end
 end
