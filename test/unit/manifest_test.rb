@@ -2,7 +2,8 @@
 
 require "test_helper"
 
-# The names of the files that a synchronization changed (ICH-809), from the manifests of the two replicas.
+# The entries of a replica, and the names of the files that a synchronization changed (ICH-809), from the
+# manifests of the two replicas.
 class ManifestTest < Minitest::Test
   FILE = ["file", "a" * 64, 0o644].freeze
   OTHER = ["file", "b" * 64, 0o644].freeze
@@ -11,6 +12,26 @@ class ManifestTest < Minitest::Test
 
   # The changes when the worktree brings +worktree+ to a hub that holds +hub+.
   def changes(hub, worktree, after = [worktree, worktree]) = Wt::Manifest.changes([hub, worktree], after)
+
+  # wt reads a file up to WHOLE in one piece, and a larger one in many.
+  def test_the_entries_of_a_replica
+    Dir.mktmpdir do |root|
+      Dir.mkdir(File.join(root, "m"), 0o750)
+      contents = [0, 1, Wt::Manifest::WHOLE, Wt::Manifest::WHOLE + 1].to_h { ["m/#{it}", ("\xff\0\r\n" * (it / 4 + 1)).b[0, it]] }
+      contents.each { |path, content| File.binwrite(File.join(root, path), content, perm: 0o640) }
+      File.symlink("nowhere", File.join(root, "m/link"))
+      File.mkfifo(File.join(root, "m/pipe"), 0o600)
+      files = contents.transform_values { ["file", Digest::SHA256.hexdigest(it)] }
+      others = {"m" => ["directory"], "m/link" => ["link", "nowhere"], "m/pipe" => ["other"]}
+
+      assert_equal files.merge(others), Wt::Manifest.of(root, ["m", "missing"])
+      assert_equal files.transform_values { ["file"] }.merge(others), Wt::Manifest.names(root, ["m"])
+
+      modes = {"m" => [0o750], "m/link" => [], "m/pipe" => [0o600]}
+      states = files.merge(others).to_h { |path, entry| [path, entry + modes.fetch(path, [0o640])] }
+      assert_equal states, Wt::Manifest.states(root, ["m"])
+    end
+  end
 
   def test_files_and_links
     assert_equal({"m/a" => "create"}, changes({}, {"m/a" => FILE}))

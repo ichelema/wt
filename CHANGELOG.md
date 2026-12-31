@@ -11,6 +11,11 @@ All notable changes to wt are listed here. The format follows
 - `curl -fsSL https://ichelema.github.io/wt/install.sh | sh` installs and updates the binary. The script starts
   the new `wt` once before it replaces the installed one, which stays when a step fails.
 
+### Changed
+
+- The binary synchronizes many shared files in less than half the time: from 3.3 to 1.2 seconds with 5,000 files
+  and no change. It was slower than the gem from a few hundred files on, and now it is faster.
+
 ## [0.3.2] - 2026-12-31
 
 ### Added

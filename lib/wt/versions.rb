@@ -161,11 +161,13 @@ module Wt
     end
 
     # The name that Git gives to the +size+ bytes of +io+. In pieces also because one update of
-    # Digest::SHA1 with 2**29 bytes or more gives another digest (Ruby 4.0.7).
+    # Digest::SHA1 with 2**29 bytes or more gives another digest (Ruby 4.0.7). A piece is no longer than
+    # the file: the binary allocates all of it at every read. Never 0: such a read has no end of the file.
     def blob(io, size)
       digest = Digest::SHA1.new << "blob #{size}\0"
       piece = +""
-      digest << piece while io.read(PIECE, piece)
+      length = size.clamp(1, PIECE)
+      digest << piece while io.read(length, piece)
       digest.hexdigest
     end
 

@@ -7,6 +7,9 @@ module Wt
   # every entry under the shared paths (WT_PLAN.md, sections 6 and 8). Two replicas hold the same
   # files when their manifests are equal; timestamps do not count.
   module Manifest
+    # The largest file that .sha256 reads in one piece.
+    WHOLE = 1 << 20
+
     # Returns { relative path => entry }, with the paths as bytes: a name may not be valid UTF-8.
     # An entry is ["file", SHA-256], ["directory"], ["link", target] or ["other"]. A shared path that
     # does not exist has no entry.
@@ -59,15 +62,17 @@ module Wt
       return if name.start_with?(".unison.") && name.end_with?(".unison.tmp")
 
       full = File.join(root, relative)
-      stat = File.lstat(full)
-      entry = if stat.symlink? then ["link", File.readlink(full).b]
-      elsif stat.directory? then ["directory"]
-      elsif stat.file? then digest ? ["file", Digest::SHA256.file(full).hexdigest] : ["file"]
+      # Not File.lstat: in the binary every question to a File::Stat reads the entry from the disk again.
+      type = File.ftype(full)
+      entry = case type
+      when "link" then ["link", File.readlink(full).b]
+      when "directory" then ["directory"]
+      when "file" then digest ? ["file", sha256(full)] : ["file"]
       else ["other"]
       end
-      entry << (stat.mode & Unison::PERMISSIONS) if permissions && !stat.symlink?
+      entry << (File.lstat(full).mode & Unison::PERMISSIONS) if permissions && type != "link"
       entries[relative] = entry
-      Dir.children(full).sort.each { add(entries, root, File.join(relative, it.b), digest:, permissions:) } if stat.directory?
+      Dir.children(full).sort.each { add(entries, root, File.join(relative, it.b), digest:, permissions:) } if type == "directory"
     rescue Errno::ENOENT, Errno::ENOTDIR
       # Removed while wt reads it: the next comparison sees the replica as it is then.
     rescue SystemCallError => e
@@ -75,8 +80,18 @@ module Wt
       raise Error, "cannot read #{utf8(full)}: #{utf8(e.message)}"
     end
 
+    # In the binary Digest::SHA256.file allocates twice 16 KB for the smallest file: with thousands of
+    # files the garbage collector took longer than the reading.
+    def self.sha256(full)
+      File.open(full, "rb") do |file|
+        next Digest::SHA256.file(full).hexdigest if file.size > WHOLE
+
+        Digest::SHA256.hexdigest(file.read)
+      end
+    end
+
     def self.utf8(text) = text.dup.force_encoding(Encoding::UTF_8).scrub
 
-    private_class_method :scan, :add, :utf8
+    private_class_method :scan, :add, :sha256, :utf8
   end
 end
