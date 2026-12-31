@@ -385,7 +385,7 @@ printf x >> "$F/p/bad/ichelema/wt/releases/latest/download/wt-linux-x86_64.tar.g
 # install <label> <exit> <text> <state> <shell>, in the home $H. ~/.local/bin is not in the PATH, as before the second
 # login on Ubuntu and Debian; $OTHER is a folder before the rest of the PATH.
 OTHER=; install() { mkdir -p "$H/download"; WTX=("HOME=$H" "PATH=$OTHER$NOWT"); run "$1" "$2" "$3" "$H/download" "$5" "$F/p/install-$4"; WTX=(); }
-installed() { expect "parte il wt installato" grep -q '^wt [0-9]' "$V/out"; }
+installed() { expect "parte il wt installato" grep -q '^wt [0-9]' "$V/out"; expect "niente nella cartella" test -z "$(ls -A "$H/download")"; }
 H="$F/p/home-zsh"; install "prima installazione, zsh" 0 "wt-linux-x86_64.tar.gz: OK" good zsh; installed
 mkdir "$F/p/other"; printf '#!/bin/sh\necho another\n' > "$F/p/other/wt"; chmod +x "$F/p/other/wt"; OTHER="$F/p/other:"
 H="$F/p/home"; install "release senza binario: niente" 37 "" empty bash; expect "niente in ~/.local/bin" test ! -e "$H/.local/bin/wt"

@@ -39,6 +39,7 @@ curl --fail --location --remote-name-all \
   sha256sum --check wt-linux-x86_64.tar.gz.sha256 &&
   mkdir -p ~/.local/bin &&
   tar -xzf wt-linux-x86_64.tar.gz -C ~/.local/bin wt &&
+  rm wt-linux-x86_64.tar.gz wt-linux-x86_64.tar.gz.sha256 &&
   ~/.local/bin/wt version
 ```
 
