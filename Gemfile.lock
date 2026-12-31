@@ -1,7 +1,7 @@
 PATH
   remote: .
   specs:
-    wt-sync (0.3.1)
+    wt-sync (0.3.2)
 
 GEM
   remote: https://rubygems.org/
@@ -133,7 +133,7 @@ CHECKSUMS
   standard-performance (1.9.0) sha256=49483d31be448292951d80e5e67cdcb576c2502103c7b40aec6f1b6e9c88e3f2
   unicode-display_width (3.3.0) sha256=4b7aa66a4b11db50f6f7e98411215cd0dd10eaecb665d36eec5bcacb3fa0b613
   unicode-emoji (4.3.0) sha256=11c02fa73290378c066bb0562cd4c87d8e1b706fbbe0059ca12746a4244de8ce
-  wt-sync (0.3.1)
+  wt-sync (0.3.2)
 
 BUNDLED WITH
   4.1.4
