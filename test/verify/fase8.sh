@@ -2,7 +2,8 @@
 # Verify of the phase 8 batches on the installed gem. ICH-808: a file that changes while wt sync merges
 # or copies it (groups A to I). ICH-842 and ICH-843: the one form of config.yml, signals to wt alone, private
 # directories and YAML that a loader cannot build (groups J to M), also with the binary of Spinel as $V/bin/wt.
-# ICH-845: wt config edit where sh is dash (group N). ICH-883: wt prune (group O).
+# ICH-845: wt config edit where sh is dash (group N). ICH-883: wt prune (group O). ICH-846: the messages that say
+# how to install wt, and the command of the README for the binary (group P).
 # Usage: fase8.sh <temporary dir with bin/ and gh/> <dir of the ruby binary>
 # One line per proof; the full capture only on a mismatch. See section 11 of .claude/skills/verify/SKILL.md.
 V=$1
@@ -340,6 +341,59 @@ check "e si risolve ancora" 0 "" "$OW" resolve memory/b.md --manual; check "con 
 WTX=(LC_ALL=C); check "senza locale" 0 "[DELETED] .git/unison/conflicts/$OPEN:" "$O" prune; WTX=()
 run "directory corrente cancellata: 20" 20 "wt: " "$V/cwd" sh -c 'mkdir gone8 && cd gone8 && rmdir ../gone8 && exec wt prune'
 check "opzione sconosciuta: 64" 64 "Usage: wt prune [--dry-run] [--json]" "$O" prune --all; chmod 755 "$F/o/fuori"
+
+section "P. Installazione: i messaggi e il comando del README (ICH-846)"
+P="$F/p/caffè"; ADAPTER="$P/.git/unison/post-checkout"; SITE="https://ichelema.github.io/wt/#install"
+# git, sh, unison and Ruby, without wt.
+NOWT="$F/p/ruby:/usr/bin"; mkdir -p "$F/p/ruby" "$P"; ln -s "$RB/ruby" "$F/p/ruby/ruby"
+git init -q -b master "$P"; git -C "$P" -c user.name=v -c user.email=v@e commit -q --allow-empty -m init
+last_word() { [ "$(tail -1 "$1" | awk '{print $NF}')" = "$SITE" ]; }
+check "init" 0 "Initialized wt" "$P" init; cp "$ADAPTER" "$F/p/adapter"
+check "wt doctor" 0 "ok       git: " "$P" doctor
+if [ "$(head -c 4 "$V/bin/wt" | tail -c 3)" = ELF ]; then expect "il binario non controlla Ruby" hasnt "ruby"
+else expect "la gem controlla Ruby" has "ok       ruby: "; fi
+WTX=("PATH=$NOWT"); run "wt doctor senza wt nel PATH: 0" 0 "warning  wt: wt is not in the PATH" "$P" "$V/bin/wt" doctor
+expect "il link è l'ultima parola" last_word "$V/out"; expect "non nomina la gem" hasnt "gem install"
+run "in JSON" 0 "to install wt, see $SITE\"}" "$P" "$V/bin/wt" doctor --json
+run "fuori da un repository: 20, con lo stesso avviso" 20 "to install wt, see $SITE" "$V/cwd" "$V/bin/wt" doctor
+WTX+=(LC_ALL=C); run "senza locale" 0 "to install wt, see $SITE" "$P" "$V/bin/wt" doctor
+for path in "$NOWT" ${DASH:+"$F/dash:$NOWT"}; do   # with the real dash the adapter runs in it
+  WTX=("PATH=$path"); run "git worktree add senza wt nel PATH: 0" 0 "wt: post-checkout: wt is not in the PATH: " "$P" git worktree add -q --detach "$F/p/w${#path}"
+  expect "il link è l'ultima parola" last_word "$V/err"; expect "non nomina la gem" hasnt "gem install"; expect "una riga sola" test "$(wc -l < "$V/err")" = 1
+done
+WTX=(); check "i worktree entrano con la sync dopo" 0 "[REGISTERED]" "$P" sync --all
+# The adapter of wt 0.3.1, in a repository that wt init prepared before.
+sed -i "s|: the new worktree gets the shared files at the next 'wt sync --all'; to install wt, see $SITE|: install it with 'gem install wt-sync'; the new worktree gets the shared files at the next 'wt sync --all'|" "$ADAPTER"
+expect "l'adattatore ha il testo della 0.3.1" grep -q "gem install wt-sync" "$ADAPTER"
+check "wt doctor lo segnala" 0 "post-checkout is missing or old: run 'wt init'" "$P" doctor
+check "wt init lo aggiorna" 0 "" "$P" init; expect "con il testo nuovo" same "$F/p/adapter" "$ADAPTER"
+check "wt doctor è d'accordo" 0 "ok       hook: " "$P" doctor
+
+# The command of the README, with a folder for each state of the release in place of GitHub.
+HERE=$(cd "$(dirname "$0")/../.." && pwd)
+block() { sed -n '/^### Binary/,/^## /p' "$HERE/$1" | sed -n '/^```sh/,/^```$/p' | sed '1d;$d'; }
+block README.md > "$F/p/readme"; block docs/src/content/docs/index.md > "$F/p/site"
+expect "il README ha il comando" grep -q '^curl ' "$F/p/readme"; expect "il sito ha lo stesso" same "$F/p/readme" "$F/p/site"
+cp "$V/bin/wt" "$F/p/wt"; tar -C "$F/p" -czf "$F/p/good.tar.gz" wt
+for state in good empty bad nosum; do
+  REL="$F/p/$state/ichelema/wt/releases/latest/download"; mkdir -p "$REL"
+  sed "s|https://github.com|file://$REAL/f8/p/$state|" "$F/p/readme" > "$F/p/install-$state"
+  [ $state = empty ] || cp "$F/p/good.tar.gz" "$REL/wt-linux-x86_64.tar.gz"
+  case $state in good | bad) ( cd "$REL" && sha256sum wt-linux-x86_64.tar.gz > wt-linux-x86_64.tar.gz.sha256 ) ;; esac
+done
+printf x >> "$F/p/bad/ichelema/wt/releases/latest/download/wt-linux-x86_64.tar.gz"
+# install <label> <exit> <text> <state> <shell>, in the home $H
+install() { mkdir -p "$H/download"; WTX=("HOME=$H" "PATH=$H/.local/bin:$NOWT"); run "$1" "$2" "$3" "$H/download" "$5" "$F/p/install-$4"; WTX=(); }
+H="$F/p/home-zsh"; install "prima installazione, zsh" 0 "wt-linux-x86_64.tar.gz: OK" good zsh; expect "wt parte dal PATH" grep -q '^wt [0-9]' "$V/out"
+H="$F/p/home"; install "release senza binario: niente" 37 "" empty bash; expect "niente in ~/.local/bin" test ! -e "$H/.local/bin/wt"
+install "prima installazione, bash" 0 "wt-linux-x86_64.tar.gz: OK" good bash; expect "è il wt della release" same "$H/.local/bin/wt" "$V/bin/wt"
+# An update that fails, with the files of the earlier installation in the folder: the installed wt stays.
+printf '#!/bin/sh\necho newer\n' > "$H/.local/bin/wt"
+kept() { expect "resta il wt installato" grep -q newer "$H/.local/bin/wt"; }
+install "aggiornamento, release senza binario" 37 "" empty bash; kept
+install "aggiornamento, archivio rovinato" 1 "FAILED" bad bash; kept
+install "aggiornamento, manca il checksum" 37 "" nosum bash; kept
+install "aggiornamento riuscito" 0 "OK" good bash; expect "wt è quello della release" same "$H/.local/bin/wt" "$V/bin/wt"
 
 section "Z. HOME e ~/.unison"
 expect "la HOME di prova resta vuota" test -z "$(ls -A "$F/home")"
