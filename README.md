@@ -44,7 +44,7 @@ gem install wt-sync
 
 ### Binary
 
-The binary needs Linux x86-64 with glibc 2.38 or newer, such as Ubuntu 24.04, Debian 13, or Fedora. To download it, check it, and put it in `~/.local/bin`, which must be in your `PATH`, run:
+The binary needs Linux x86-64 with glibc 2.38 or newer, such as Ubuntu 24.04, Debian 13, or Fedora. To download it, check it, and put it in `~/.local/bin`, run:
 
 ```sh
 curl --fail --location --remote-name-all \
@@ -53,8 +53,10 @@ curl --fail --location --remote-name-all \
   sha256sum --check wt-linux-x86_64.tar.gz.sha256 &&
   mkdir -p ~/.local/bin &&
   tar -xzf wt-linux-x86_64.tar.gz -C ~/.local/bin wt &&
-  wt version
+  ~/.local/bin/wt version
 ```
+
+`~/.local/bin` must be in your `PATH`. If your shell does not find `wt`, log in again: Ubuntu and Debian add the folder at login when it exists. If that is not enough, add it in the startup file of your shell.
 
 To update wt, run the same command again.
 

@@ -382,18 +382,23 @@ for state in good empty bad nosum; do
   case $state in good | bad) ( cd "$REL" && sha256sum wt-linux-x86_64.tar.gz > wt-linux-x86_64.tar.gz.sha256 ) ;; esac
 done
 printf x >> "$F/p/bad/ichelema/wt/releases/latest/download/wt-linux-x86_64.tar.gz"
-# install <label> <exit> <text> <state> <shell>, in the home $H
-install() { mkdir -p "$H/download"; WTX=("HOME=$H" "PATH=$H/.local/bin:$NOWT"); run "$1" "$2" "$3" "$H/download" "$5" "$F/p/install-$4"; WTX=(); }
-H="$F/p/home-zsh"; install "prima installazione, zsh" 0 "wt-linux-x86_64.tar.gz: OK" good zsh; expect "wt parte dal PATH" grep -q '^wt [0-9]' "$V/out"
+# install <label> <exit> <text> <state> <shell>, in the home $H. ~/.local/bin is not in the PATH, as before the second
+# login on Ubuntu and Debian; $OTHER is a folder before the rest of the PATH.
+OTHER=; install() { mkdir -p "$H/download"; WTX=("HOME=$H" "PATH=$OTHER$NOWT"); run "$1" "$2" "$3" "$H/download" "$5" "$F/p/install-$4"; WTX=(); }
+installed() { expect "parte il wt installato" grep -q '^wt [0-9]' "$V/out"; }
+H="$F/p/home-zsh"; install "prima installazione, zsh" 0 "wt-linux-x86_64.tar.gz: OK" good zsh; installed
+mkdir "$F/p/other"; printf '#!/bin/sh\necho another\n' > "$F/p/other/wt"; chmod +x "$F/p/other/wt"; OTHER="$F/p/other:"
 H="$F/p/home"; install "release senza binario: niente" 37 "" empty bash; expect "niente in ~/.local/bin" test ! -e "$H/.local/bin/wt"
-install "prima installazione, bash" 0 "wt-linux-x86_64.tar.gz: OK" good bash; expect "è il wt della release" same "$H/.local/bin/wt" "$V/bin/wt"
-# An update that fails, with the files of the earlier installation in the folder: the installed wt stays.
+install "prima installazione, bash, con un altro wt nel PATH" 0 "wt-linux-x86_64.tar.gz: OK" good bash; installed
+expect "è il wt della release" same "$H/.local/bin/wt" "$V/bin/wt"
+# An update that fails, with the files of an earlier download in the folder: the installed wt stays.
 printf '#!/bin/sh\necho newer\n' > "$H/.local/bin/wt"
+earlier() { cp "$F/p/good/ichelema/wt/releases/latest/download/"* "$H/download/"; }
 kept() { expect "resta il wt installato" grep -q newer "$H/.local/bin/wt"; }
-install "aggiornamento, release senza binario" 37 "" empty bash; kept
-install "aggiornamento, archivio rovinato" 1 "FAILED" bad bash; kept
-install "aggiornamento, manca il checksum" 37 "" nosum bash; kept
-install "aggiornamento riuscito" 0 "OK" good bash; expect "wt è quello della release" same "$H/.local/bin/wt" "$V/bin/wt"
+earlier; install "aggiornamento, release senza binario" 37 "" empty bash; kept
+earlier; install "aggiornamento, archivio rovinato" 1 "FAILED" bad bash; kept
+earlier; install "aggiornamento, manca il checksum" 37 "" nosum bash; kept
+earlier; install "aggiornamento riuscito" 0 "OK" good bash; installed; expect "wt è quello della release" same "$H/.local/bin/wt" "$V/bin/wt"
 
 section "Z. HOME e ~/.unison"
 expect "la HOME di prova resta vuota" test -z "$(ls -A "$F/home")"
