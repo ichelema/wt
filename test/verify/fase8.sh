@@ -369,36 +369,46 @@ check "wt doctor lo segnala" 0 "post-checkout is missing or old: run 'wt init'" 
 check "wt init lo aggiorna" 0 "" "$P" init; expect "con il testo nuovo" same "$F/p/adapter" "$ADAPTER"
 check "wt doctor è d'accordo" 0 "ok       hook: " "$P" doctor
 
-# The command of the README, with a folder for each state of the release in place of GitHub.
+# The command of the README runs docs/public/install.sh, as the site publishes it. Here the script comes on stdin too, and
+# a folder for each state of the release is in place of GitHub.
 HERE=$(cd "$(dirname "$0")/../.." && pwd)
-block() { sed -n '/^### Binary/,/^## /p' "$HERE/$1" | sed -n '/^```sh/,/^```$/p' | sed '1d;$d'; }
-block README.md > "$F/p/readme"; block docs/src/content/docs/index.md > "$F/p/site"
-expect "il README ha il comando" grep -q '^curl ' "$F/p/readme"; expect "il sito ha lo stesso" same "$F/p/readme" "$F/p/site"
-cp "$V/bin/wt" "$F/p/wt"; tar -C "$F/p" -czf "$F/p/good.tar.gz" wt
-for state in good empty bad nosum; do
-  REL="$F/p/$state/ichelema/wt/releases/latest/download"; mkdir -p "$REL"
-  sed "s|https://github.com|file://$REAL/f8/p/$state|" "$F/p/readme" > "$F/p/install-$state"
-  [ $state = empty ] || cp "$F/p/good.tar.gz" "$REL/wt-linux-x86_64.tar.gz"
-  case $state in good | bad) ( cd "$REL" && sha256sum wt-linux-x86_64.tar.gz > wt-linux-x86_64.tar.gz.sha256 ) ;; esac
+SITE_PAGE="$HERE/docs/src/content/docs/index.md"
+for page in "$HERE/README.md" "$SITE_PAGE"; do
+  expect "${page##*/} ha il comando" grep -qx 'curl -fsSL https://ichelema.github.io/wt/install.sh | sh' "$page"
 done
-printf x >> "$F/p/bad/ichelema/wt/releases/latest/download/wt-linux-x86_64.tar.gz"
-# install <label> <exit> <text> <state> <shell>, in the home $H. ~/.local/bin is not in the PATH, as before the second
+expect "la sezione del sito che lo script nomina c'è" grep -qx '### Gem' "$SITE_PAGE"
+mkdir "$F/p/pack" "$F/p/broken-wt"; cp "$V/bin/wt" "$F/p/pack/wt"; printf '#!/bin/sh\nexit 1\n' > "$F/p/broken-wt/wt"; chmod +x "$F/p/broken-wt/wt"
+for state in good empty bad nosum broken; do
+  REL="$F/p/$state/ichelema/wt/releases/latest/download"; mkdir -p "$REL"
+  sed "s|https://github.com|file://$REAL/f8/p/$state|" "$HERE/docs/public/install.sh" > "$F/p/install-$state"
+  case $state in empty) continue ;; broken) from="$F/p/broken-wt" ;; *) from="$F/p/pack" ;; esac
+  tar -C "$from" -czf "$REL/wt-linux-x86_64.tar.gz" wt
+  [ $state = nosum ] || ( cd "$REL" && sha256sum wt-linux-x86_64.tar.gz > wt-linux-x86_64.tar.gz.sha256 )
+  [ $state != bad ] || printf x >> "$REL/wt-linux-x86_64.tar.gz"
+done
+head -c $(($(wc -c < "$F/p/install-good") / 2)) "$F/p/install-good" > "$F/p/install-half"
+# install <label> <exit> <text> <state> [shell], in the home $H. ~/.local/bin is not in the PATH, as before the second
 # login on Ubuntu and Debian; $OTHER is a folder before the rest of the PATH.
-OTHER=; install() { mkdir -p "$H/download"; WTX=("HOME=$H" "PATH=$OTHER$NOWT"); run "$1" "$2" "$3" "$H/download" "$5" "$F/p/install-$4"; WTX=(); }
-installed() { expect "parte il wt installato" grep -q '^wt [0-9]' "$V/out"; expect "niente nella cartella" test -z "$(ls -A "$H/download")"; }
-H="$F/p/home-zsh"; install "prima installazione, zsh" 0 "wt-linux-x86_64.tar.gz: OK" good zsh; installed
-mkdir "$F/p/other"; printf '#!/bin/sh\necho another\n' > "$F/p/other/wt"; chmod +x "$F/p/other/wt"; OTHER="$F/p/other:"
-H="$F/p/home"; install "release senza binario: niente" 37 "" empty bash; expect "niente in ~/.local/bin" test ! -e "$H/.local/bin/wt"
-install "prima installazione, bash, con un altro wt nel PATH" 0 "wt-linux-x86_64.tar.gz: OK" good bash; installed
+OTHER=; install() { mkdir -p "$H/here"; WTX=("HOME=$H" "PATH=$OTHER$NOWT"); run "$1" "$2" "$3" "$H/here" sh -c "'${5:-sh}' < '$F/p/install-$4'"; WTX=(); }
+clean() { expect "nessun file lasciato" test -z "$(ls -A "$H/here"; ls -A "$H/.local/bin" 2>/dev/null | grep -vx wt)"; }
+kept() { expect "resta il wt installato" grep -q newer "$H/.local/bin/wt"; clean; }
+H="$F/p/home"; install "release senza binario: niente" 1 "cannot download" empty; expect "niente in ~/.local/bin" test ! -e "$H/.local/bin/wt"; clean
+install "prima installazione" 0 "Installed wt " good; expect "dice del PATH" has "is not in your PATH: log in again"; clean
 expect "è il wt della release" same "$H/.local/bin/wt" "$V/bin/wt"
-# An update that fails, with the files of an earlier download in the folder: the installed wt stays.
+OTHER="$H/.local/bin:"; install "di nuovo, con il PATH" 0 "Installed wt " good; expect "due righe" test "$(wc -l < "$V/out")" = 2
+mkdir "$F/p/other"; printf '#!/bin/sh\necho another\n' > "$F/p/other/wt"; chmod +x "$F/p/other/wt"; OTHER="$F/p/other:"
+install "con un altro wt davanti" 0 "Your shell runs another wt, $F/p/other/wt" good; OTHER=
+[ -z "${DASH:-}" ] || install "con dash" 0 "Installed wt " good "$F/dash/sh"
+# An update that fails: the installed wt stays.
 printf '#!/bin/sh\necho newer\n' > "$H/.local/bin/wt"
-earlier() { cp "$F/p/good/ichelema/wt/releases/latest/download/"* "$H/download/"; }
-kept() { expect "resta il wt installato" grep -q newer "$H/.local/bin/wt"; }
-earlier; install "aggiornamento, release senza binario" 37 "" empty bash; kept
-earlier; install "aggiornamento, archivio rovinato" 1 "FAILED" bad bash; kept
-earlier; install "aggiornamento, manca il checksum" 37 "" nosum bash; kept
-earlier; install "aggiornamento riuscito" 0 "OK" good bash; installed; expect "wt è quello della release" same "$H/.local/bin/wt" "$V/bin/wt"
+install "aggiornamento, release senza binario" 1 "cannot download" empty; kept
+install "aggiornamento, archivio rovinato" 1 "does not match" bad; kept
+install "aggiornamento, manca il checksum" 1 "cannot download" nosum; kept
+install "aggiornamento, il binario non parte" 1 "does not start here" broken; kept
+install "aggiornamento, script interrotto a metà" 2 "" half; kept
+printf '#!/bin/sh\n[ "$1" = -m ] && echo aarch64 || echo Linux\n' > "$F/p/other/uname"; chmod +x "$F/p/other/uname"; OTHER="$F/p/other:"
+install "su ARM" 1 "no binary for aarch64" good; OTHER=; kept
+install "aggiornamento riuscito" 0 "Installed wt " good; expect "wt è quello della release" same "$H/.local/bin/wt" "$V/bin/wt"; clean
 
 section "Z. HOME e ~/.unison"
 expect "la HOME di prova resta vuota" test -z "$(ls -A "$F/home")"

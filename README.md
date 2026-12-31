@@ -44,22 +44,13 @@ gem install wt-sync
 
 ### Binary
 
-The binary needs Linux x86-64 with glibc 2.38 or newer, such as Ubuntu 24.04, Debian 13, or Fedora. To download it with `curl`, check it, and put it in `~/.local/bin`, run:
+The binary needs Linux x86-64 with glibc 2.38 or newer, such as Ubuntu 24.04, Debian 13, or Fedora. To install or update it, run:
 
 ```sh
-curl --fail --location --remote-name-all \
-  https://github.com/ichelema/wt/releases/latest/download/wt-linux-x86_64.tar.gz \
-  https://github.com/ichelema/wt/releases/latest/download/wt-linux-x86_64.tar.gz.sha256 &&
-  sha256sum --check wt-linux-x86_64.tar.gz.sha256 &&
-  mkdir -p ~/.local/bin &&
-  tar -xzf wt-linux-x86_64.tar.gz -C ~/.local/bin wt &&
-  rm wt-linux-x86_64.tar.gz wt-linux-x86_64.tar.gz.sha256 &&
-  ~/.local/bin/wt version
+curl -fsSL https://ichelema.github.io/wt/install.sh | sh
 ```
 
-`~/.local/bin` must be in your `PATH`. If your shell does not find `wt`, log in again: Ubuntu and Debian add the folder at login when it exists. If that is not enough, add it in the startup file of your shell.
-
-To update wt, run the same command again.
+The [script](docs/public/install.sh) downloads the latest release, checks its checksum, and puts `wt` in `~/.local/bin`, which must be in your `PATH`. If your shell does not find `wt`, log in again: Ubuntu and Debian add the folder at login when it exists.
 
 ## Usage
 

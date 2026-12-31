@@ -6,6 +6,11 @@ All notable changes to wt are listed here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- `curl -fsSL https://ichelema.github.io/wt/install.sh | sh` installs and updates the binary. The script starts
+  the new `wt` once before it replaces the installed one, which stays when a step fails.
+
 ## [0.3.2] - 2026-12-31
 
 ### Added
