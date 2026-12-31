@@ -6,6 +6,8 @@ All notable changes to wt are listed here. The format follows
 
 ## [Unreleased]
 
+## [0.3.2] - 2026-12-31
+
 ### Added
 
 - Each release on GitHub has `wt` compiled for Linux x86-64: `wt-linux-x86_64.tar.gz`, with its SHA-256
