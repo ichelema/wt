@@ -29,8 +29,7 @@ gem install wt-sync
 
 ### Binary
 
-The binary runs without Ruby. It needs Linux x86-64 with glibc 2.38 or later, such as Ubuntu 24.04,
-Debian 13 or Fedora. This command installs it, and updates it when you run it again:
+The binary runs without Ruby. This command installs it, and updates it when you run it again:
 
 ```sh
 curl -fsSL https://ichelema.github.io/wt/install.sh | sh
