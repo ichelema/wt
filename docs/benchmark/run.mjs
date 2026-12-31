@@ -63,8 +63,8 @@ const hook = (event) => ({ main }) => JSON.stringify({ hook_event_name: event, s
 
 // The names are the ones that the page and the README show.
 const OPERATIONS = [
-  { name: 'Hook before a Bash command', args: ['hook', 'pre-tool-use'], input: hook('PreToolUse') },
-  { name: 'Hook at the end of a turn', args: ['hook', 'stop'], input: hook('Stop') },
+  { name: 'Hook Tool Call', args: ['hook', 'pre-tool-use'], input: hook('PreToolUse') },
+  { name: 'Hook Stop', args: ['hook', 'stop'], input: hook('Stop') },
   { name: 'wt sync, one changed file', args: ['sync', '--all'], prepare: ({ tree }) => edit(tree, 1, 3, 'tree') },
   { name: 'wt sync, one merge', args: ['sync', '--all'], prepare: merges(1) },
   { name: 'wt sync, ten merges', args: ['sync', '--all'], prepare: merges(10) },

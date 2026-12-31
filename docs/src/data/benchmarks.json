@@ -14,13 +14,13 @@
   },
   "results": [
     {
-      "operation": "Hook before a Bash command",
+      "operation": "Hook Tool Call",
       "files": 20,
       "gem": 48.7,
       "binary": 3.3
     },
     {
-      "operation": "Hook at the end of a turn",
+      "operation": "Hook Stop",
       "files": 20,
       "gem": 179.3,
       "binary": 102.1
@@ -50,13 +50,13 @@
       "binary": 74.5
     },
     {
-      "operation": "Hook before a Bash command",
+      "operation": "Hook Tool Call",
       "files": 300,
       "gem": 47.6,
       "binary": 2.8
     },
     {
-      "operation": "Hook at the end of a turn",
+      "operation": "Hook Stop",
       "files": 300,
       "gem": 227.3,
       "binary": 145.4
@@ -86,13 +86,13 @@
       "binary": 100.1
     },
     {
-      "operation": "Hook before a Bash command",
+      "operation": "Hook Tool Call",
       "files": 5000,
       "gem": 47.7,
       "binary": 2.7
     },
     {
-      "operation": "Hook at the end of a turn",
+      "operation": "Hook Stop",
       "files": 5000,
       "gem": 1531.9,
       "binary": 1270.1
@@ -122,13 +122,13 @@
       "binary": 511.6
     },
     {
-      "operation": "Hook before a Bash command",
+      "operation": "Hook Tool Call",
       "files": 15000,
       "gem": 47.6,
       "binary": 3.1
     },
     {
-      "operation": "Hook at the end of a turn",
+      "operation": "Hook Stop",
       "files": 15000,
       "gem": 4334.9,
       "binary": 3743.7

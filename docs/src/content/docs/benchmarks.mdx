@@ -7,10 +7,10 @@ import data, { count, median } from '../../benchmarks.mjs';
 import BenchmarkBars from '../../components/BenchmarkBars.astro';
 import BenchmarkTable from '../../components/BenchmarkTable.astro';
 
-With the [hooks](../hooks/) of Claude Code, wt runs before every Bash command and at the end of every
-turn. The binary answers the first in {median('Hook before a Bash command', 20, 'binary')} and the gem
-in {median('Hook before a Bash command', 20, 'gem')}. The binary is the faster one in every operation
-measured here.
+With the [hooks](../hooks/) of Claude Code, wt runs before every Bash command (Hook Tool Call) and at
+the end of every turn (Hook Stop). The binary answers a Hook Tool Call
+in {median('Hook Tool Call', 20, 'binary')} and the gem in {median('Hook Tool Call', 20, 'gem')}. The
+binary is the faster one in every operation measured here.
 
 ## With 20 shared files
 
@@ -18,10 +18,10 @@ measured here.
 
 ## As the files grow
 
-At the end of a turn wt compares the content of every shared file, in every worktree. The time grows
-with the number of files:
+Hook Stop compares the content of every shared file, in every worktree. Its time grows with the
+number of files:
 
-<BenchmarkBars operation="Hook at the end of a turn" />
+<BenchmarkBars operation="Hook Stop" />
 
 ## All the results
 
