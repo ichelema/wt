@@ -1,6 +1,6 @@
 // Measures the gem and the binary on the same repositories, and writes the numbers of the page Benchmarks.
 // Usage: bun docs/benchmark/run.mjs <wt of the gem> <wt of the binary>
-// Ruby, Git and Unison come from the PATH. It takes about 15 minutes, on a machine that does nothing else.
+// Ruby, Git and Unison come from the PATH. It takes about 6 minutes, on a machine that does nothing else.
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -53,21 +53,13 @@ function edit(root, i, line, text) {
   lines[line] = `${text} ${++turn}`;
   fs.writeFileSync(file, lines.join('\n'));
 }
-const merges = (count) => ({ main, tree }) => {
-  for (let i = 3; i < 3 + count; i++) {
-    edit(main, i, 3, 'main');
-    edit(tree, i, 50, 'tree');
-  }
-};
 const hook = (event) => ({ main }) => JSON.stringify({ hook_event_name: event, session_id: 'benchmark', cwd: main, stop_hook_active: false, tool_name: 'Bash', tool_input: { command: 'ls -la' } });
 
 // The names are the ones that the page and the README show.
 const OPERATIONS = [
   { name: 'Hook Tool Call', args: ['hook', 'pre-tool-use'], input: hook('PreToolUse') },
   { name: 'Hook Stop', args: ['hook', 'stop'], input: hook('Stop') },
-  { name: 'wt sync, one changed file', args: ['sync', '--all'], prepare: ({ tree }) => edit(tree, 1, 3, 'tree') },
-  { name: 'wt sync, one merge', args: ['sync', '--all'], prepare: merges(1) },
-  { name: 'wt sync, ten merges', args: ['sync', '--all'], prepare: merges(10) },
+  { name: 'wt sync', args: ['sync', '--all'], prepare: ({ tree }) => edit(tree, 1, 3, 'tree') },
   { name: 'wt status', args: ['status'] },
 ];
 

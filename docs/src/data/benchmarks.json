@@ -26,22 +26,10 @@
       "binary": 102.1
     },
     {
-      "operation": "wt sync, one changed file",
+      "operation": "wt sync",
       "files": 20,
       "gem": 219.4,
       "binary": 132
-    },
-    {
-      "operation": "wt sync, one merge",
-      "files": 20,
-      "gem": 325.3,
-      "binary": 200.5
-    },
-    {
-      "operation": "wt sync, ten merges",
-      "files": 20,
-      "gem": 1205.7,
-      "binary": 454.7
     },
     {
       "operation": "wt status",
@@ -62,22 +50,10 @@
       "binary": 145.4
     },
     {
-      "operation": "wt sync, one changed file",
+      "operation": "wt sync",
       "files": 300,
       "gem": 284.1,
       "binary": 213.7
-    },
-    {
-      "operation": "wt sync, one merge",
-      "files": 300,
-      "gem": 467.1,
-      "binary": 317.6
-    },
-    {
-      "operation": "wt sync, ten merges",
-      "files": 300,
-      "gem": 1347,
-      "binary": 554.9
     },
     {
       "operation": "wt status",
@@ -98,22 +74,10 @@
       "binary": 1270.1
     },
     {
-      "operation": "wt sync, one changed file",
+      "operation": "wt sync",
       "files": 5000,
       "gem": 1960.2,
       "binary": 1768.5
-    },
-    {
-      "operation": "wt sync, one merge",
-      "files": 5000,
-      "gem": 2729.6,
-      "binary": 2467.4
-    },
-    {
-      "operation": "wt sync, ten merges",
-      "files": 5000,
-      "gem": 3535.6,
-      "binary": 2602
     },
     {
       "operation": "wt status",
@@ -134,22 +98,10 @@
       "binary": 3743.7
     },
     {
-      "operation": "wt sync, one changed file",
+      "operation": "wt sync",
       "files": 15000,
       "gem": 5635.7,
       "binary": 5210.4
-    },
-    {
-      "operation": "wt sync, one merge",
-      "files": 15000,
-      "gem": 7465.2,
-      "binary": 6815.2
-    },
-    {
-      "operation": "wt sync, ten merges",
-      "files": 15000,
-      "gem": 8188.6,
-      "binary": 7016.9
     },
     {
       "operation": "wt status",
