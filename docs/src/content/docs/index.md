@@ -36,8 +36,7 @@ curl -fsSL https://ichelema.github.io/wt/install.sh | sh
 ```
 
 The [script](https://github.com/ichelema/wt/blob/master/docs/public/install.sh) downloads the latest
-release, checks its checksum and puts `wt` in `~/.local/bin`, which must be in your `PATH`. If your shell
-does not find `wt`, log in again: Ubuntu and Debian add the folder at login when it exists.
+release, checks its checksum and puts `wt` in `~/.local/bin`, which must be in your `PATH`.
 
 ## Quick start
 
