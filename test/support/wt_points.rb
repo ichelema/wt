@@ -132,7 +132,13 @@ module WtPoints
       super
     end
 
-    def states(root, paths, **)
+    def states(root, paths)
+      WtPoints.reach("manifest.states")
+      super
+    end
+
+    # The same reading, of the hub.
+    def states_and_blobs(root, paths)
       WtPoints.reach("manifest.states")
       super
     end

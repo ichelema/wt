@@ -19,9 +19,15 @@ module Wt
     def self.names(root, paths) = scan(root, paths, digest: false)
 
     # The entries of .of, followed by the permissions that Unison compares (section 14, E50): what a
-    # run of Unison can change. The same reading puts in +blobs+, for Versions, the name that Git gives to
-    # the content of every file and to the target of every link: {path => SHA-1}.
-    def self.states(root, paths, blobs: nil) = scan(root, paths, digest: true, permissions: true, blobs:)
+    # run of Unison can change.
+    def self.states(root, paths) = scan(root, paths, digest: true, permissions: true)
+
+    # [the entries of .states, {path => SHA-1}] from one reading: the names that Git gives to the content of
+    # every file and to the target of every link are for Versions.
+    def self.states_and_blobs(root, paths)
+      blobs = {}
+      [scan(root, paths, digest: true, permissions: true, blobs:), blobs]
+    end
 
     # An entry of .states without the permissions: the one of .of.
     def self.content(entry) = entry&.grep(String)

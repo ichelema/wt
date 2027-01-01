@@ -351,12 +351,12 @@ module Wt
       [manifests, unreadable]
     end
 
-    # Saves the hub as it is now, with +worktree+ as the origin of the changes; a simulation saves nothing.
+    # Saves the hub, from the last reading when nothing may have changed it since, with +worktree+ as the
+    # origin of the changes; a simulation saves nothing.
     def save_version(worktree = nil)
       return if @dry_run
 
-      hub = [@states[main], @blobs] if @states.key?(main)
-      warning = Versions.new(@repository).save(paths, worktree:, hub:)
+      warning = Versions.new(@repository).save(paths, worktree:, hub: (@hub if @states.key?(main)))
       @warnings |= [warning] if warning
     end
 
@@ -382,13 +382,13 @@ module Wt
     end
 
     # Reads the replica at +root+: one reading gives the entries that the checks compare, the names of `wt log`
-    # (#states) and, for the hub, what Versions compares, in @blobs (ICH-894). A simulation needs the first alone.
+    # (#states) and, for the hub, what Versions compares, in @hub (ICH-894). A simulation needs the first alone.
     def read(root)
       return Manifest.of(root, paths) if @dry_run
       return Manifest.states(root, paths) unless root == main
 
-      @blobs = {}
-      Manifest.states(root, paths, blobs: @blobs)
+      @hub = Manifest.states_and_blobs(root, paths)
+      @hub.first
     end
 
     # Moves the leftovers of the hub, or lists them in a simulation, and returns +manifests+ with the

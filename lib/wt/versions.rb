@@ -41,9 +41,9 @@ module Wt
 
     # Saves the files of the hub under the shared +paths+, when they are not the ones of the last
     # version. A path that is no longer shared keeps its versions: it is not a deletion. +worktree+ is
-    # the linked worktree that brought the changes. +hub+ is what a caller that has just read the hub knows
-    # of it, as #read gives it: then only the files that go to Git are opened again. Returns nil, or why wt
-    # could not save them.
+    # the linked worktree that brought the changes. +hub+ is the Manifest.states_and_blobs of a caller that
+    # has just read the hub: then only the files that go to Git are opened again. Returns nil, or why wt could
+    # not save them.
     def save(paths, worktree: nil, hub: nil)
       create unless File.exist?(dir)
       remove_locks
@@ -145,7 +145,7 @@ module Wt
     # shared files: the next synchronization moves them out of the hub.
     def changes(paths, hub)
       saved = tree(paths)
-      entries, blobs = hub || read(paths)
+      entries, blobs = hub || Manifest.states_and_blobs(@repository.main_worktree, paths)
       changed = {}
       blobs.each do |path, blob|
         next if path.include?("/#{Leftovers::PREFIX}")
@@ -155,12 +155,6 @@ module Wt
         changed[path] = target unless saved.delete(path) == [target ? "120000" : mode(permissions), blob]
       end
       [changed, saved.keys]
-    end
-
-    # The entries of the hub and the names that Git gives to its files and to its links: see Manifest.states.
-    def read(paths)
-      blobs = {}
-      [Manifest.states(@repository.main_worktree, paths, blobs:), blobs]
     end
 
     # The mode of a file for Git, which keeps only the executable bit.
