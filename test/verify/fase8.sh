@@ -3,7 +3,8 @@
 # or copies it (groups A to I). ICH-842 and ICH-843: the one form of config.yml, signals to wt alone, private
 # directories and YAML that a loader cannot build (groups J to M), also with the binary of Spinel as $V/bin/wt.
 # ICH-845: wt config edit where sh is dash (group N). ICH-883: wt prune (group O). ICH-846: the messages that say
-# how to install wt, and the command of the README for the binary (group P).
+# how to install wt, and the command of the README for the binary (group P). ICH-894: how many times wt opens a shared
+# file, and what uses the one reading before Unison (group Q).
 # Usage: fase8.sh <temporary dir with bin/ and gh/> <dir of the ruby binary>
 # One line per proof; the full capture only on a mismatch. See section 11 of .claude/skills/verify/SKILL.md.
 V=$1
@@ -409,6 +410,122 @@ install "aggiornamento, script interrotto a metà" 2 "" half; kept
 printf '#!/bin/sh\n[ "$1" = -m ] && echo aarch64 || echo Linux\n' > "$F/p/other/uname"; chmod +x "$F/p/other/uname"; OTHER="$F/p/other:"
 install "su ARM" 1 "no binary for aarch64" good; OTHER=; kept
 install "aggiornamento riuscito" 0 "Installed wt " good; expect "wt è quello della release" same "$H/.local/bin/wt" "$V/bin/wt"; clean
+
+section "Q. Una lettura sola prima di Unison (ICH-894)"
+# The hub and three worktrees, with a file of each kind: empty, longer than one reading, executable, a link, a name that
+# is not UTF-8. wt prints the paths of Git, without the links of $V.
+Q="$REAL/f8/q/hub"; Q1="$REAL/f8/q/w1"; Q2="$REAL/f8/q/w2"; Q3="$REAL/f8/q/w3"; Q4="$REAL/f8/q/w4"; mkdir -p "$Q/memory/d" "$F/q/bin"
+git init -q -b master "$Q"; git -C "$Q" -c user.name=v -c user.email=v@e commit -q --allow-empty -m init
+for f in CLAUDE.md memory/a.md memory/b.md memory/d/x.md memory/run.sh "$NU"; do text > "$Q/$f"; done
+chmod 755 "$Q/memory/run.sh"; : > "$Q/memory/empty.md"; { head -c 2999999 /dev/urandom; printf A; } > "$Q/memory/big.bin"; ln -s a.md "$Q/memory/link"
+check "init" 0 "Initialized wt" "$Q" init
+for f in "$Q1" "$Q2" "$Q3"; do nohook "$Q" --detach "$f"; done
+commits() { git --git-dir "$Q/.git/unison/history.git" rev-list --count refs/heads/main; }
+check "sync --all registra tre worktree" 0 "[REGISTERED] $Q3" "$Q" sync --all; SAVED=$(commits); check "senza cambi" 0 "All replicas hold the same files after 1 pass" "$Q" sync --all
+# traced <label> <text> <dir> <command...>: as run with 0; the files that wt opens, and not Git or Unison, go to $F/q/opened.
+traced() {
+  local label=$1 needle=$2 dir=$3; shift 3
+  run "$label" 0 "$needle" "$dir" strace -f -Y -qq -e trace=open,openat -e signal=none -o "$F/q/trace" "$@"
+  grep -vE '^[0-9]+<(unison|git)>' "$F/q/trace" > "$F/q/opened"
+}
+# opened <times> <replica>...: every file of the replicas. strace writes a byte that is not ASCII in octal.
+opened() {
+  local times=$1 root file; shift
+  for root in "$@"; do
+    for file in CLAUDE.md memory/{a.md,b.md,d/x.md,run.sh,empty.md,big.bin} 'memory/caf\351.md'; do
+      [ "$(grep -cF "\"$root/$file\"" "$F/q/opened")" = "$times" ] || return 1
+    done
+  done
+}
+if command -v strace >/dev/null; then
+  traced "sync --all sotto strace" "All replicas hold" "$Q" wt sync --all; expect "ogni file aperto 3 volte nell'hub e in ogni worktree" opened 3 "$Q" "$Q1" "$Q2" "$Q3"
+  printf '{"cwd":"%s","session_id":"s"}' "$Q" > "$F/in"; traced "hook stop" "" "$Q" sh -c "wt hook stop < '$REAL/f8/in'"; expect "3 volte anche alla fine di un turno" opened 3 "$Q" "$Q1" "$Q2" "$Q3"
+  traced "sync in un worktree" "[OK]" "$Q1" wt sync; expect "sync di una coppia: una volta nell'hub e nel worktree" opened 1 "$Q" "$Q1"; expect "mai negli altri" opened 0 "$Q2" "$Q3"
+  traced "status" "nothing to synchronize" "$Q" wt status; expect "status: una volta" opened 1 "$Q" "$Q1" "$Q2" "$Q3"
+  traced "sync --all --dry-run" "" "$Q" wt sync --all --dry-run; expect "--dry-run: una volta" opened 1 "$Q" "$Q1" "$Q2" "$Q3"
+else
+  echo "info  strace manca: aperture non contate"
+fi
+# The SHA-1 that the saved versions compare comes from that reading. With a wrong one every synchronization saves a
+# version, and wt log <file> does not show it: the bytes are the same.
+saved() { local want=$1 f; shift; for f in "$@"; do [ "$( ( cd "$Q" && wtenv wt log "$f" ) | grep -c '^\[SAVED\]' )" = "$want" ] || return 1; done; }
+last_byte() { printf '%s' "$2" | dd of="$1/memory/big.bin" bs=1 seek=2999999 conv=notrunc 2>/dev/null; }
+expect "le sync senza cambi non salvano niente" test "$(commits)" = "$SAVED"
+expect "una versione di ogni file" saved 1 CLAUDE.md memory/{a.md,b.md,d/x.md,run.sh,empty.md,big.bin,link} "$NU"
+chmod 755 "$Q/memory/a.md"; last_byte "$Q" B; echo x > "$Q/memory/empty.md"; ln -sfn d/x.md "$Q/memory/link"; text 5=hub > "$Q/$NU"
+check "cambi nell'hub: permesso, ultimo byte, file vuoto, link, nome non UTF-8" 0 "All replicas hold" "$Q" sync --all
+SAVED=$(commits); check "di nuovo" 0 "All replicas hold" "$Q" sync --all; expect "la seconda non salva niente" test "$(commits)" = "$SAVED"
+expect "due versioni di ognuno" saved 2 memory/{a.md,big.bin,empty.md,link} "$NU"; expect "una degli altri" saved 1 CLAUDE.md memory/{b.md,d/x.md,run.sh}
+check "la versione del permesso" 0 "new mode 100755" "$Q" log memory/a.md; expect "viene dall'hub" hasnt "$Q1"
+last_byte "$Q2" C; check "l'ultimo byte in w2" 0 "All replicas hold" "$Q" sync --all; expect "la terza versione" saved 3 memory/big.bin
+check "viene da w2" 0 " $Q2" "$Q" log memory/big.bin
+git --git-dir "$Q/.git/unison/history.git" cat-file blob refs/heads/main:memory/big.bin > "$F/q/blob"; expect "con i byte del file" same "$F/q/blob" "$Q/memory/big.bin"
+# The names in wt log. news puts in $V/out what wt log says since the last call.
+SEEN=0; news() { ( cd "$Q" && wtenv wt log ) > "$F/q/log"; tail -n +$((SEEN + 1)) "$F/q/log" > "$V/out"; SEEN=$(wc -l < "$F/q/log"); }
+times() { [ "$(grep -cFx -- "$2" "$V/out")" = "$1" ]; }
+everywhere() { local r; for r in "$Q" "$Q1" "$Q2" "$Q3"; do same "$F/want" "$r/$1" || return 1; done; }
+news; for f in "$Q1" "$Q2"; do text 5=same > "$f/memory/b.md"; echo own > "$f/memory/own-${f##*/}.md"; done
+check "la stessa modifica in due worktree, e un file nuovo in ognuno" 0 "after 2 passes" "$Q" sync --all; news
+expect "la modifica ha un nome solo per le due coppie che la copiano" times 2 "  updated: memory/b.md"
+expect "ogni file nuovo ne ha tre" sh -c "test \$(grep -c '^  created: memory/own-w[12].md\$' '$V/out') = 6"; expect "nient'altro" test "$(grep -c '^  ' "$V/out")" = 8
+for f in "$Q" "$Q1"; do echo meta > "$f/memory/.unison.merge1-b.md"; done; echo n > "$Q/memory/n.md"
+check "un residuo di merge nell'hub e in w1" 0 "[LEFTOVER] $Q1" "$Q" sync --all; news
+expect "non è un file cancellato" hasnt "deleted:"; expect "il file nuovo ha il suo nome" times 3 "  created: memory/n.md"
+check "log memory" 0 "+++ b/memory/n.md" "$Q" log memory; expect "il residuo non ha versioni" hasnt ".unison.merge1"
+# A line with the same size, and the time that the file had.
+for f in "$Q":MAIN "$Q2":TREE; do
+  word=${f##*:}; f=${f%:*}/memory/b.md; stat -c '%s %y' "$f" > "$F/q/stat"; text 5=$word > "$F/want"; cat "$F/want" > "$f"; touch -d "$(cut -d' ' -f2- "$F/q/stat")" "$f"
+  expect "b.md riscritto: stessa dimensione e stessa data" test "$(stat -c '%s %y' "$f")" = "$(cat "$F/q/stat")"
+  check "$word: sync --all" 0 "All replicas hold" "$Q" sync --all; expect "in ogni replica" everywhere memory/b.md; news; expect "con il suo nome" times 3 "  updated: memory/b.md"
+  check "e la sua versione" 0 "+$word" "$Q" log memory/b.md
+done
+# locked <label> <text> <dir> <args of wt...>: as check with 20, while nobody can read the files of LOCK. No replica changes.
+replicas() { ( cd "$F/q" && find hub/CLAUDE.md hub/memory w?/CLAUDE.md w?/memory -type f -print0 | sort -z | xargs -0 sha256sum ); }
+locked() { local before; before=$(replicas); chmod 0 "${LOCK[@]}"; check "$1" 20 "$2" "$3" "${@:4}"; chmod 755 "${LOCK[@]}"; expect "nessuna replica è cambiata" test "$before" = "$(replicas)"; }
+echo w > "$Q1/memory/wait-w.md"; echo h > "$Q/memory/wait-h.md"; HUB_ERROR="wt: cannot read $Q/memory/a.md: Permission denied"
+LOCK=("$Q/memory/a.md"); locked "a.md illeggibile nell'hub: sync --all" "$HUB_ERROR" "$Q" sync --all
+locked "sync in w1" "$HUB_ERROR" "$Q1" sync; locked "attach" "$HUB_ERROR" "$Q" attach "$Q1"; locked "remove" "$HUB_ERROR" "$Q" remove "$Q1"
+git init -q "$Q2/memory/repo"; locked "con un repository Git in w2: il primo problema è quello dell'hub" "$HUB_ERROR" "$Q" sync --all
+LOCK=("$Q/memory/a.md" "$Q1/memory/a.md"); locked "illeggibile nell'hub e in w1: il messaggio nomina l'hub" "$HUB_ERROR" "$Q1" sync
+LOCK=("$Q1/memory/a.md"); locked "illeggibile solo in w1: sync in w1" "wt: cannot read $Q1/memory/a.md: Permission denied" "$Q1" sync
+locked "sync --all: il repository Git di w2 ferma tutti" "wt: $Q2: memory/repo/.git is a Git repository inside a shared path" "$Q" sync --all; mv "$Q2/memory/repo" "$F/q/repo"
+chmod 0 "$Q1/memory/a.md"; check "senza il repository: 20 per la sola coppia di w1" 20 "[ERROR] $Q1: cannot read $Q1/memory/a.md: Permission denied" "$Q" sync --all; chmod 755 "$Q1/memory/a.md"
+expect "le altre ricevono il file dell'hub" test -f "$Q2/memory/wait-h.md" -a -f "$Q3/memory/wait-h.md"; expect "w1 resta com'era" test ! -e "$Q1/memory/wait-h.md" -a ! -e "$Q/memory/wait-w.md"
+check "di nuovo leggibile: 0" 0 "All replicas hold" "$Q" sync --all; expect "arriva tutto" test -f "$Q1/memory/wait-h.md" -a -f "$Q3/memory/wait-w.md"
+nohook "$Q" --detach "$Q4"; cp -p "$Q/CLAUDE.md" "$Q4/CLAUDE.md"; chmod 600 "$Q4/CLAUDE.md"
+check "worktree nuovo, cambia solo un permesso: 10" 10 "[UNREGISTERED] $Q4: " "$Q" sync --all; expect "nomina il file" has "CLAUDE.md"
+chmod --reference="$Q/CLAUDE.md" "$Q4/CLAUDE.md"; check "con lo stesso permesso: registrato" 0 "[REGISTERED] $Q4" "$Q" sync --all
+# An agent that writes at a given moment, in a repository with one worktree: strace holds wt for a second after it opened
+# memory/z.md, the last file of a replica, and this unison runs $F/q/before and $F/q/after around the real one, once each.
+B="$REAL/f8/q/solo"; B1="$REAL/f8/q/solo-w"; mkdir -p "$B/memory"; git init -q -b master "$B"; git -C "$B" -c user.name=v -c user.email=v@e commit -q --allow-empty -m init
+cat > "$F/q/bin/unison" <<EOF
+#!/bin/sh
+once() { [ ! -f "$REAL/f8/q/\$1" ] || { mv "$REAL/f8/q/\$1" "$REAL/f8/q/now"; . "$REAL/f8/q/now"; }; }
+once before; /usr/bin/unison "\$@"; code=\$?; once after
+exit \$code
+EOF
+chmod +x "$F/q/bin/unison"; WTX=("PATH=$F/q/bin:$DEF")
+text > "$B/memory/b.md"; echo z > "$B/memory/z.md"; check "init" 0 "Initialized wt" "$B" init; nohook "$B" --detach "$B1"; check "sync --all" 0 "[REGISTERED]" "$B" sync --all
+text 1=edited > "$B/memory/b.md"; text > "$F/q/text"; echo "cat '$F/q/text' > '$B/memory/b.md'" > "$F/q/before"; echo "echo late > '$B/memory/late.md'" > "$F/q/after"
+check "un agente annulla la sua modifica prima di Unison, poi scrive un altro file" 0 "after 2 passes" "$B" sync --all
+check "wt log nomina solo il secondo" 0 "  created: memory/late.md" "$B" log; expect "e non il primo" hasnt "updated: memory/b.md"
+if command -v strace >/dev/null && command -v fuser >/dev/null; then
+  # slow <replica> <label> <exit> <text> <dir> <args of wt...>
+  slow() { local file=$1/memory/z.md; shift; run "$1" "$2" "$3" "$4" strace -f -qq -o /dev/null -P "$file" -e trace=openat -e inject=openat:delay_exit=1s wt "${@:5}"; }
+  # agent <replica>: writes $F/late in the b.md of the hub as soon as a process has the z.md of the replica open.
+  agent() { for _ in $(seq 500); do fuser -s "$1/memory/z.md" 2>/dev/null && break; done; cat "$F/late" > "$B/memory/b.md"; }
+  text 9=worktree > "$B1/memory/b.md"; text 1=agent > "$F/late"; agent "$B1" &
+  slow "$B1" "un agente scrive nell'hub mentre wt legge il worktree, poi un merge" 0 "[OK]" "$B1" sync; wait $!
+  text 1=agent 9=worktree > "$F/want"; expect "le due modifiche nei due lati" sh -c "cmp '$F/want' '$B/memory/b.md' && cmp '$F/want' '$B1/memory/b.md'"
+  origin() { awk -v line="$1" '/^\[SAVED\]/ { who = $0 } $0 == line { print who }' "$V/out" | grep -qF -- " $2"; }
+  check "log memory/b.md" 0 "+agent" "$B" log memory/b.md; expect "la modifica dell'agente ha una versione dell'hub" origin +agent "main worktree"; expect "quella del worktree la sua" origin +worktree "$B1"
+  echo ": > '$F/q/ended'" > "$F/q/after"; text 1=agent 5=later 9=worktree > "$F/late"; { for _ in $(seq 3000); do [ -e "$F/q/ended" ] && break; sleep 0.01; done; agent "$B"; } &
+  slow "$B" "un file cambia mentre wt confronta le repliche: 11" 11 "wt: a replica changed while wt compared the replicas: not converged: memory/b.md" "$B" sync --all; wait $!
+  check "la sync dopo: 0" 0 "All replicas hold" "$B" sync --all; expect "il cambio arriva" same "$F/late" "$B1/memory/b.md"
+else
+  echo "info  strace o fuser manca: un agente che scrive mentre wt legge non provato"
+fi
+WTX=()
 
 section "Z. HOME e ~/.unison"
 expect "la HOME di prova resta vuota" test -z "$(ls -A "$F/home")"
