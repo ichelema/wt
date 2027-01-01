@@ -30,6 +30,13 @@ class ManifestTest < Minitest::Test
       modes = {"m" => [0o750], "m/link" => [], "m/pipe" => [0o600]}
       states = files.merge(others).to_h { |path, entry| [path, entry + modes.fetch(path, [0o640])] }
       assert_equal states, Wt::Manifest.states(root, ["m"])
+      assert_equal files.merge(others), states.transform_values { Wt::Manifest.content(it) }
+
+      # The same reading, with the names that Git gives to the contents: git hash-object.
+      blobs = {}
+
+      assert_equal states, Wt::Manifest.states(root, ["m"], blobs:)
+      assert_equal contents.merge("m/link" => "nowhere").transform_values { Digest::SHA1.hexdigest("blob #{it.bytesize}\0".b + it) }, blobs
     end
   end
 

@@ -397,14 +397,71 @@ class LogTest < Minitest::Test
     assert_equal ["[OK] #{@tree}: synchronization complete", "  resolved: memory/a.md"], logged.last(2)
   end
 
-  # The names are for `wt log` only: a file that wt cannot read stops nothing by itself.
+  # After Unison the names are for `wt log` only: a file that wt cannot read stops nothing by itself. The third
+  # reading is the first one after it.
   def test_names_that_wt_cannot_tell
     synchronized
     write_file(@main, "memory/b.md", "b\n")
-    code, out, err = wt_at({at: "manifest.states", raise: "no"}, "sync", dir: @tree)
+    code, out, err = wt_at({at: "manifest.states", call: 3, raise: "no"}, "sync", dir: @tree)
 
     assert_equal [0, "[OK] #{@tree}: synchronization complete\n", ""], [code, out, err]
     assert_equal [*registered, "[OK] #{@tree}: 1 change"], logged
+  end
+
+  # Two worktrees with the same change: only the first one brings it to the hub.
+  def test_a_change_that_another_worktree_brought_first_has_one_name
+    other = tree("other")
+    synchronized
+    synchronized({}, other)
+    [@tree, other].each do |root|
+      write_file(root, "memory/a.md", "same\n")
+      write_file(root, "memory/of-#{File.basename(root)}.md", "own\n")
+    end
+    assert_equal 0, sync("--all").first
+
+    assert_equal 1, logged.count("  updated: memory/a.md")
+  end
+
+  # The leftovers of a killed merge leave the replicas before Unison runs: they are not deleted files.
+  def test_a_leftover_that_moved_has_no_name
+    synchronized
+    [@main, @tree].each { write_file(it, "memory/.unison.merge1-a.md", "left\n") }
+    write_file(@main, "memory/b.md", "b\n")
+    assert_equal 0, sync.first
+
+    assert_equal ["[OK] #{@tree}: 1 change", "  created: memory/b.md"], logged.last(2)
+  end
+
+  # An agent takes back its change before Unison looks at it, and a file that it writes later needs another pass.
+  def test_a_file_that_goes_back_before_unison_has_no_name_in_a_later_pass
+    synchronized
+    [@main, @tree].each_with_index do |root, index|
+      write_file(root, "memory/a.md", "edited\n")
+      back = {at: "pairs.synchronize", call: 1, write: [File.join(root, "memory/a.md"), "a\n"]}
+      late = {at: "pairs.synchronized", call: 1, write: [File.join(root, "memory/late-#{index}.md"), "late\n"]}
+      code, out, = wt_at([back, late], "sync", "--all", dir: @main)
+
+      assert_equal 0, code, out
+      assert_includes out, "after 2 passes"
+      assert_equal ["[OK] #{@tree}: 1 change", "  created: memory/late-#{index}.md"], logged.last(2)
+    end
+  end
+
+  # Section 14, E8: the size and the time of a file say nothing of its content, for the copy, the name and the
+  # version alike.
+  def test_a_rewrite_with_the_same_size_and_time_has_its_name_and_its_version
+    synchronized("memory/a.md" => "aaaa\n")
+    {@main => "bbbb\n", @tree => "cccc\n"}.each do |root, content|
+      path = File.join(root, "memory/a.md")
+      time = File.mtime(path)
+      File.write(path, content)
+      File.utime(time, time, path)
+      assert_equal 0, sync("--all").first
+
+      assert_equal [content] * 2, [@main, @tree].map { File.read(File.join(it, "memory/a.md")) }
+      assert_equal ["[OK] #{@tree}: 1 change", "  updated: memory/a.md"], logged.last(2)
+      assert_equal "+#{content}", log("memory/a.md")[1].lines.last
+    end
   end
 
   def test_two_synchronizations_at_the_same_time

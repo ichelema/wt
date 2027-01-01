@@ -79,6 +79,19 @@ class SavedVersionsTest < Minitest::Test
     assert_equal versions("memory/a.md"), versions("memory/a.md", dir: @tree)
   end
 
+  # The checks read the hub after the worktrees (ICH-894): what an agent writes in it until then has a version of
+  # its own, also when a merge follows.
+  def test_a_change_that_an_agent_makes_in_the_hub_during_the_checks
+    hub("memory/a.md", LINES.join)
+    sync
+    tree("memory/a.md", [*LINES.take(8), "worktree\n"].join)
+    late = {at: "manifest.states", call: 2, write: [File.join(@main, "memory/a.md"), ["hub\n", *LINES.drop(1)].join]}
+    code, out, = wt_at(late, "sync", dir: @tree)
+
+    assert_equal 0, code, out
+    assert_equal [[HUB, LINES.join], [HUB, "hub\n"], [@tree, "worktree\n"]], versions("memory/a.md")
+  end
+
   def test_the_hub_is_saved_without_linked_worktrees
     main = create_repo("alone")
     assert_equal 0, wt("init", dir: main).first
