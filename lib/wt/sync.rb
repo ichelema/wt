@@ -131,7 +131,6 @@ module Wt
       @config = config
       @leftovers = []
       @warnings = []
-      @states = {}
       @pairs = @given_pairs || Pairs.new(repository)
       interrupted = Sync.interruption(repository, @pairs)
       raise Error, interrupted if interrupted
