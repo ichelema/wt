@@ -509,6 +509,13 @@ text > "$B/memory/b.md"; echo z > "$B/memory/z.md"; check "init" 0 "Initialized 
 text 1=edited > "$B/memory/b.md"; text > "$F/q/text"; echo "cat '$F/q/text' > '$B/memory/b.md'" > "$F/q/before"; echo "echo late > '$B/memory/late.md'" > "$F/q/after"
 check "un agente annulla la sua modifica prima di Unison, poi scrive un altro file" 0 "after 2 passes" "$B" sync --all
 check "wt log nomina solo il secondo" 0 "  created: memory/late.md" "$B" log; expect "e non il primo" hasnt "updated: memory/b.md"
+# The same with four pairs, while the first one runs: a change, a deletion and a temporary file that go away.
+for f in "$Q" "$Q1" "$Q3"; do
+  news; cat "$f/CLAUDE.md" > "$F/q/text"; echo edited > "$f/CLAUDE.md"; mv "$f/memory/run.sh" "$F/q/run.sh"; echo t > "$f/memory/x.tmp"; echo "${f##*/}" > "$Q/memory/n.md"
+  echo "cat '$F/q/text' > '$f/CLAUDE.md'; mv '$F/q/run.sh' '$f/memory/run.sh'; rm '$f/memory/x.tmp'" > "$F/q/before"
+  check "un agente annulla tre modifiche in ${f##*/}" 0 "after 1 pass" "$Q" sync --all; news
+  expect "wt log nomina solo il file trasferito, per ogni coppia" times 4 "  updated: memory/n.md"; expect "e nient'altro" test "$(grep -c '^  ' "$V/out")" = 4
+done
 if command -v strace >/dev/null && command -v fuser >/dev/null; then
   # slow <replica> <label> <exit> <text> <dir> <args of wt...>
   slow() { local file=$1/memory/z.md; shift; run "$1" "$2" "$3" "$4" strace -f -qq -o /dev/null -P "$file" -e trace=openat -e inject=openat:delay_exit=1s wt "${@:5}"; }

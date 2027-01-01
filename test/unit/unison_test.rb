@@ -328,4 +328,38 @@ class UnisonUnitTest < Minitest::Test
     refute_includes command, "-merge"
     assert_empty env.keys.grep(/\AWT_|\ARUBY/)
   end
+
+  # Section 14, E71: a transfer that failed has no end, and a directory that Unison copied or deleted stands for what
+  # it holds.
+  def test_the_paths_that_unison_transferred
+    result, = run_unison(status: 2, stderr: <<~TEXT.b)
+      [BGN] Copying memory/new from /hub to /tree
+      [END] Copying memory/new
+      [BGN] Updating file memory/a.md from /tree to /hub
+      [END] Updating file memory/a.md
+      [BGN] Copying properties for memory/d from /hub to /tree
+      [END] Copying properties for memory/d
+      [BGN] Deleting memory/caf\xe9 from /tree
+      [END] Deleting memory/caf\xe9
+      [BGN] Copying memory/line
+      break.md from /hub to /tree
+      [END] Copying memory/line
+      break.md
+      [BGN] Updating file memory/failed.md from /hub to /tree
+      Synchronization incomplete at 10:00:00  (5 items transferred, 0 skipped, 1 failed)
+        failed: memory/failed.md
+    TEXT
+    transferred = ["memory/new", "memory/new/x", "memory/new/d/x", "memory/a.md", "memory/d", "memory/caf\xe9".b, "memory/caf\xe9/x".b,
+      "memory/line\nbreak.md"]
+    others = ["memory", "memory/newer", "memory/a.md/x", "memory/d/x", "memory/break.md", "memory/failed.md", "CLAUDE.md"]
+
+    assert_equal transferred, (transferred + others).select { result.transferred?(it) }
+  end
+
+  # A path that comes back gets two runs (Pairs#synchronize), and the second may find only the permissions to copy.
+  def test_a_directory_that_one_of_two_runs_copied
+    runs = ["Copying", "Copying properties for"].map { run_unison(stderr: "[END] #{it} memory/d\n").first }
+
+    assert(runs.permutation.all? { |one, other| one.join(other).transferred?("memory/d/a.md") })
+  end
 end

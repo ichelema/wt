@@ -13,7 +13,7 @@ module Wt
     # +changes+ is the number of items that Unison copied, deleted or merged, where a new directory is
     # one item with all it holds (section 14, E61); +merged+ the paths of the clean merges; +conflicts+
     # holds [path, reason, id] and +errors+ [path, reason], with a nil path for an error of the whole
-    # pair, as in Sync::PairReport. +files+ holds the change of every file that the run changed, one
+    # pair, as in Sync::PairReport. +files+ holds the change of every other file that the run changed, one
     # of CHANGES by path, or is nil when wt could not tell them; +resolved+ the paths of the
     # conflicts that the run closed.
     Entry = Data.define(:time, :pair, :worktree, :outcome, :code, :registered, :changes, :merged, :conflicts, :errors, :files,

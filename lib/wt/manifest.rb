@@ -33,13 +33,13 @@ module Wt
     def self.content(entry) = entry&.grep(String)
 
     # What a synchronization changed, from the manifests of its two replicas +before+ and +after+ it:
-    # {path => "create", "update" or "delete"}. They are the entries that changed in a replica and that
-    # are now the same in both; a file that an agent changed meanwhile in one replica is not. A
-    # directory is there only when nothing below it is; in the place of a file it is no file.
+    # {path => "create", "update" or "delete"}. They are the entries that changed in a replica, that are now the
+    # same in both and for which the block says that Unison transferred them: what an agent changed meanwhile is
+    # not there. A directory is there only when nothing below it is; in the place of a file it is no file.
     def self.changes(before, after)
       hub, worktree = after
       paths = [*before, *after].flat_map(&:keys).uniq.select do |path|
-        hub[path] == worktree[path] && before.any? { it[path] != hub[path] }
+        hub[path] == worktree[path] && before.any? { it[path] != hub[path] } && yield(path)
       end
       parents = paths.to_set { File.dirname(it) }
       paths.sort.each_with_object({}) do |path, changes|

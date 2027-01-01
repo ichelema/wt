@@ -14,9 +14,11 @@ module Wt
     # output does not say which paths were skipped or failed. emptied holds the shared paths that
     # confirmbigdel found emptied in one replica.
     # +transferred+ is the number of items that the summary says Unison copied, deleted or merged (E61).
-    Result = Data.define(:status, :complete, :aborted, :skipped, :failed, :indeterminate, :diagnostic, :emptied, :transferred) do
+    # +items+ holds the paths of TRANSFER, and whether each one stands for all that is below it.
+    Result = Data.define(:status, :complete, :aborted, :skipped, :failed, :indeterminate, :diagnostic, :emptied, :transferred,
+      :items) do
       def initialize(status:, complete:, aborted:, skipped:, failed:, indeterminate:, diagnostic:, emptied: [],
-        transferred: 0)
+        transferred: 0, items: {})
         super
       end
 
@@ -29,12 +31,26 @@ module Wt
       # (ONE_SIDED). It looked at every path: skipped and failed hold what it said of them.
       def one_sided? = status == 3 && failed.any? { |_, reason| reason == CHANGED }
 
+      # Whether Unison copied, changed or deleted +path+, alone or with a directory above it. Not for a merge,
+      # which has the record of the helper.
+      def transferred?(path)
+        name = path.b[/.*/]
+        return true if items.key?(name)
+
+        while name.include?("/")
+          name = File.dirname(name)
+          return true if items[name]
+        end
+        false
+      end
+
       # One result for this run and for +other+, over other paths of the same replicas.
       def join(other)
         with(status: [status, other.status].then { it.include?(nil) ? nil : it.max }, complete: complete && other.complete,
           aborted: aborted || other.aborted, skipped: skipped + other.skipped, failed: failed + other.failed,
           indeterminate: indeterminate || other.indeterminate, emptied: emptied + other.emptied,
-          diagnostic: [diagnostic, other.diagnostic].reject(&:empty?).join("; "), transferred: transferred + other.transferred)
+          diagnostic: [diagnostic, other.diagnostic].reject(&:empty?).join("; "), transferred: transferred + other.transferred,
+          items: items.merge(other.items) { |_, one, two| one || two })
       end
     end
 
@@ -85,6 +101,10 @@ module Wt
     SUMMARY = /^Synchronization (complete|incomplete) at [^\n]*\((\d+) items? transferred, (\d+) skipped, (\d+) failed\)\n/
     RECORD = /\A {2}(skipped|failed): /
     EMPTIED = "The following paths have been completely emptied in one replica:"
+
+    # The end of a transfer, which one that failed does not have (section 14, E71). A name with a line break goes on
+    # in the next line: its first line is enough to know it.
+    TRANSFER = /^\[END\] (Copying properties for|Updating file|Copying|Deleting) (.*)$/
 
     # The reason of a failed path whose file changed in a replica after Unison looked for the changes
     # (ICH-808): its writer is still at work, nothing is broken.
@@ -192,7 +212,8 @@ module Wt
         diagnostic: diagnostic(err, out),
         # One line per path below the warning of confirmbigdel: "  'handoff.md'" (section 14, E32).
         emptied: paths.select { err.include?("\n  '#{it}'\n".b) && err.include?(EMPTIED) },
-        transferred: summary ? summary[2].to_i : 0
+        transferred: summary ? summary[2].to_i : 0,
+        items: err.scan(TRANSFER).to_h { |action, path| [path, %w[Copying Deleting].include?(action)] }
       )
     end
 
