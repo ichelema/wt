@@ -44,6 +44,9 @@ module Wt
         false
       end
 
+      # Whether Unison changed +path+ in its place: both replicas had it. A copy may be a new file.
+      def in_place?(path) = items[path.b] == false
+
       # One result for this run and for +other+, over other paths of the same replicas.
       def join(other)
         with(status: [status, other.status].then { it.include?(nil) ? nil : it.max }, complete: complete && other.complete,

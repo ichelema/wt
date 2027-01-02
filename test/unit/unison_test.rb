@@ -364,6 +364,15 @@ class UnisonUnitTest < Minitest::Test
     refute result.transferred?("x/a.md")
   end
 
+  # What Unison changed in its place was in both replicas; a copy may be a new file.
+  def test_the_paths_that_unison_changed_in_their_place
+    lines = {"a" => "Updating file a", "d" => "Copying properties for d", "new" => "Copying new", "old" => "Deleting old"}
+    result, = run_unison(stderr: lines.values.map { "[BGN] #{it} from /hub to /tree\n" }.join)
+
+    assert_equal(%w[a d], lines.keys.select { result.in_place?(it) })
+    refute result.in_place?("a/x")
+  end
+
   # A path that comes back gets two runs (Pairs#synchronize), and the second may find only the permissions to copy.
   def test_a_directory_that_one_of_two_runs_copied
     runs = ["Copying", "Copying properties for"].map { run_unison(stderr: "[BGN] #{it} memory/d from /hub to /tree\n").first }

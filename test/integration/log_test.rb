@@ -476,6 +476,22 @@ class LogTest < Minitest::Test
     assert log[1].end_with?(": 1 change\n  updated: memory/a.md\nb.md\n"), log[1]
   end
 
+  # Finding #4 of the review of PR #29: an agent deletes a file of the hub, the first pair brings the deletion to its
+  # worktree, and the agent writes the file again before the second pair, whose worktree still has the old one.
+  def test_a_file_that_comes_back_between_two_pairs
+    other = tree("other")
+    synchronized("memory/a.md" => "a\n", "memory/b.md" => "b\n")
+    synchronized({}, other)
+    path = File.join(@main, "memory/a.md")
+    points = [{at: "pairs.synchronize", call: 1, remove: [path]}, {at: "pairs.record", call: 1, write: [path, "again\n"]}]
+    code, out, = wt_at(points, "sync", "--all", dir: @main)
+
+    assert_equal 0, code, out
+    assert_equal ["  deleted: memory/a.md", "  updated: memory/a.md", "  created: memory/a.md"],
+      logged.last(6).each_slice(2).map(&:last)
+    assert_equal ["again\n"] * 3, [@main, @tree, other].map { File.read(File.join(it, "memory/a.md")) }
+  end
+
   # A later pass reads the replicas again. A temporary file of the hub goes away before the first run of Unison; then an
   # agent deletes in the worktree the directory that held it, and Unison deletes it in the hub.
   def test_a_temporary_file_has_no_name_in_a_later_pass

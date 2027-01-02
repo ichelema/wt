@@ -670,11 +670,14 @@ module Wt
     end
 
     # Adds to +done+ the names of the files that a run of Unison changed since +before+: Unison names a new
-    # directory alone, with all it holds (section 14, E61), and a merge not at all (E71). After a merge a second
-    # run may change the permissions of the same file: the first change counts.
+    # directory alone, with all it holds (section 14, E61), and a merge not at all (E71). What it changed in its
+    # place was in both replicas, also when +before+ is older and says otherwise. After a merge a second run may
+    # change the permissions of the same file: the first change counts.
     def name_files(pair, before, result, done)
       after = states(pair) if before
-      done[:files] = (Manifest.changes(before, after) { result.transferred?(it) }.merge(done[:files]) if after && done[:files])
+      names = Manifest.changes(before, after) { result.transferred?(it) } if after
+      names = names&.to_h { |path, change| [path, result.in_place?(path) ? "update" : change] }
+      done[:files] = (names.merge(done[:files]) if names && done[:files])
     end
 
     # A simulation runs without the merge helper: a regular file changed on both sides is a merge
