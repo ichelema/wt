@@ -640,6 +640,18 @@ class ResolveTest < Minitest::Test
     assert_equal [0, "[OK] #{@tree}: synchronization complete\n", ""], sync
   end
 
+  # Finding #3 of the review of PR #29: what the saved versions and `wt log` compare is read for the two versions that
+  # the command saves and for its two synchronizations, not for the checks before it writes.
+  def test_the_checks_of_a_resolution_read_the_content_alone
+    synchronized({"memory/a.md" => "a\n"})
+    conflicting("memory/a.md")
+    manual("memory/a.md")
+    code, out, = resolve_at({at: "manifest.states"}, "memory/a.md", "--root")
+
+    assert_equal 0, code, out
+    assert_equal 6, fired.size
+  end
+
   # Criterion 6: --local keeps the file, with its content and its permissions.
   def test_local_keeps_the_file_that_the_hub_deleted
     id = deleted_in_the_hub
