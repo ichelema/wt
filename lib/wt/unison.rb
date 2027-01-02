@@ -14,7 +14,7 @@ module Wt
     # output does not say which paths were skipped or failed. emptied holds the shared paths that
     # confirmbigdel found emptied in one replica.
     # +transferred+ is the number of items that the summary says Unison copied, deleted or merged (E61).
-    # +items+ holds the paths of TRANSFER, and whether each one stands for all that is below it.
+    # +items+ holds the paths of #transfers, and whether each one stands for all that is below it.
     Result = Data.define(:status, :complete, :aborted, :skipped, :failed, :indeterminate, :diagnostic, :emptied, :transferred,
       :items) do
       def initialize(status:, complete:, aborted:, skipped:, failed:, indeterminate:, diagnostic:, emptied: [],
@@ -34,7 +34,7 @@ module Wt
       # Whether Unison copied, changed or deleted +path+, alone or with a directory above it. Not for a merge,
       # which has the record of the helper.
       def transferred?(path)
-        name = path.b[/.*/]
+        name = path.b
         return true if items.key?(name)
 
         while name.include?("/")
@@ -102,9 +102,9 @@ module Wt
     RECORD = /\A {2}(skipped|failed): /
     EMPTIED = "The following paths have been completely emptied in one replica:"
 
-    # The end of a transfer, which one that failed does not have (section 14, E71). A name with a line break goes on
-    # in the next line: its first line is enough to know it.
-    TRANSFER = /^\[END\] (Copying properties for|Updating file|Copying|Deleting) (.*)$/
+    # The start of a transfer (section 14, E71). The name, which may hold a line break, ends where the root of a
+    # replica follows it.
+    TRANSFER = %r{^\[BGN\] (Updating file|Copying|Deleting) (.*?) from /}m
 
     # The reason of a failed path whose file changed in a replica after Unison looked for the changes
     # (ICH-808): its writer is still at work, nothing is broken.
@@ -213,8 +213,20 @@ module Wt
         # One line per path below the warning of confirmbigdel: "  'handoff.md'" (section 14, E32).
         emptied: paths.select { err.include?("\n  '#{it}'\n".b) && err.include?(EMPTIED) },
         transferred: summary ? summary[2].to_i : 0,
-        items: err.scan(TRANSFER).to_h { |action, path| [path, %w[Copying Deleting].include?(action)] }
+        items: transfers(err, failed)
       )
+    end
+
+    # What Unison transferred: every transfer that began and is not one of the +failed+ ones. "Copying properties for x"
+    # is about the permissions of x, or is the copy of a path with that name: both are there.
+    def transfers(err, failed)
+      items = {}
+      err.scan(TRANSFER).each do |action, path|
+        items[path] = action != "Updating file"
+        items[path.delete_prefix("properties for ")] ||= false if action == "Copying"
+      end
+      failed.each { |path, _| items.delete(path.b) }
+      items
     end
 
     # A line that does not start a record continues the name of the previous one: a file name may

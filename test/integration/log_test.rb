@@ -458,6 +458,24 @@ class LogTest < Minitest::Test
     end
   end
 
+  # Findings #1 and #2 of the review of PR #29: a shared path that is called like an action of Unison, and a file whose
+  # name is, up to a line break, the one of a file that an agent changes and puts back.
+  def test_names_that_look_like_something_else
+    write_file(@main, "properties for x/a.md", "a\n")
+    assert_equal 0, wt("track", "properties for x", dir: @main).first
+    synchronized("memory/a.md" => "a\n", "memory/a.md\nb.md" => "b\n")
+    names = ["memory/a.md", "memory/a.md\nb.md", "properties for x/a.md"].map { "  created: #{it}\n" }
+
+    assert_equal names.join, log[1].partition(": new pair, 2 changes\n").last
+
+    write_file(@tree, "memory/a.md", "edited\n")
+    write_file(@tree, "memory/a.md\nb.md", "changed\n")
+    code, out, = wt_at({at: "pairs.synchronize", write: [File.join(@tree, "memory/a.md"), "a\n"]}, "sync", dir: @tree)
+
+    assert_equal 0, code, out
+    assert log[1].end_with?(": 1 change\n  updated: memory/a.md\nb.md\n"), log[1]
+  end
+
   # A later pass reads the replicas again. A temporary file of the hub goes away before the first run of Unison; then an
   # agent deletes in the worktree the directory that held it, and Unison deletes it in the hub.
   def test_a_temporary_file_has_no_name_in_a_later_pass

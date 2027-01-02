@@ -329,8 +329,8 @@ class UnisonUnitTest < Minitest::Test
     assert_empty env.keys.grep(/\AWT_|\ARUBY/)
   end
 
-  # Section 14, E71: a transfer that failed has no end, and a directory that Unison copied or deleted stands for what
-  # it holds.
+  # Section 14, E71: a transfer that failed began like the others, and a directory that Unison copied or deleted stands
+  # for what it holds. Two names may be the same up to a line break.
   def test_the_paths_that_unison_transferred
     result, = run_unison(status: 2, stderr: <<~TEXT.b)
       [BGN] Copying memory/new from /hub to /tree
@@ -351,14 +351,22 @@ class UnisonUnitTest < Minitest::Test
     TEXT
     transferred = ["memory/new", "memory/new/x", "memory/new/d/x", "memory/a.md", "memory/d", "memory/caf\xe9".b, "memory/caf\xe9/x".b,
       "memory/line\nbreak.md"]
-    others = ["memory", "memory/newer", "memory/a.md/x", "memory/d/x", "memory/break.md", "memory/failed.md", "CLAUDE.md"]
+    others = ["memory", "memory/newer", "memory/a.md/x", "memory/d/x", "memory/line", "break.md", "memory/failed.md", "CLAUDE.md"]
 
     assert_equal transferred, (transferred + others).select { result.transferred?(it) }
   end
 
+  # Finding #1 of the review of PR #29: the permissions of x, or the copy of a shared path that is called "properties for x".
+  def test_a_path_with_the_name_of_an_action
+    result, = run_unison(stderr: "[BGN] Copying properties for x from /hub to /tree\n[END] Copying properties for x\n")
+
+    assert(["x", "properties for x", "properties for x/a.md"].all? { result.transferred?(it) })
+    refute result.transferred?("x/a.md")
+  end
+
   # A path that comes back gets two runs (Pairs#synchronize), and the second may find only the permissions to copy.
   def test_a_directory_that_one_of_two_runs_copied
-    runs = ["Copying", "Copying properties for"].map { run_unison(stderr: "[END] #{it} memory/d\n").first }
+    runs = ["Copying", "Copying properties for"].map { run_unison(stderr: "[BGN] #{it} memory/d from /hub to /tree\n").first }
 
     assert(runs.permutation.all? { |one, other| one.join(other).transferred?("memory/d/a.md") })
   end
