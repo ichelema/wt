@@ -6,6 +6,17 @@ All notable changes to wt are listed here. The format follows
 
 ## [Unreleased]
 
+### Changed
+
+- `wt sync` is faster with many shared files: it reads each one 3 times in every worktree, and no longer 4 or more.
+  With 5,000 files and no change `wt sync --all` takes 1.2 seconds instead of 1.5 with the gem, and 0.9 instead of
+  1.2 with the binary. With a few dozen files the time is the same (ICH-894).
+
+### Fixed
+
+- `wt log` names only the files that Unison transferred. A file that an agent changed and put back while `wt sync` was
+  running could be there too (ICH-894).
+
 ## [0.3.3] - 2026-12-31
 
 ### Added

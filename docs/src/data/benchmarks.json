@@ -1,6 +1,6 @@
 {
-  "date": "2026-12-31",
-  "wt": "0.3.3",
+  "date": "2027-01-02",
+  "wt": "0.3.3 plus the unreleased changes",
   "ruby": "4.1.0",
   "git": "2.56.1",
   "unison": "2.54.0",
@@ -16,98 +16,98 @@
     {
       "operation": "Hook Tool Call",
       "files": 20,
-      "gem": 48.7,
-      "binary": 3.3
+      "gem": 45.4,
+      "binary": 2.6
     },
     {
       "operation": "Hook Stop",
       "files": 20,
-      "gem": 179.3,
-      "binary": 102.1
+      "gem": 137.3,
+      "binary": 70.7
     },
     {
       "operation": "wt sync",
       "files": 20,
-      "gem": 219.4,
-      "binary": 132
+      "gem": 143.7,
+      "binary": 80.2
     },
     {
       "operation": "wt status",
       "files": 20,
-      "gem": 148.7,
-      "binary": 74.5
+      "gem": 134.1,
+      "binary": 72.5
     },
     {
       "operation": "Hook Tool Call",
       "files": 300,
-      "gem": 47.6,
+      "gem": 48,
       "binary": 2.8
     },
     {
       "operation": "Hook Stop",
       "files": 300,
-      "gem": 227.3,
-      "binary": 145.4
+      "gem": 194.4,
+      "binary": 116.6
     },
     {
       "operation": "wt sync",
       "files": 300,
-      "gem": 284.1,
-      "binary": 213.7
+      "gem": 212,
+      "binary": 136.1
     },
     {
       "operation": "wt status",
       "files": 300,
-      "gem": 173.3,
-      "binary": 100.1
+      "gem": 156.2,
+      "binary": 92.8
     },
     {
       "operation": "Hook Tool Call",
       "files": 5000,
-      "gem": 47.7,
-      "binary": 2.7
+      "gem": 45.7,
+      "binary": 2.6
     },
     {
       "operation": "Hook Stop",
       "files": 5000,
-      "gem": 1531.9,
-      "binary": 1270.1
+      "gem": 1112.5,
+      "binary": 842.4
     },
     {
       "operation": "wt sync",
       "files": 5000,
-      "gem": 1960.2,
-      "binary": 1768.5
+      "gem": 1354,
+      "binary": 1048.9
     },
     {
       "operation": "wt status",
       "files": 5000,
-      "gem": 661.5,
-      "binary": 511.6
+      "gem": 555.9,
+      "binary": 410.1
     },
     {
       "operation": "Hook Tool Call",
       "files": 15000,
-      "gem": 47.6,
-      "binary": 3.1
+      "gem": 45.8,
+      "binary": 2.6
     },
     {
       "operation": "Hook Stop",
       "files": 15000,
-      "gem": 4334.9,
-      "binary": 3743.7
+      "gem": 3067.7,
+      "binary": 2340.8
     },
     {
       "operation": "wt sync",
       "files": 15000,
-      "gem": 5635.7,
-      "binary": 5210.4
+      "gem": 3884.6,
+      "binary": 3092.4
     },
     {
       "operation": "wt status",
       "files": 15000,
-      "gem": 1557.3,
-      "binary": 1357.4
+      "gem": 1407.3,
+      "binary": 1109.3
     }
   ]
 }

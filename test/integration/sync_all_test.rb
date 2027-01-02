@@ -251,6 +251,36 @@ class SyncAllTest < Minitest::Test
     File.chmod(0o700, private) if private && File.exist?(private)
   end
 
+  # A file that wt cannot read, in the hub, in the worktree or in both, while a change waits: wt says so before it
+  # writes, whatever command synchronizes the pair, and names the one of the hub first.
+  def test_an_unreadable_file_stops_its_pair_before_any_write
+    skip "root reads every file" if Process.uid.zero?
+    first = trees("first").first
+    synchronized(first)
+    commands = {["sync", "--all"] => @main, ["sync"] => first, ["attach", first] => @main}
+    {[@main] => first, [first] => @main, [@main, first] => @main}.each_with_index do |(broken, other), index|
+      locked = broken.map { File.join(it, "memory/a.md") }
+      mode = File.stat(locked.first).mode
+      write_file(other, "memory/#{index}.md", "waits\n")
+      before = shared(@main, first)
+      message = "cannot read #{locked.first}: Permission denied @ rb_sysopen - #{locked.first}"
+      commands.each do |command, dir|
+        File.chmod(0, *locked)
+        code, out, err = wt(*command, dir:)
+        File.chmod(mode, *locked)
+
+        # With --all the worktree is an error of its pair alone.
+        alone = broken == [first] && command.include?("--all")
+        expected = alone ? ["[ERROR] #{first}: #{message}\n", "wt: synchronization failed\n"] : ["", "wt: #{message}\n"]
+
+        assert_equal [20, *expected], [code, out, err]
+        assert_equal before, shared(@main, first), command.inspect
+      end
+      assert_equal 0, wt("sync", "--all", dir: @main).first
+      [@main, first].each { assert_path_exists File.join(it, "memory/#{index}.md") }
+    end
+  end
+
   # A pair registered and then stopped before its first run (a Ctrl-C of --all) has no base yet:
   # its next run is still a union, so it gets the check of D14 and runs before the other pairs.
   def test_a_pair_without_a_base_does_not_bring_back_a_deletion
@@ -400,6 +430,20 @@ class SyncAllTest < Minitest::Test
 
     assert_equal [0, ""], [code, err]
     [@main, first].each { assert_equal "late\n", File.read(File.join(it, "memory/late.md")) }
+  end
+
+  # ICH-894: one reading for the checks, the versions and the names of `wt log`, and two to compare the replicas,
+  # however many worktrees there are.
+  def test_a_synchronization_without_changes_opens_each_file_three_times
+    needs_ruby("the point counts the calls of File.open")
+    trees = trees("first", "second")
+    synchronized(*trees)
+    points = [@main, *trees].map { {at: "file.open #{File.join(it, "memory/a.md")}"} }
+
+    code, out, err = wt_at(points, "sync", "--all", dir: @main)
+
+    assert_equal [0, ""], [code, err], out
+    assert_equal({0 => 3, 1 => 3, 2 => 3}, fired.tally)
   end
 
   # T34

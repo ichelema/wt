@@ -48,6 +48,17 @@ module WtPoints
     raise Wt::Error, point["raise"] if point["raise"]
   end
 
+  # Every file that wt opens, with its path, whatever method opens it. Not in a binary, which has no such call.
+  unless RUBY_ENGINE == "spinel"
+    module Opening
+      def open(path, *, **, &)
+        WtPoints.reach("file.open", path)
+        super
+      end
+    end
+    File.singleton_class.prepend(Opening)
+  end
+
   module Resolve
     private
 
@@ -122,6 +133,12 @@ module WtPoints
     end
 
     def states(root, paths)
+      WtPoints.reach("manifest.states")
+      super
+    end
+
+    # The same reading, of the hub.
+    def states_and_blobs(root, paths)
       WtPoints.reach("manifest.states")
       super
     end

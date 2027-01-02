@@ -214,7 +214,8 @@ module Wt
       interrupted = Sync.interruption(@repository, @pairs)
       raise Error, interrupted if interrupted
 
-      Sync.new.check_pair(@repository, @config, @pair)
+      # As in a simulation, the checks read the content alone: nobody compares the rest.
+      Sync.new(dry_run: true).check_pair(@repository, @config, @pair)
       return if @pairs.verified?(@pair)
 
       raise Error, "the archives of the pair of #{text(@pair.worktree)} need recovery: run " \

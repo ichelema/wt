@@ -10,8 +10,10 @@ class ManifestTest < Minitest::Test
   LINK = ["link", "target"].freeze
   FOLDER = ["directory", 0o755].freeze
 
-  # The changes when the worktree brings +worktree+ to a hub that holds +hub+.
-  def changes(hub, worktree, after = [worktree, worktree]) = Wt::Manifest.changes([hub, worktree], after)
+  # The changes when the worktree brings +worktree+ to a hub that holds +hub+, and Unison transferred the paths of +only+.
+  def changes(hub, worktree, after = [worktree, worktree], only: nil)
+    Wt::Manifest.changes([hub, worktree], after) { only.nil? || only.include?(it) }
+  end
 
   # wt reads a file up to WHOLE in one piece, and a larger one in many.
   def test_the_entries_of_a_replica
@@ -30,6 +32,12 @@ class ManifestTest < Minitest::Test
       modes = {"m" => [0o750], "m/link" => [], "m/pipe" => [0o600]}
       states = files.merge(others).to_h { |path, entry| [path, entry + modes.fetch(path, [0o640])] }
       assert_equal states, Wt::Manifest.states(root, ["m"])
+      assert_equal files.merge(others), states.transform_values { Wt::Manifest.content(it) }
+
+      # The names that Git gives to the contents: git hash-object.
+      names = contents.merge("m/link" => "nowhere").transform_values { Digest::SHA1.hexdigest("blob #{it.bytesize}\0".b + it) }
+
+      assert_equal [states, names], Wt::Manifest.states_and_blobs(root, ["m"])
     end
   end
 
@@ -50,6 +58,16 @@ class ManifestTest < Minitest::Test
     assert_equal({"m/d/e" => "create"}, changes({}, {"m/d" => FOLDER, "m/d/e" => FOLDER}))
     assert_equal({"m/d" => "delete"}, changes({"m/d" => FOLDER}, {}))
     assert_equal({"m/d" => "update"}, changes({"m/d" => FOLDER, "m/d/a" => FILE}, {"m/d" => ["directory", 0o700], "m/d/a" => FILE}))
+  end
+
+  # What Unison did not transfer is the work of an agent (ICH-894), and says nothing of the directory above it.
+  def test_only_what_unison_transferred
+    closed = {"m/d" => ["directory", 0o700]}
+    before = [{"m/d" => FOLDER, "m/d/gone" => FILE}, closed]
+
+    assert_equal({"m/d/gone" => "delete"}, changes(*before, [closed, closed]))
+    assert_equal({"m/d" => "update"}, changes(*before, [closed, closed], only: ["m/d"]))
+    assert_empty changes(*before, [closed, closed], only: [])
   end
 
   # Finding #4 of the review of PR #21: the file is gone, or new, whatever took or left its place.

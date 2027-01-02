@@ -1,6 +1,5 @@
 # frozen_string_literal: true
 
-require "digest"
 require "fileutils"
 require "json"
 require "securerandom"
@@ -28,9 +27,6 @@ module Wt
               "maintenance.auto" => "false"}.flat_map { |key, value| ["-c", "#{key}=#{value}"] }.freeze
 
     # The locks that a killed Git leaves, and that stop every later save or compaction.
-    # A large file never enters the memory whole.
-    PIECE = 1 << 20
-
     LOCKS = ["#{REF}.lock", "packed-refs.lock"].freeze
 
     # The changes that one save found in the files under a path: +worktree+ is nil for the changes made
@@ -45,11 +41,13 @@ module Wt
 
     # Saves the files of the hub under the shared +paths+, when they are not the ones of the last
     # version. A path that is no longer shared keeps its versions: it is not a deletion. +worktree+ is
-    # the linked worktree that brought the changes. Returns nil, or why wt could not save them.
-    def save(paths, worktree: nil)
+    # the linked worktree that brought the changes. +hub+ is the Manifest.states_and_blobs of a caller that
+    # has just read the hub: then only the files that go to Git are opened again. Returns nil, or why wt could
+    # not save them.
+    def save(paths, worktree: nil, hub: nil)
       create unless File.exist?(dir)
       remove_locks
-      changed, deleted = changes(paths)
+      changed, deleted = changes(paths, hub)
       commit(dir, changed:, deleted:, worktree:) if changed.any? || deleted.any?
       nil
     rescue => e
@@ -145,31 +143,22 @@ module Wt
     # The files of the hub that are not in the last version as they are, {path => target of the link, or
     # nil for a file}, and the paths that the hub no longer has. The leftovers of a killed merge are not
     # shared files: the next synchronization moves them out of the hub.
-    def changes(paths)
+    def changes(paths, hub)
       saved = tree(paths)
+      entries, blobs = hub || Manifest.states_and_blobs(@repository.main_worktree, paths)
       changed = {}
-      Manifest.names(@repository.main_worktree, paths).each do |path, (type, target)|
+      blobs.each do |path, blob|
         next if path.include?("/#{Leftovers::PREFIX}")
 
-        entry = case type
-        when "link" then ["120000", blob(StringIO.new(target), target.bytesize)]
-        when "file" then open_file(path) { |file, size, mode| [mode, blob(file, size)] }
-        end
-        changed[path] = target if entry && saved.delete(path) != entry
+        type, target, permissions = entries.fetch(path)
+        target = nil unless type == "link"
+        changed[path] = target unless saved.delete(path) == [target ? "120000" : mode(permissions), blob]
       end
       [changed, saved.keys]
     end
 
-    # The name that Git gives to the +size+ bytes of +io+. In pieces also because one update of
-    # Digest::SHA1 with 2**29 bytes or more gives another digest (Ruby 4.0.7). A piece is no longer than
-    # the file: the binary allocates all of it at every read. Never 0: such a read has no end of the file.
-    def blob(io, size)
-      digest = Digest::SHA1.new << "blob #{size}\0"
-      piece = +""
-      length = size.clamp(1, PIECE)
-      digest << piece while io.read(length, piece)
-      digest.hexdigest
-    end
+    # The mode of a file for Git, which keeps only the executable bit.
+    def mode(permissions) = permissions.anybits?(0o100) ? "100755" : "100644"
 
     # Yields a file of the hub, open, with its size and its mode for Git, and returns the value of the
     # block; nil when the file is no longer there. An agent may put a link or a pipe in its place at any
@@ -177,7 +166,7 @@ module Wt
     def open_file(path)
       File.open(File.join(@repository.main_worktree.b, path), File::RDONLY | File::NOFOLLOW | File::NONBLOCK) do |file|
         stat = file.stat
-        yield file.binmode, stat.size, (stat.mode.anybits?(0o100) ? "100755" : "100644") if stat.file?
+        yield file.binmode, stat.size, mode(stat.mode) if stat.file?
       end
     rescue Errno::ENOENT, Errno::ENOTDIR
       nil

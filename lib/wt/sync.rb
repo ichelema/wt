@@ -304,6 +304,8 @@ module Wt
         break if passes >= @config.max_passes
 
         passes += 1
+        # What the checks read may be old by now: a later pass reads every replica again.
+        @states = {}
         # The pass registers nothing: only the report of the command still names the new pair.
         reports = targets.map { |pair, registered, _| sync_pair(pair, false).with(registered:) }
       end
@@ -339,43 +341,53 @@ module Wt
     # the hub is always everybody's. After the checks, and before D14 compares the worktrees with
     # the hub, the leftovers of an interrupted merge leave the hub (WT_PLAN.md, section 7). Then wt
     # saves the changes made in the hub since the last version, before a worktree brings its own
-    # (decision of the user of 2026-12-22).
+    # (decision of the user of 2026-12-22). The manifests stay in @states for the runs of the pairs.
     def check(replicas, isolate: false)
       manifests, unreadable = checked(replicas, isolate)
       manifests = hub_leftovers(manifests)
+      @states = manifests.dup
       save_version
       [manifests, unreadable]
     end
 
-    # Saves the hub as it is now, with +worktree+ as the origin of the changes; a simulation saves nothing.
+    # Saves the hub, from the last reading when nothing may have changed it since, with +worktree+ as the
+    # origin of the changes; a simulation saves nothing.
     def save_version(worktree = nil)
       return if @dry_run
 
-      warning = Versions.new(@repository).save(paths, worktree:)
+      warning = Versions.new(@repository).save(paths, worktree:, hub: (@hub if @states.key?(main)))
       @warnings |= [warning] if warning
     end
 
     def checked(replicas, isolate)
       Allowlist.validate!(paths, @repository, replicas:)
       unreadable = {}
-      manifests = replicas.filter_map do |root|
-        manifest = begin
-          Unison.check_root(root)
-          Manifest.of(root, paths)
-        rescue Error => e
-          raise unless isolate && root != main
+      # The hub last: what an agent writes in it after this reading, and before the one of Unison, has no
+      # version of its own. The problems come out in the order of +replicas+ all the same.
+      manifests = replicas.rotate.filter_map do |root|
+        Unison.check_root(root)
+        [root, read(root)]
+      rescue Error => e
+        unreadable[root] = e.message
+        nil
+      end.to_h
+      replicas.each do |root|
+        raise Error, unreadable[root] if unreadable.key?(root) && (root == main || !isolate)
 
-          unreadable[root] = e.message
-          next
-        end
-        nested = Manifest.git_entries(manifest).first
-        if nested
-          raise Error, "#{root}: #{utf8(nested)} is a Git repository inside a shared path; wt does not synchronize it"
-        end
-
-        [root, manifest]
+        nested = Manifest.git_entries(manifests.fetch(root, {})).first or next
+        raise Error, "#{root}: #{utf8(nested)} is a Git repository inside a shared path; wt does not synchronize it"
       end
-      [manifests.to_h, unreadable]
+      [manifests, unreadable]
+    end
+
+    # Reads the replica at +root+: one reading gives the entries that the checks compare, the names of `wt log`
+    # (#states) and, for the hub, what Versions compares, in @hub (ICH-894). A simulation needs the first alone.
+    def read(root)
+      return Manifest.of(root, paths) if @dry_run
+      return Manifest.states(root, paths) unless root == main
+
+      @hub = Manifest.states_and_blobs(root, paths)
+      @hub.first
     end
 
     # Moves the leftovers of the hub, or lists them in a simulation, and returns +manifests+ with the
@@ -390,7 +402,7 @@ module Wt
 
       before = @leftovers.size
       Leftovers.move(@repository, main, paths) { @leftovers << it }
-      (@leftovers.size > before) ? manifests.merge(main => Manifest.of(main, paths)) : manifests
+      (@leftovers.size > before) ? manifests.merge(main => read(main)) : manifests
     end
 
     # A simulation runs with the leftovers in place, which wt sync moves before Unison: what Unison
@@ -408,7 +420,12 @@ module Wt
     def leftovers(pair)
       return @leftovers.concat(Leftovers.list(@repository, pair.worktree, paths)) if @dry_run
 
-      [main, pair.worktree].each { |root| Leftovers.move(@repository, root, paths) { @leftovers << it } }
+      [main, pair.worktree].each do |root|
+        Leftovers.move(@repository, root, paths) do |leftover|
+          @leftovers << leftover
+          @states.delete(root)
+        end
+      end
     end
 
     # A simulation lists the leftovers of a worktree whose pair it does not run as well: the ones of
@@ -494,9 +511,9 @@ module Wt
       paths = []
       permissions = []
       tree.each do |path, entry|
-        next if entry == ["directory"] && !hub.key?(path)
+        next if entry.first == "directory" && !hub.key?(path)
 
-        if hub[path] != entry then paths << utf8(path)
+        if Manifest.content(hub[path]) != Manifest.content(entry) then paths << utf8(path)
         elsif !same_permissions?(worktree, path) then permissions << utf8(path)
         end
       end
@@ -517,7 +534,7 @@ module Wt
       tree = manifests.fetch(worktree)
       parents = hub.keys.to_h { [File.dirname(it), true] }
       pending = hub.filter_map do |path, entry|
-        next if tree.key?(path) || (entry == ["directory"] && parents.key?(path))
+        next if tree.key?(path) || (entry.first == "directory" && parents.key?(path))
 
         [utf8(path), "create"]
       end
@@ -624,6 +641,8 @@ module Wt
     def unison(pair, runs, done)
       leftovers(pair)
       before = states(pair) unless @dry_run
+      # This run may change both replicas.
+      [main, pair.worktree].each { @states.delete(it) }
       run = MergeRun.open(pair.dir).tap { runs << it } if !@dry_run && @config.auto_merge_text && File.directory?(pair.dir)
       merge = run&.dir
       result = @pairs.synchronize(pair, paths:, simulate: @dry_run, merge:) { done[:ran] = true }
@@ -633,25 +652,32 @@ module Wt
       records = run ? run.records : {}
       done[:changes] += result.transferred
       # A run that published a merge on one side only does not count what it copied.
-      name_files(pair, before, done) if result.transferred.positive? || result.one_sided?
+      if result.transferred.positive? || result.one_sided? then name_files(pair, before, result, done)
+      # Unison changed nothing: the next pair starts from the same hub.
+      elsif before && result.success? then @states[main] = before.first
+      end
       done[:merged] |= records.each_value.select(&:merged?).map(&:path) - result.failed.map(&:first)
       [result, records]
     end
 
-    # The entries of the hub and of the worktree of +pair+, or nil when wt cannot read them: the
-    # names of the files are for the history only, and never stop a synchronization.
+    # The entries of the hub and of the worktree of +pair+, from the last reading when nothing may have
+    # changed them since, or nil when wt cannot read them: the names of the files are for the history only,
+    # and never stop a synchronization.
     def states(pair)
-      [main, pair.worktree].map { Manifest.states(it, paths) }
+      [main, pair.worktree].map { @states[it] ||= read(it) }
     rescue Error
       nil
     end
 
-    # Adds to +done+ the names of the files that a run of Unison changed since +before+: Unison only
-    # counts them, and a new directory is one item (section 14, E61). After a merge a second run may
+    # Adds to +done+ the names of the files that a run of Unison changed since +before+: Unison names a new
+    # directory alone, with all it holds (section 14, E61), and a merge not at all (E71). What it changed in its
+    # place was in both replicas, also when +before+ is older and says otherwise. After a merge a second run may
     # change the permissions of the same file: the first change counts.
-    def name_files(pair, before, done)
+    def name_files(pair, before, result, done)
       after = states(pair) if before
-      done[:files] = (Manifest.changes(before, after).merge(done[:files]) if after && done[:files])
+      names = Manifest.changes(before, after) { result.transferred?(it) } if after
+      names = names&.to_h { |path, change| [path, result.in_place?(path) ? "update" : change] }
+      done[:files] = (names.merge(done[:files]) if names && done[:files])
     end
 
     # A simulation runs without the merge helper: a regular file changed on both sides is a merge

@@ -397,14 +397,130 @@ class LogTest < Minitest::Test
     assert_equal ["[OK] #{@tree}: synchronization complete", "  resolved: memory/a.md"], logged.last(2)
   end
 
-  # The names are for `wt log` only: a file that wt cannot read stops nothing by itself.
+  # After Unison the names are for `wt log` only: a file that wt cannot read stops nothing by itself. The third
+  # reading is the first one after it.
   def test_names_that_wt_cannot_tell
     synchronized
     write_file(@main, "memory/b.md", "b\n")
-    code, out, err = wt_at({at: "manifest.states", raise: "no"}, "sync", dir: @tree)
+    code, out, err = wt_at({at: "manifest.states", call: 3, raise: "no"}, "sync", dir: @tree)
 
     assert_equal [0, "[OK] #{@tree}: synchronization complete\n", ""], [code, out, err]
     assert_equal [*registered, "[OK] #{@tree}: 1 change"], logged
+  end
+
+  # Two worktrees with the same change: only the first one brings it to the hub.
+  def test_a_change_that_another_worktree_brought_first_has_one_name
+    other = tree("other")
+    synchronized
+    synchronized({}, other)
+    [@tree, other].each do |root|
+      write_file(root, "memory/a.md", "same\n")
+      write_file(root, "memory/of-#{File.basename(root)}.md", "own\n")
+    end
+    assert_equal 0, sync("--all").first
+
+    assert_equal 1, logged.count("  updated: memory/a.md")
+  end
+
+  # The leftovers of a killed merge leave the replicas before Unison runs: they are not deleted files, also when Unison
+  # then deletes the directory that held them.
+  def test_a_leftover_that_moved_has_no_name
+    synchronized("memory/a.md" => "a\n", "memory/d/b.md" => "b\n")
+    [@main, @tree].each { write_file(it, "memory/.unison.merge1-a.md", "left\n") }
+    write_file(@tree, "memory/d/.unison.merge1-b.md", "left\n")
+    FileUtils.rm_r(File.join(@main, "memory/d"))
+    assert_equal 0, sync.first
+
+    assert_equal ["[OK] #{@tree}: 1 change", "  deleted: memory/d/b.md"], logged.last(2)
+  end
+
+  # ICH-894: wt reads the replicas once before the first pair, and an agent takes back what it did before Unison looks at
+  # it. The names are of what Unison transferred, in every replica and for every pair.
+  def test_what_an_agent_takes_back_before_unison_has_no_name
+    other = tree("other")
+    synchronized("memory/a.md" => "a\n", "memory/b.md" => "b\n")
+    synchronized({}, other)
+    [@main, @tree, other].product(%w[changed deleted temporary]).each do |root, edit|
+      path = File.join(root, "memory/a.md")
+      temporary = "#{path}.tmp"
+      case edit
+      when "changed" then File.write(path, "edited\n")
+      when "deleted" then File.delete(path)
+      else File.write(temporary, "t\n")
+      end
+      write_file(@main, "memory/b.md", "#{root} #{edit}\n")
+      back = {at: "pairs.synchronize", call: 1, write: [path, "a\n"], remove: [temporary]}
+      code, out, = wt_at(back, "sync", "--all", dir: @main)
+
+      assert_equal 0, code, out
+      assert_equal [@tree, other].map { ["[OK] #{it}: 1 change", "  updated: memory/b.md"] }.sort,
+        logged.last(4).each_slice(2).sort, "#{edit} in #{root}"
+    end
+  end
+
+  # Findings #1 and #2 of the review of PR #29: a shared path that is called like an action of Unison, and a file whose
+  # name is, up to a line break, the one of a file that an agent changes and puts back.
+  def test_names_that_look_like_something_else
+    write_file(@main, "properties for x/a.md", "a\n")
+    assert_equal 0, wt("track", "properties for x", dir: @main).first
+    synchronized("memory/a.md" => "a\n", "memory/a.md\nb.md" => "b\n")
+    names = ["memory/a.md", "memory/a.md\nb.md", "properties for x/a.md"].map { "  created: #{it}\n" }
+
+    assert_equal names.join, log[1].partition(": new pair, 2 changes\n").last
+
+    write_file(@tree, "memory/a.md", "edited\n")
+    write_file(@tree, "memory/a.md\nb.md", "changed\n")
+    code, out, = wt_at({at: "pairs.synchronize", write: [File.join(@tree, "memory/a.md"), "a\n"]}, "sync", dir: @tree)
+
+    assert_equal 0, code, out
+    assert log[1].end_with?(": 1 change\n  updated: memory/a.md\nb.md\n"), log[1]
+  end
+
+  # Finding #4 of the review of PR #29: an agent deletes a file of the hub, the first pair brings the deletion to its
+  # worktree, and the agent writes the file again before the second pair, whose worktree still has the old one.
+  def test_a_file_that_comes_back_between_two_pairs
+    other = tree("other")
+    synchronized("memory/a.md" => "a\n", "memory/b.md" => "b\n")
+    synchronized({}, other)
+    path = File.join(@main, "memory/a.md")
+    points = [{at: "pairs.synchronize", call: 1, remove: [path]}, {at: "pairs.record", call: 1, write: [path, "again\n"]}]
+    code, out, = wt_at(points, "sync", "--all", dir: @main)
+
+    assert_equal 0, code, out
+    assert_equal ["  deleted: memory/a.md", "  updated: memory/a.md", "  created: memory/a.md"],
+      logged.last(6).each_slice(2).map(&:last)
+    assert_equal ["again\n"] * 3, [@main, @tree, other].map { File.read(File.join(it, "memory/a.md")) }
+  end
+
+  # A later pass reads the replicas again. A temporary file of the hub goes away before the first run of Unison; then an
+  # agent deletes in the worktree the directory that held it, and Unison deletes it in the hub.
+  def test_a_temporary_file_has_no_name_in_a_later_pass
+    synchronized("memory/a.md" => "a\n", "memory/d/b.md" => "b\n")
+    write_file(@main, "memory/d/b.md.tmp", "t\n")
+    gone = {at: "pairs.synchronize", call: 1, remove: [File.join(@main, "memory/d/b.md.tmp")]}
+    deleted = {at: "pairs.synchronized", call: 1, remove: [File.join(@tree, "memory/d")]}
+    code, out, = wt_at([gone, deleted], "sync", "--all", dir: @main)
+
+    assert_equal 0, code, out
+    assert_includes out, "after 2 passes"
+    assert_equal ["[OK] #{@tree}: 1 change", "  deleted: memory/d/b.md"], logged.last(2)
+  end
+
+  # Section 14, E8: the size and the time of a file say nothing of its content, for the copy, the name and the
+  # version alike.
+  def test_a_rewrite_with_the_same_size_and_time_has_its_name_and_its_version
+    synchronized("memory/a.md" => "aaaa\n")
+    {@main => "bbbb\n", @tree => "cccc\n"}.each do |root, content|
+      path = File.join(root, "memory/a.md")
+      time = File.mtime(path)
+      File.write(path, content)
+      File.utime(time, time, path)
+      assert_equal 0, sync("--all").first
+
+      assert_equal [content] * 2, [@main, @tree].map { File.read(File.join(it, "memory/a.md")) }
+      assert_equal ["[OK] #{@tree}: 1 change", "  updated: memory/a.md"], logged.last(2)
+      assert_equal "+#{content}", log("memory/a.md")[1].lines.last
+    end
   end
 
   def test_two_synchronizations_at_the_same_time
